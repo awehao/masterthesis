@@ -174,6 +174,29 @@ def n1pilot_row(bname_=None):
                 running=run, status=status(n, int(round(nc * 4)), run), last=(log[-1] if log else ''), stats_note=''), recent
 
 
+def w1_row():
+    """W1：40 格（M／S × 一般／受限 × 10 種子）各要一趟完整成功；失敗格同設定補跑（上限 6）。"""
+    import subprocess
+    import w1_summary as W1S
+    rows = W1S.load()
+    ok_rows, att = W1S.pick_ok(rows)
+    lg = os.path.join(HERE, 'results', 'w1', 'w1.log')
+    last = [l_.strip() for l_ in open(lg) if l_.strip()][-1] if os.path.exists(lg) else ''
+    running = subprocess.run(['pgrep', '-f', 'run_w1[._]'], capture_output=True).returncode == 0
+    nm = dict(M='WB-MPC 移動中操作', S='WB-MPC 嚴格停車操作')
+    sp = dict(N='一般空間', C='受限空間')
+    row = dict(id='w1', name='W1 全身外部基線：完整住宅任務切段（M／S × 一般／受限 × 10 種子，每格要一趟成功）',
+               design='Isaac 住宅完整任務（開門→圓柱取放收納→開抽屜取筆收納→關抽屜→回程開關門）；無行人；Holistic 之後補',
+               done=len(ok_rows), total=40, skips=len(rows) - len(ok_rows), caps=0, running=running,
+               status='完成' if len(ok_rows) >= 40 else ('進行中' if running else '暫停'), last=last,
+               stats_note=f'已跑 {len(rows)} 趟（含失敗補跑），成功格 {len(ok_rows)}/40')
+    rec = []
+    for r in sorted(rows, key=lambda r: -r['run'])[:10]:
+        rec.append(dict(id=f"w1-{r['run']}", time=f"#{r['run']}", case=f"W1・{sp[r['space']]}・種子 {r['seed']}", method=nm[r['strategy']],
+                        attempt=1, result='完整成功' if r['verdict'] == 'OK' else f"失敗（{str(r['verdict'])[5:40]}）、補跑"))
+    return row, rec
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stats', default='')
@@ -202,7 +225,10 @@ def main():
     dv = os.path.join(HERE, 'results', 'plan1127', 'current_batch_dev.txt')
     if os.path.exists(dv):
         dvb = open(dv).read().strip()
-        if os.path.isdir(os.path.join(HERE, 'results', dvb)):
+        if dvb == 'w1':                                                # 11/29：W1 完整住宅任務（Isaac）⇒ 專用列（只比成功趟，失敗補跑）
+            row2, rec2 = w1_row()
+            extra.append(row2); precent = rec2 + precent
+        elif os.path.isdir(os.path.join(HERE, 'results', dvb)):
             row2, rec2 = n1pilot_row(dvb)
             row2['id'] = dvb
             extra.append(row2); precent = rec2 + precent
