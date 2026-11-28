@@ -22,26 +22,27 @@ OPS = [('takeover', 'pass_start', '開門'), ('pass_start', 'cyl_binned', '圓�
        ('pen_binned', 'dr_closed', '關抽屜'), ('dr_closed', 'door_closed', '回程開關門')]   # (起始事件, 完成事件, 名稱)：段時間＝完成 − 起始（seed_batch_analyze marks）
 
 
+def load_one(n, st, sp, k):
+    """單趟：seed_batch_analyze 判定＋各操作段狀態與時間（W2 也用）。"""
+    try:
+        a = SA.analyze(n)
+    except Exception as e:                                            # noqa: BLE001
+        a = dict(verdict=f'分析失敗 {e!r}'[:60], marks={}, seg_s={})
+    m = {k_: v for k_, v in (a.get('marks') or {}).items() if v is not None}
+    ops = {}
+    for ev0, ev1, lab in OPS:
+        if ev0 not in m:
+            ops[lab] = dict(state='未嘗試')
+        elif ev1 in m:
+            ops[lab] = dict(state='完成', t=round(float(m[ev1]) - float(m[ev0]), 2))
+        else:
+            ops[lab] = dict(state='失敗')
+    return dict(run=n, strategy=st, space=sp, seed=k, verdict=a.get('verdict'), mission_s=a.get('mission_s'),
+                still_arm_s=a.get('still_arm_s'), moving_arm_s=a.get('moving_arm_s'), ops=ops)
+
+
 def load():
-    rows = []
-    for r in csv.reader(open(os.path.join(HERE, 'results', 'w1', 'runs.csv'))):
-        n, st, sp, k = int(r[0]), r[1], r[2], int(r[3])
-        try:
-            a = SA.analyze(n)
-        except Exception as e:                                        # noqa: BLE001
-            a = dict(verdict=f'分析失敗 {e!r}'[:60], marks={}, seg_s={})
-        m = {k: v for k, v in (a.get('marks') or {}).items() if v is not None}
-        ops = {}
-        for ev0, ev1, lab in OPS:
-            if ev0 not in m:
-                ops[lab] = dict(state='未嘗試')
-            elif ev1 in m:
-                ops[lab] = dict(state='完成', t=round(float(m[ev1]) - float(m[ev0]), 2))
-            else:
-                ops[lab] = dict(state='失敗')
-        rows.append(dict(run=n, strategy=st, space=sp, seed=k, verdict=a.get('verdict'), mission_s=a.get('mission_s'),
-                         still_arm_s=a.get('still_arm_s'), moving_arm_s=a.get('moving_arm_s'), ops=ops))
-    return rows
+    return [load_one(int(r[0]), r[1], r[2], int(r[3])) for r in csv.reader(open(os.path.join(HERE, 'results', 'w1', 'runs.csv')))]
 
 
 CELLS = [(st, sp) for sp in ('N', 'C') for st in ('M', 'S')]
@@ -100,6 +101,46 @@ def missing(rows, seeds=range(1, 11), max_att=6):
                 print(st, sp, k, att[c])
 
 
+def plot(rows, out):
+    """左：整趟時間（每格首次成功，點＝種子，線連同種子 M–S）；中、右：一般／受限空間各段平均時間（柱）＋逐種子點。"""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    plt.rcParams['font.sans-serif'] = ['Noto Sans CJK TC', 'Noto Sans CJK JP', 'DejaVu Sans']
+    plt.rcParams['axes.unicode_minus'] = False
+    ok_rows, _ = pick_ok(rows)
+    COL = dict(M='#2b6cb0', S='#b7791f'); LB = dict(M='M 移動中操作', S='S 嚴格停車操作'); SPN = dict(N='一般空間', C='受限空間')
+    fig, ax = plt.subplots(1, 3, figsize=(18, 5.2), gridspec_kw=dict(width_ratios=[1, 1.6, 1.6]))
+    for i, sp in enumerate(('N', 'C')):
+        for k in range(1, 11):
+            a_ = [r for r in ok_rows if r['space'] == sp and r['seed'] == k and r['strategy'] == 'M']
+            b_ = [r for r in ok_rows if r['space'] == sp and r['seed'] == k and r['strategy'] == 'S']
+            if a_ and b_:
+                ax[0].plot([2 * i, 2 * i + 1], [a_[0]['mission_s'], b_[0]['mission_s']], color='#a0aec0', lw=0.8, zorder=1)
+        for j, st in enumerate(('M', 'S')):
+            v = [r['mission_s'] for r in ok_rows if r['space'] == sp and r['strategy'] == st]
+            ax[0].scatter(np.full(len(v), 2 * i + j), v, s=22, color=COL[st], zorder=3, label=LB[st] if i == 0 else None)
+            ax[0].text(2 * i + j, max(v) + 4, f'{np.mean(v):.1f}', ha='center', fontsize=9)
+    ax[0].set_xticks([0.5, 2.5]); ax[0].set_xticklabels([SPN['N'], SPN['C']]); ax[0].set_xlim(-0.6, 3.6)
+    ax[0].set_ylabel('完整任務時間（s）'); ax[0].set_title('整趟時間（同種子連線）', fontsize=11); ax[0].legend(fontsize=9, frameon=False, loc='center right')
+    labs = [o[2] for o in OPS]
+    for i, sp in enumerate(('N', 'C')):
+        a = ax[1 + i]
+        for j, st in enumerate(('M', 'S')):
+            x = np.arange(len(labs)) + (j - 0.5) * 0.36
+            vals = [[r['ops'][lab]['t'] for r in ok_rows if r['space'] == sp and r['strategy'] == st and r['ops'][lab].get('t') is not None] for lab in labs]
+            a.bar(x, [np.mean(v) for v in vals], 0.34, color=COL[st], alpha=0.85, label=LB[st])
+            for xi, v in zip(x, vals):
+                a.scatter(np.full(len(v), xi) + np.random.default_rng(int(abs(xi) * 100)).uniform(-0.08, 0.08, len(v)), v, s=6, color='#1a202c', alpha=0.5, zorder=3)
+        a.set_xticks(np.arange(len(labs))); a.set_xticklabels(labs, fontsize=9)
+        a.set_ylabel('段時間（s）'); a.set_title(f'{SPN[sp]}：各段時間（柱＝平均，點＝種子）', fontsize=11)
+        if i == 0:
+            a.legend(fontsize=9, frameon=False)
+    for a in ax:
+        a.spines['top'].set_visible(False); a.spines['right'].set_visible(False); a.grid(axis='y', alpha=0.25)
+    fig.tight_layout(); fig.savefig(out, dpi=130)
+
+
 def main():
     rows = load()
     if '--missing' in sys.argv:
@@ -112,6 +153,8 @@ def main():
         print(k, v)
     if '--json' in sys.argv:
         json.dump(dict(runs=rows, summary=S), open(sys.argv[sys.argv.index('--json') + 1], 'w'), ensure_ascii=False, indent=1)
+    if '--png' in sys.argv:
+        plot(rows, sys.argv[sys.argv.index('--png') + 1])
 
 
 if __name__ == '__main__':

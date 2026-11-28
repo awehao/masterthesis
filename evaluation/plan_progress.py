@@ -174,6 +174,25 @@ def n1pilot_row(bname_=None):
                 running=run, status=status(n, int(round(nc * 4)), run), last=(log[-1] if log else ''), stats_note=''), recent
 
 
+def w2_row():
+    """W2：B–F 五配置 × 10 種子整趟消融（A 沿用 W1）；有效趟＝非系統失敗。"""
+    import subprocess
+    import w2_summary as W2S
+    rows = [r for r in W2S.load() if r['cfg'] != 'A']
+    valid = [r for r in rows if not any(x in str(r['verdict']) for x in W2S.SYS_FAIL)]
+    lg = os.path.join(HERE, 'results', 'w2', 'w2.log')
+    last = [l_.strip() for l_ in open(lg) if l_.strip()][-1] if os.path.exists(lg) else ''
+    running = subprocess.run(['pgrep', '-f', 'run_w2[.]sh'], capture_output=True).returncode == 0
+    row = dict(id='w2', name='W2 全身控制消融：B 偏置固定／C 關積分補償／D 兩者／E 直接積分模型／F 預測一步 × 10 種子（A 沿用 W1）',
+               design='Isaac 住宅完整任務整趟消融（M 移動中操作、一般空間、無行人）；報完成率、失敗位置、各段時間與閉爪誤差',
+               done=len(valid), total=50, skips=len(rows) - len(valid), caps=0, running=running,
+               status='完成' if len(valid) >= 50 else ('進行中' if running else '暫停'), last=last,
+               stats_note=f"有效 {len(valid)}/50，其中完整成功 {sum(r['verdict'] == 'OK' for r in valid)}")
+    rec = [dict(id=f"w2-{r['run']}", time=f"#{r['run']}", case=f"W2・種子 {r['seed']}", method=W2S.NAME[r['cfg']], attempt=1,
+                result='完整成功' if r['verdict'] == 'OK' else f"未完成（{str(r['verdict'])[5:45]}）") for r in sorted(rows, key=lambda r: -r['run'])[:10]]
+    return row, rec
+
+
 def w1_row():
     """W1：40 格（M／S × 一般／受限 × 10 種子）各要一趟完整成功；失敗格同設定補跑（上限 6）。"""
     import subprocess
@@ -225,7 +244,10 @@ def main():
     dv = os.path.join(HERE, 'results', 'plan1127', 'current_batch_dev.txt')
     if os.path.exists(dv):
         dvb = open(dv).read().strip()
-        if dvb == 'w1':                                                # 11/29：W1 完整住宅任務（Isaac）⇒ 專用列（只比成功趟，失敗補跑）
+        if dvb == 'w2':                                                # 11/29：W2 全身控制消融（Isaac 整趟消融）
+            row2, rec2 = w2_row()
+            extra.append(row2); precent = rec2 + precent
+        elif dvb == 'w1':                                                # 11/29：W1 完整住宅任務（Isaac）⇒ 專用列（只比成功趟，失敗補跑）
             row2, rec2 = w1_row()
             extra.append(row2); precent = rec2 + precent
         elif os.path.isdir(os.path.join(HERE, 'results', dvb)):
