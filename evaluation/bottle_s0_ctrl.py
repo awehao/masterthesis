@@ -31,8 +31,22 @@ W_FAR, W_NEAR = 50.0, 200.0   # PREGRASP～LIFT 用 200（同 offline GRASP_W；
 A_ARM = 19.984
 
 
+W2_DIRECT = os.environ.get('W2_DIRECT', '0') == '1'                    # W2 消融 E：直接積分模型（預設關；apply_w2_switches.py）
+
+
+class _DirectRateModel(S.ArmSetpointModel):
+    """W2 消融 E：關節每物理步即跟上設定點（α→1）、偏置恆 0；任何 bias 寫入一律歸零（觀測、錨定、承接都不改它）。"""
+    def __setattr__(self, k, v):
+        if k == 'bias':
+            v = np.zeros(np.asarray(v, float).shape)
+        object.__setattr__(self, k, v)
+
+
 def make_cfg(ident):
-    am = S.ArmSetpointModel(alpha=np.asarray(ident['alpha'], float), bias=np.asarray(ident['bias_rad'], float), phys_dt=ident['phys_dt_measured_s'])
+    if W2_DIRECT:
+        am = _DirectRateModel(alpha=np.full(S.NS, 1.0 - 1e-6), bias=np.zeros(S.NS), phys_dt=ident['phys_dt_measured_s'])
+    else:
+        am = S.ArmSetpointModel(alpha=np.asarray(ident['alpha'], float), bias=np.asarray(ident['bias_rad'], float), phys_dt=ident['phys_dt_measured_s'])
     c = S.WGMPCConfigSP(N=5, dt=0.05, arm_model=am, w_s=1e-3, w_a=0.05, w_s_arm=0.05, row_scaling=True)
     c.w_p, c.w_vref = W_FAR, 0.0
     c.base_fixed = True

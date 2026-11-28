@@ -328,7 +328,25 @@ class MovingGraspCtrl:
                 self.cfg_src = 'bottle_nav_cfg（導航設定尚未收到）'
             rc.cmd_ramp_w = (0.4, 0.6) if XO.BASE_RAMP else None
             rc.wheel_w_max, rc.wheel_a_max = rc.wheel_w_max * XO.WHEEL_FRAC[0], rc.wheel_a_max * XO.WHEEL_FRAC[1]
+            w2n = int(os.environ.get('W2_N', '0'))                    # W2 消融 F：預測步數（預設 0＝沿用導航設定；apply_w2_switches.py）
+            if w2n > 0:
+                rc.N = w2n
             self.mpc = XO.GR.GMPC(rc)
+            if w2n > 0:
+                L_, solve_ = int(XO.N), self.mpc.solve
+
+                def _solve_h(*a, _s=solve_, _n=w2n, _L=L_, **kw):
+                    for k_ in ('X_ref_win', 'xi_ref_win'):
+                        if kw.get(k_) is not None and len(kw[k_]) == _L + 1:
+                            kw[k_] = np.asarray(kw[k_])[:_n + 1]
+                    if kw.get('arm') is not None:
+                        arm_ = dict(kw['arm'])
+                        for k_, v_ in list(arm_.items()):
+                            if isinstance(v_, np.ndarray) and v_.ndim >= 1 and v_.shape[0] in (_L, _L + 1):
+                                arm_[k_] = v_[:_n + 1] if v_.shape[0] == _L + 1 else v_[:_n]
+                        kw['arm'] = arm_
+                    return _s(*a, **kw)
+                self.mpc.solve = _solve_h
             self.wg_log = []
         return self.mpc
 
