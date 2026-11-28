@@ -55,7 +55,10 @@ else:                                                                 # 桌面�
                        _rc.uniform(_TAB['c'][1] - _TAB['s'][1] / 2 + _YM, _TAB['c'][1] + _TAB['s'][1] / 2 - _YM)])
 CYL_Z0 = float(_TAB['s'][2]) + CYL_H / 2
 WALKERS = os.environ.get('D2_WALKERS', '0') == '1'
-_OB = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '..', _SC['obstacles']['path']))) if WALKERS else {'walkers': []}
+_STATIC_ALWAYS = os.environ.get('D2_STUB_STATIC', '0') == '1'      # 11/28 W1（無行人）：Isaac 不論行人開關都放未知靜物 ⇒ 替身也載入（只放靜物、不放行人）；未設＝原行為
+_OB = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '..', _SC['obstacles']['path']))) if (WALKERS or _STATIC_ALWAYS) else {'walkers': []}
+if _STATIC_ALWAYS and not WALKERS:
+    _OB = dict(_OB, walkers=[])
 F_CONTACT = 0.0040                                                    # 替身：夾住圓柱時的手指開度（假設值；Isaac 由物理決定）
 DRAWER = os.environ.get('D2_DRAWER', '0') == '1'                       # 抽屜任務（Howard 11/18）：把手夾持＋拉動＋筆合成觀測／夾持
 if DRAWER:
@@ -113,7 +116,7 @@ class Stub(Node):
         gm = json.load(open(os.path.join(HERE, 'far_dry', 'geom.json')))
         self.lidar_xy, self.lidar_z = np.array(gm['lidar_xy'], float), float(gm['lidar_z'])
         self.boxes, _, _ = WN.load_boxes(self.lidar_z)
-        for u_ in (_OB.get('static_unknown', []) if WALKERS else []):   # 未知障礙物（不進地圖、Isaac 有實體）：以旋轉方盒外接軸對齊框進射線（s/Isaac 32：替身原本沒有 ⇒ 茶几移動中夾取路線起點貼著 unknown_l5，替身過、Isaac 被 Shield 擋）
+        for u_ in (_OB.get('static_unknown', []) if (WALKERS or _STATIC_ALWAYS) else []):   # 未知障礙物（不進地圖、Isaac 有實體）：以旋轉方盒外接軸對齊框進射線（s/Isaac 32：替身原本沒有 ⇒ 茶几移動中夾取路線起點貼著 unknown_l5，替身過、Isaac 被 Shield 擋）
             if float(u_['size'][2]) >= self.lidar_z:
                 c_, s_ = math.cos(math.radians(float(u_['yaw_deg']))), math.sin(math.radians(float(u_['yaw_deg'])))
                 hx = 0.5 * (abs(c_) * float(u_['size'][0]) + abs(s_) * float(u_['size'][1])); hy = 0.5 * (abs(s_) * float(u_['size'][0]) + abs(c_) * float(u_['size'][1]))
