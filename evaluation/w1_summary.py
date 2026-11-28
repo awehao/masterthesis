@@ -3,7 +3,9 @@
 逐趟：第八次進度報告素材/產生程式/seed_batch_analyze.analyze（判定、marks、各段時間 seg_s、底盤靜止中動手臂／邊走邊動手臂）。
 操作段（marks 事件差；起始事件沒出現 ⇒「未嘗試」，不算失敗也不算成功）：
   開門（takeover→pass_start）、圓柱取放收納（pass_start→cyl_binned）、開抽屜＋取筆收納（→pen_binned）、關抽屜（→dr_closed）、回程開關門（→door_closed）。
-比較：同空間、同種子 M（移動中操作）vs S（嚴格停車操作）各段時間（兩者都完成的種子，Wilcoxon）與完成率。"""
+比較：同空間、同種子 M（移動中操作）vs S（嚴格停車操作）各段時間（Wilcoxon）。
+11/28 Howard「40 趟我要看到都是成功後的比較數據，失敗的沒意義」⇒ 每格（策略×空間×種子）取首次完整成功（verdict OK）那趟比較；
+失敗趟由 run_w1_fill.sh 重跑補到成功（每格上限 3 次），嘗試次數另列揭露。--missing 列出還沒有成功趟的格。"""
 import csv
 import json
 import os
@@ -42,25 +44,42 @@ def load():
     return rows
 
 
+CELLS = [(st, sp) for sp in ('N', 'C') for st in ('M', 'S')]
+
+
+def pick_ok(rows):
+    """每格（策略, 空間, 種子）取首次 OK 那趟；回傳 (成功趟列表, 嘗試次數 dict)。"""
+    att, ok = {}, {}
+    for r in sorted(rows, key=lambda r: r['run']):
+        c = (r['strategy'], r['space'], r['seed'])
+        att[c] = att.get(c, 0) + 1
+        if r['verdict'] == 'OK' and c not in ok:
+            ok[c] = r
+    return list(ok.values()), att
+
+
 def summarize(rows):
     from scipy.stats import wilcoxon
-    S = {}
+    ok_rows, att = pick_ok(rows)
+    S = dict(attempts=dict(total=len(rows), ok_cells=len(ok_rows), cells=len(att),
+                           extra_attempts={f'{c[0]}|{c[1]}|{c[2]}': n for c, n in att.items() if n > 1}))
     for sp in ('N', 'C'):
         for st in ('M', 'S'):
-            x = [r for r in rows if r['space'] == sp and r['strategy'] == st]
-            S[f'{sp}|{st}'] = dict(n=len(x), mission_ok=sum(r['verdict'] == 'OK' for r in x),
-                                   mission_mean=round(float(np.mean([r['mission_s'] for r in x if r['verdict'] == 'OK'])), 1) if any(r['verdict'] == 'OK' for r in x) else None,
-                                   ops={lab: dict(done=sum(r['ops'][lab]['state'] == '完成' for r in x), fail=sum(r['ops'][lab]['state'] == '失敗' for r in x),
-                                                  na=sum(r['ops'][lab]['state'] == '未嘗試' for r in x),
-                                                  t_mean=round(float(np.mean([r['ops'][lab]['t'] for r in x if r['ops'][lab]['state'] == '完成' and r['ops'][lab].get('t') is not None])), 1)
-                                                  if any(r['ops'][lab]['state'] == '完成' and r['ops'][lab].get('t') is not None for r in x) else None) for _, _, lab in OPS})
-        for _, _, lab in OPS:                                         # 成對：同種子 M − S
+            x = [r for r in ok_rows if r['space'] == sp and r['strategy'] == st]
+            S[f'{sp}|{st}'] = dict(n_ok=len(x), attempts=sum(n for c, n in att.items() if c[0] == st and c[1] == sp),
+                                   mission_mean=round(float(np.mean([r['mission_s'] for r in x])), 1) if x else None,
+                                   mission_sd=round(float(np.std([r['mission_s'] for r in x], ddof=1)), 1) if len(x) > 1 else None,
+                                   ops={lab: round(float(np.mean([r['ops'][lab]['t'] for r in x if r['ops'][lab].get('t') is not None])), 1) if x else None for _, _, lab in OPS})
+        for lab in ['整趟'] + [o[2] for o in OPS]:                   # 成對：同空間同種子、兩者都成功
             d = []
-            for k in sorted({r['seed'] for r in rows if r['space'] == sp}):
-                a_ = [r for r in rows if r['space'] == sp and r['seed'] == k and r['strategy'] == 'M' and r['ops'][lab]['state'] == '完成']
-                b_ = [r for r in rows if r['space'] == sp and r['seed'] == k and r['strategy'] == 'S' and r['ops'][lab]['state'] == '完成']
-                if a_ and b_ and a_[0]['ops'][lab].get('t') is not None and b_[0]['ops'][lab].get('t') is not None:
-                    d.append(a_[0]['ops'][lab]['t'] - b_[0]['ops'][lab]['t'])
+            for k in sorted({r['seed'] for r in ok_rows if r['space'] == sp}):
+                a_ = [r for r in ok_rows if r['space'] == sp and r['seed'] == k and r['strategy'] == 'M']
+                b_ = [r for r in ok_rows if r['space'] == sp and r['seed'] == k and r['strategy'] == 'S']
+                if a_ and b_:
+                    ta = a_[0]['mission_s'] if lab == '整趟' else a_[0]['ops'][lab].get('t')
+                    tb = b_[0]['mission_s'] if lab == '整趟' else b_[0]['ops'][lab].get('t')
+                    if ta is not None and tb is not None:
+                        d.append(ta - tb)
             o = dict(n=len(d))
             if d:
                 o.update(mean=round(float(np.mean(d)), 1), median=round(float(np.median(d)), 1))
@@ -70,8 +89,22 @@ def summarize(rows):
     return S
 
 
+def missing(rows, seeds=range(1, 11), max_att=3):
+    """還沒有成功趟、且嘗試次數未達上限的格：印「策略 空間 種子 已試次數」。"""
+    ok_rows, att = pick_ok(rows)
+    have = {(r['strategy'], r['space'], r['seed']) for r in ok_rows}
+    for k in seeds:
+        for st, sp in CELLS:
+            c = (st, sp, k)
+            if c in att and c not in have and att[c] < max_att:
+                print(st, sp, k, att[c])
+
+
 def main():
     rows = load()
+    if '--missing' in sys.argv:
+        missing(rows)
+        return
     for r in rows:
         print(r['run'], r['strategy'], r['space'], r['seed'], r['verdict'], r['mission_s'], {k: (v['state'] + (f" {v['t']}" if v.get('t') else '')) for k, v in r['ops'].items()})
     S = summarize(rows)
