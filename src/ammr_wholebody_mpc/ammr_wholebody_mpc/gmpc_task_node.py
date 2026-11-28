@@ -231,6 +231,8 @@ class GMPCTaskNode(GMPCNode):
     def _t_pub_solve_in(self, X_now, X_ref, xi_ref, obstacles, halted=None):
         """（唯讀；單一控制器用）本拍導航原樣算好的求解輸入：參考視窗與障礙物（含動態邊距、靜態牆點、繞行偏移後的參考），
         以 X_now 為基準的相對座標（避開 map／odom 差異）；u_min[0]（繞行速度下限）一併附上。不改任何導航判定或命令。"""
+        if getattr(self, '_t_zero_vel', False) and obstacles is not None:   # 11/28 住宅任務「有無預測」：NAV_ZERO_OBS_VEL=1 ⇒ 送給全身控制器（會車層＋CBF）的非靜態障礙速度也設 0（含到點／無計畫分支）；未設＝原行為
+            obstacles = [o if o.get('static') else {**o, 'vx': 0.0, 'vy': 0.0} for o in obstacles]
         Xi = np.linalg.inv(X_now)
         cth, sth = X_now[0, 0], X_now[1, 0]
         rel = []
