@@ -28,7 +28,7 @@ def load():
             a = SA.analyze(n)
         except Exception as e:                                        # noqa: BLE001
             a = dict(verdict=f'分析失敗 {e!r}'[:60], marks={}, seg_s={})
-        m = a.get('marks') or {}
+        m = {k: v for k, v in (a.get('marks') or {}).items() if v is not None}
         ops = {}
         for ev0, ev1, lab in OPS:
             if ev0 not in m:
