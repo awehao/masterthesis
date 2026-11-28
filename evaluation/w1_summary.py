@@ -5,7 +5,7 @@
   開門（takeover→pass_start）、圓柱取放收納（pass_start→cyl_binned）、開抽屜＋取筆收納（→pen_binned）、關抽屜（→dr_closed）、回程開關門（→door_closed）。
 比較：同空間、同種子 M（移動中操作）vs S（嚴格停車操作）各段時間（Wilcoxon）。
 11/28 Howard「40 趟我要看到都是成功後的比較數據，失敗的沒意義」⇒ 每格（策略×空間×種子）取首次完整成功（verdict OK）那趟比較；
-失敗趟由 run_w1_fill.sh 重跑補到成功（每格上限 3 次），嘗試次數另列揭露。--missing 列出還沒有成功趟的格。"""
+失敗趟由 run_w1_fill.sh 重跑補到成功（每格上限 3 次；11/28 21:00 Howard「希望可以跑到 40 趟成功」⇒ 上限改 6 次），嘗試次數另列揭露。--missing 列出還沒有成功趟的格。"""
 import csv
 import json
 import os
@@ -89,7 +89,7 @@ def summarize(rows):
     return S
 
 
-def missing(rows, seeds=range(1, 11), max_att=3):
+def missing(rows, seeds=range(1, 11), max_att=6):
     """還沒有成功趟、且嘗試次數未達上限的格：印「策略 空間 種子 已試次數」。"""
     ok_rows, att = pick_ok(rows)
     have = {(r['strategy'], r['space'], r['seed']) for r in ok_rows}
@@ -103,7 +103,7 @@ def missing(rows, seeds=range(1, 11), max_att=3):
 def main():
     rows = load()
     if '--missing' in sys.argv:
-        missing(rows)
+        missing(rows, max_att=int(sys.argv[sys.argv.index('--max-att') + 1]) if '--max-att' in sys.argv else 6)
         return
     for r in rows:
         print(r['run'], r['strategy'], r['space'], r['seed'], r['verdict'], r['mission_s'], {k: (v['state'] + (f" {v['t']}" if v.get('t') else '')) for k, v in r['ops'].items()})
