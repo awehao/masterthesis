@@ -98,15 +98,15 @@ class _Log:
         if not p and os.environ.get('RUN_ID'):
             d = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runs', os.environ['RUN_ID'])
             p = os.path.join(d, 'holistic.jsonl') if os.path.isdir(d) else None
-        self.f = open(p, 'a', buffering=1 << 16) if p else None
+        self.f = open(p, 'a', buffering=1) if p else None            # 行緩衝：替身／模擬結束時程序可能被收掉，不能留在緩衝區
         self.n = 0
+        if self.f is not None:
+            self.f.write(json.dumps(dict(start=True, k=K_SERVO, y=Y_W, k_eps=K_EPS, k_m=K_M, e_arr=E_ARR, e_fade=E_FADE), separators=(',', ':')) + '\n')
 
     def put(self, **kw):
         self.n += 1
         if self.f is not None:
             self.f.write(json.dumps(kw, separators=(',', ':')) + '\n')
-            if self.n % 100 == 0:
-                self.f.flush()
 
 
 def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, xi_prev2=None, cost_ref=None, u0_rows=None):
