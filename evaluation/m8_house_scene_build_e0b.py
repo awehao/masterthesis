@@ -4,7 +4,7 @@
   - 起點：臥室東側（門鎖側）(2.9, −4.1)，A 為 (1.5, −4.5)；
   - 臥室家具：床移到東南角、書桌與矮櫃在西牆、小桌靠南牆；
   - 客廳：茶几移到西半部 (−1.9, 4.4)，從東側接近（A 茶几在東半部、從西側接近）；電視櫃移到東牆、沙發在西牆；
-  - 客廳↔取物區開口：x∈[1.0, 3.0]（A：x∈[−1.0, 1.0]）；
+  - 客廳↔取物區開口：x∈[−2.0, 0.0]（A：x∈[−1.0, 1.0]；v1 曾為 [1,3]，見 OPEN2 註解）；
   - 抽屜櫃：取物區東牆、櫃面朝 −x（偏航 −90°），A 在西牆、櫃面朝 +x（偏航 90°）；
   - 未知靜物 5 個、行人 4 位：重新放置，沿用 A 的規則（行人橫越機器人路線、端點離預期路線 ≥1.2 m、離家具 ≥0.40 m、不進靜態地圖）。
 本檔不依任何實跑結果調整；建好後只做幾何可行性核對（地圖淨空、端點距離），不跑任務調參。
@@ -22,9 +22,9 @@ WS = R.WS
 WORLD = 'src/ammr_bringup/worlds/mission_house_e0b.sdf'
 MAP = 'src/ammr_bringup/maps/mission_house_e0b'
 OBS = 'evaluation/results/mission/mission_obstacles_m8_house_e0b.json'
-REG = 'evaluation/experiments/20261129_m8_house_e0b_scene.json'
+REG = 'evaluation/experiments/20261129_m8_house_e0b_scene.json'   # v2 覆寫同檔（v1 雜湊見決策紀錄）
 XI, Y_BED, Y_LIV, Y_RIGHT, WT, WH, IT = R.XI, R.Y_BED, R.Y_LIV, R.Y_RIGHT, R.WT, R.WH, R.IT
-OPEN2 = (1.0, 3.0)                       # 客廳↔取物區開口（淨寬 2.0 m，同 A；位置東移 2 m）
+OPEN2 = (-2.0, 0.0)                      # 客廳↔取物區開口（淨寬 2.0 m，同 A；位置西移 1 m）。v2（11/29）：v1 為 x∈[1,3]，到抽屜櫃的末段沿 +y 側向接近 ⇒ 線上選位偏到最側、手臂離拉開的抽屜面板 ≤5 mm（替身 e0bM1、Isaac 348／350 皆在抽屜取筆段被淨空核對擋下）；Howard 選「調整 B」⇒ 開口改到抽屜櫃的西南方，末段正面接近（同 A 的幾何關係）
 DRAWER_POSE = (4.83, 10.6, -90.0)       # 櫃背離東牆（x＝5）20 mm，櫃面朝 −x，抽屜沿 −x 拉出
 START = dict(x=2.9, y=-4.1, yaw_deg=90.0, note='格局 B 臥室起點／終點（門鎖側，面向門牆 +y）')
 PRIORS = dict(B_PICK_PRIOR='-1.0,4.4,3.1416', B_DR_PRIOR='3.5,10.6,0.0', CYL_SIDE='east', PICK_RET_Y_MAX='-3.6',
@@ -54,7 +54,7 @@ def unknowns():
     st = [dict(name='unknown_l1', kind='box', x=1.8, y=5.4, size=[0.40, 0.30, 0.40], yaw_deg=-25.0),
           dict(name='unknown_l2', kind='box', x=-3.3, y=2.4, size=[0.35, 0.35, 0.30], yaw_deg=20.0),
           dict(name='unknown_l3', kind='box', x=3.6, y=2.9, size=[0.30, 0.40, 0.30], yaw_deg=-10.0),
-          dict(name='unknown_l4', kind='chair', x=-0.6, y=6.6, size=[0.45, 0.45, 0.90], yaw_deg=30.0),
+          dict(name='unknown_l4', kind='chair', x=0.2, y=7.0, size=[0.45, 0.45, 0.90], yaw_deg=30.0),        # v2：隨開口移到開口東緣外（A 的椅子在 A 開口西緣外）
           dict(name='unknown_r1', kind='box', x=-0.4, y=10.2, size=[0.35, 0.35, 0.30], yaw_deg=-15.0)]
     wk = [dict(name='walker_b1', p0=[-2.6, -2.9], p1=[4.25, -2.9], speed_mps=0.25, dwell_s=1.0, phase_s=0.0, radius=0.25, height=1.7),     # 臥室：橫切起點→門
           dict(name='walker_l1', p0=[-3.4, 2.0], p1=[3.7, 2.0], speed_mps=0.25, dwell_s=1.0, phase_s=9.0, radius=0.25, height=1.7),      # 客廳：橫切門→茶几
@@ -139,10 +139,10 @@ def main():
     c_, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
     m = dspec['marker_placement']['center']
     sha = R.sha
-    reg = dict(name='m8_house_e0b', created='2026-11-29（E0 第二住宅布局＝保留格局，不參與調參；同 A 外殼與門資產，家具、起點、開口、抽屜櫃牆面與朝向、茶几位置與接近側、未知物、行人全部重排）',
+    reg = dict(name='m8_house_e0b', version='v2（開口移到 x∈[−2,0]、椅子隨開口移；v1 試跑抽屜段淨空不足）', created='2026-11-29（E0 第二住宅布局＝保留格局，不參與調參；同 A 外殼與門資產，家具、起點、開口、抽屜櫃牆面與朝向、茶几位置與接近側、未知物、行人全部重排）',
                reference='預口試論文/方法導向實驗與消融規劃_20261127.tex 第六節', layout_a='evaluation/experiments/20261121_m8_house_r2w3_scene.json',
                frame='門局部座標（door_local_v3）；同 A', dims=dict(interior_x=list(XI), bedroom_y=list(Y_BED), living_y=list(Y_LIV), right_y=list(Y_RIGHT), wall_t=WT, inner_t=IT, wall_h=WH, opening2_x=list(OPEN2)),
-               rooms=dict(bedroom='起始房（y<0）：起點（門鎖側）、床（東南角）、書桌與矮櫃（西牆）、床頭櫃、小桌', living='客廳：茶几（西半部，東側接近）、沙發（西牆）、電視櫃（東牆）；行人與未知物', right='取物區：開口 x∈[1,3]；抽屜櫃（東牆、櫃面朝 −x）＋代理物、收納櫃、層架'),
+               rooms=dict(bedroom='起始房（y<0）：起點（門鎖側）、床（東南角）、書桌與矮櫃（西牆）、床頭櫃、小桌', living='客廳：茶几（西半部，東側接近）、沙發（西牆）、電視櫃（東牆）；行人與未知物', right='取物區：開口 x∈[−2,0]；抽屜櫃（東牆、櫃面朝 −x）＋代理物、收納櫃、層架'),
                world=dict(path=WORLD, sha256=sha(WORLD)), door=dict(asset=R.DOOR, sha256=sha(R.DOOR), builder='evaluation/door_asset_v3.py', opening_x=[0.0, 1.0], opens_toward='臥室（y<0）'),
                drawer=dict(asset=R.DRAWER, sha256=sha(R.DRAWER), pose=list(DRAWER_POSE), builder='evaluation/house_assets.py（drawer_asset.build_usd＋偏航）', footprint=R.drawer_footprint(), pull_dir=[round(s_, 6), round(-c_, 6)], travel=float(dspec['drawer']['joint']['upper']), target_open=float(dspec['target_open_m']),
                            note='淺版（櫃深 0.30）；偏航 −90°（A 為 90°）'),
