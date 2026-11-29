@@ -183,8 +183,12 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     ub_a[du] = np.minimum(ub_a[du], XI_D * (ru[du] - RHO_S) / (RHO_I - RHO_S))
     if (lb_a > ub_a + 1e-9).any():
         return _fb('arm_box_infeasible', dict(lb=np.round(lb_a, 4).tolist(), ub=np.round(ub_a, 4).tolist()))
-    if arr:                                                         # 到達停止：不解 QP，底盤與手臂在加速度框內減速到 0（同框內）並保持
-        qd = np.clip(up_a + np.clip(-up_a, -da, da), lb_a, ub_a)
+    if arr:                                                         # 到達保持：不解 QP；底盤在加速度框內減速到 0；手臂改在位置命令層保持（設定點收斂到目標的 IK 解後不動）
+        Tcs, Js = GR.FastChain.of(Kk, tcp).fk_jac(np.r_[xb, s_a])    # 用設定點（不是實測角）的正向運動學：實測角落後設定點，用實測會重複補償而過衝
+        es = np.r_[T0[:3, 3] - Tcs[:3, 3], GR._rot_err_world(Tcs[:3, :3], T0[:3, :3])]
+        Ja = Js[:, 3:9]
+        dq = Ja.T @ np.linalg.solve(Ja @ Ja.T + 1e-6 * np.eye(6), es)  # 阻尼最小平方一步
+        qd = np.clip(dq / dt, lb_a, ub_a)
         u_b = np.asarray(r_hold.u_opt, float) if rel else np.clip(up_b + np.clip(-up_b, -np.asarray(cfg.a_max, float) * dt, np.asarray(cfg.a_max, float) * dt), lb_b, ub_b)
         U_arm = _decel(qd, da, N); U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
         lg.put(t=round(time.time(), 3), rel=rel, arr=True, e=round(ep_, 4), er=round(er_, 4), ub=np.round(u_b, 3).tolist(), qd=np.round(qd, 3).tolist(), ms=round((time.perf_counter() - w0) * 1e3, 2))
