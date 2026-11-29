@@ -63,6 +63,26 @@ def summarize(rows):
     return S
 
 
+def registry(rows):
+    """E0 成功格（src=e0）寫入 plan1127/registry.csv；鍵同規劃清單：E0/E/<house_A|house_B_heldout>/<scripted_walkers|no_walkers>/seed<KK>/<方法>。"""
+    import time
+    reg = os.path.join(HERE, 'results', 'plan1127', 'registry.csv')
+    have = {r['run_key'] for r in csv.DictReader(open(reg))}
+    meth = dict(M='wb_mpc_full', S='stop_before_approach_wb_mpc', H='holistic_qp_adapted')
+    ok, _ = pick_ok(rows)
+    new = []
+    for (st, lay, tr, k), r in sorted(ok.items()):
+        if r['src'] != 'e0':
+            continue
+        key = f"E0/E/{'house_A' if lay == 'A' else 'house_B_heldout'}/{'scripted_walkers' if tr == 'W' else 'no_walkers'}/seed{k:02d}/{meth[st]}"
+        if key not in have:
+            have.add(key)
+            new.append([key, 'done', 'e0', os.path.join('evaluation', 'runs', f"m8house_d2_unified_{r['run']}", 'result.json'), time.strftime('%F_%T')])
+    with open(reg, 'a', newline='') as f:
+        csv.writer(f).writerows(new)
+    print('E0 registry 新增', len(new))
+
+
 def missing(rows, max_att=6):
     ok, att = pick_ok(rows)
     for c in sorted(att):
@@ -72,6 +92,9 @@ def missing(rows, max_att=6):
 
 def main():
     rows = load()
+    if '--registry' in sys.argv:
+        registry(rows)
+        return
     if '--missing' in sys.argv:
         missing([r for r in rows if r['src'] == 'e0'])
         return

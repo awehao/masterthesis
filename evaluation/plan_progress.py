@@ -89,6 +89,10 @@ def plan_rows():
             dd = (min(n1_done.get(meth, 0), n) if m == 'N1' else min(n2_done.get(meth, 0), n) if m == 'N2'
                   else sum(1 for r in x if r['method'] == meth and r['run_key'] in done))
             cells.append(dict(id=f'{m}:{meth}', module=m, method=METH.get(meth, meth), done=dd, total=n))
+    OVR = dict(W1='M／S 40/40 完成；Holistic 待移植', W2='已停（Howard 11/29「直接不要跑 w2」）')   # 狀態說明：不是單純 done<total
+    for e in exps:
+        if e['id'] in OVR and e['done'] < e['total']:
+            e['status'] = OVR[e['id']]
     return exps, cells
 
 
@@ -182,10 +186,10 @@ def e0_row():
     ok, att = E0S.pick_ok(rows)
     lg = os.path.join(HERE, 'results', 'e0', 'e0.log')
     last = [l_.strip() for l_ in open(lg) if l_.strip()][-1] if os.path.exists(lg) else ''
-    running = subprocess.run(['pgrep', '-f', 'run_e0[.]sh'], capture_output=True).returncode == 0
+    running = subprocess.run(['pgrep', '-f', 'run_e0(b|_chain)?[.]sh'], capture_output=True).returncode == 0
     TRN = dict(N='無行人', W='有行人'); STN = dict(M='WB-MPC 移動中操作', S='WB-MPC 嚴格停車操作', H='Holistic')
     row = dict(id='e0', name='E0 住宅完整任務：格局 A／B × 有／無行人 × 10 種子 × M／S／H（每格要一趟成功；A 無行人沿用 W1）',
-               design='Isaac 住宅完整任務；目前跑格局 A 有行人 M／S；格局 B（保留格局）與 Holistic 準備中',
+               design='Isaac 住宅完整任務；目前跑格局 A 有行人 M／S；格局 B（保留格局）11/29 已建，A 收完後替身冒煙→B 無行人→B 有行人自動接續；Holistic 待移植',
                done=len(ok), total=120, skips=sum(att.values()) - len(ok), caps=0, running=running,
                status='進行中' if running else '暫停', last=last, stats_note=f"成功格 {len(ok)}/120（M／S 可跑 80）")
     rec = [dict(id=f"e0-{r['run']}", time=f"#{r['run']}", case=f"E0・格局{r['layout']}・{TRN[r['traffic']]}・種子 {r['seed']}", method=STN[r['strategy']],
