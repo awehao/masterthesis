@@ -27,6 +27,7 @@
  8. 到達淡出：原作在到達（p_servo 誤差 L1＜0.1）時整個停止；本研究任務到達後還要閉爪、開門、拉抽屜。零空間線性項（可操作度、
     底盤朝向）若持續作用，冗餘自由度會自我運動（到位時實測約 0.8 rad/s、側向抓取時底盤約 0.24 rad/s），接觸停止核對不過
     （替身 h1s 門把閉爪）⇒ 兩項乘 w＝clip((e−E_ARR)/E_FADE, 0, 1)，E_ARR＝E_FADE＝0.1 m：e≥0.2 m 為原作，e≤0.1 m 只做末端追蹤。
+    閉鏈接觸（開門，參數帶 contact_tube）時 w＝0：開門參考 1 s 後已在 0.35 m 外，淡出不會作用，自我運動使開門首段規劃不可行（h9s）。
  9. 到達停止：參考連續靜止 ≥1 s、末端誤差 ≤2 mm 且 ≤1° ⇒ 底盤與手臂在加速度框內減速到 0 並保持（遲滯：>4 mm 或 >2° 才恢復追蹤）。
     沒有這條時，到位後的伺服殘差使手臂持續微動，下游開門首段規劃與交接核對要求的靜止起點不成立（替身 h3s 門把 READY 後 accept_timeout）。
     試過而棄用：插入一結束就停（凍住殘差，h4s 閉爪前鎖定預算超標）；設定點層 IK 保持（手腕近奇異時大轉、指尖擦把手橫桿，h5s–h8s）。
@@ -163,6 +164,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     Qd = np.r_[np.full(3, Y_W / et), np.full(ARM_N, Y_W), np.full(6, 1.0 / et)]
     c = np.zeros(nx)
     w_ns = float(np.clip((et - E_ARR) / max(E_FADE, 1e-6), 0.0, 1.0))   # 到達淡出：原作到達即停止；本任務到達後還要閉爪／拉門 ⇒ 近目標只做末端追蹤
+    if arm.get('contact_tube') is not None:                         # 閉鏈接觸（開門：夾住把手沿門弧）⇒ 零空間項為 0（原作沒有接觸操作；h9s 開門首段規劃因自我運動不可行）
+        w_ns = 0.0
     if w_ns > 0.0:
         c[3:9] = -w_ns * K_M * _manip_grad(Kk, tcp, qf)
         if not rel:
