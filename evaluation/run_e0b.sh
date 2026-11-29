@@ -15,6 +15,8 @@ run_one() {   # $1 策略 $2 種子 $3 標記
   FREE=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
   [ "$FREE" -lt 8 ] && { echo "$(date +%T) 硬碟剩 ${FREE}G＜8G，停止" >> "$LOG"; exit 0; }
   [ -f "$R/stop" ] && { echo "$(date +%T) stop file" >> "$LOG"; exit 0; }
+  [ -f "$R/pause" ] && echo "$(date +%T) pause file：等替身／開發趟" >> "$LOG"
+  while [ -f "$R/pause" ]; do sleep 30; done          # 暫停檔：兩趟之間插入替身開發趟（不與 Isaac 同時）
   local EXTRA="CYL_SEED=$K"
   [ "$TR" = "N" ] && EXTRA="$EXTRA D2_WALKERS=0"
   [ "$LAY" = "B" ] && EXTRA="$EXTRA $LAYB"

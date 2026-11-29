@@ -47,6 +47,8 @@ K_EPS = float(os.environ.get('HOL_KEPS', '0.5'))          # 底盤朝向末端�
 K_M = float(os.environ.get('HOL_KM', '1.0'))              # 可操作度梯度增益（原作 1）
 RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
 E_MIN = float(os.environ.get('HOL_E_MIN', '0.01'))        # 離目標距離下限（m；避免 1/e 發散）
+E_ARR = float(os.environ.get('HOL_E_ARR', '0.10'))        # 到達距離（原作 p_servo 到達門檻 0.1）：e ≤ E_ARR 時零空間線性項為 0
+E_FADE = float(os.environ.get('HOL_E_FADE', '0.10'))      # 零空間線性項自 E_ARR＋E_FADE 起線性淡出到 E_ARR
 D_MAX = 10.0                                              # 鬆弛上下限（原作 10）
 ARM_N = 6
 
@@ -139,10 +141,12 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     Aeq = np.hstack([Jb, J[:, 3:9], np.eye(6)])
     Qd = np.r_[np.full(3, Y_W / et), np.full(ARM_N, Y_W), np.full(6, 1.0 / et)]
     c = np.zeros(nx)
-    c[3:9] = -K_M * _manip_grad(Kk, tcp, qf)
-    if not rel:
-        pb = _B(th).T @ (Tc[:3, 3] - np.r_[xb[:2], 0.0])
-        c[2] = -K_EPS * math.atan2(float(pb[1]), float(pb[0]))
+    w_ns = float(np.clip((et - E_ARR) / max(E_FADE, 1e-6), 0.0, 1.0))   # 到達淡出：原作到達即停止；本任務到達後還要閉爪／拉門 ⇒ 近目標只做末端追蹤
+    if w_ns > 0.0:
+        c[3:9] = -w_ns * K_M * _manip_grad(Kk, tcp, qf)
+        if not rel:
+            pb = _B(th).T @ (Tc[:3, 3] - np.r_[xb[:2], 0.0])
+            c[2] = -w_ns * K_EPS * math.atan2(float(pb[1]), float(pb[0]))
     # 底盤框：速度框（呼叫端已套階段框）∩ 對上一筆加速度框；rel ⇒ 固定為導航 hold 解
     up_b = np.asarray(xi_prev, float)
     if rel:
@@ -193,7 +197,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
     xr = np.asarray(xi_ref_win, float)[:N]
     ms = (time.perf_counter() - w0) * 1e3
-    lg.put(t=round(time.time(), 3), rel=rel, et=round(et, 4), e=round(float(np.linalg.norm(e_s[:3])), 4), er=round(float(np.linalg.norm(e_s[3:])), 4),
+    lg.put(t=round(time.time(), 3), rel=rel, et=round(et, 4), wns=round(w_ns, 3), e=round(float(np.linalg.norm(e_s[:3])), 4), er=round(float(np.linalg.norm(e_s[3:])), 4),
            dn=round(float(np.linalg.norm(x[9:])), 4), ub=np.round(u_b, 3).tolist(), qd=np.round(qd, 3).tolist(), act=act, ms=round(ms, 2))
     return dataclasses.replace(r_hold, u_opt=u_b, delta_xi_all=U_b - xr, status='solved', arm_mode='active', u_arm_seq=U_arm,
                                accept_action=(r_hold.accept_action if rel else act),
