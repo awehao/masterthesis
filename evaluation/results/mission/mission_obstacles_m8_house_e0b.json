@@ -1,0 +1,222 @@
+{
+ "schema": "mission_obstacles/1",
+ "map": "src/ammr_bringup/worlds/mission_house_e0b.sdf",
+ "rule": "事前明示設計值；不抽樣、不依機器人結果調整；不進靜態地圖；真值不進感知或在線控制；格局 B（E0 保留格局）沿用 A 的 r2w2 規則：行人橫越機器人預期路線、端點離路線 ≥1.2 m、離家具 ≥0.40 m",
+ "static_unknown": [
+  {
+   "name": "unknown_l1",
+   "kind": "box",
+   "x": 1.8,
+   "y": 5.4,
+   "size": [
+    0.4,
+    0.3,
+    0.4
+   ],
+   "yaw_deg": -25.0
+  },
+  {
+   "name": "unknown_l2",
+   "kind": "box",
+   "x": -3.3,
+   "y": 2.4,
+   "size": [
+    0.35,
+    0.35,
+    0.3
+   ],
+   "yaw_deg": 20.0
+  },
+  {
+   "name": "unknown_l3",
+   "kind": "box",
+   "x": 3.6,
+   "y": 2.9,
+   "size": [
+    0.3,
+    0.4,
+    0.3
+   ],
+   "yaw_deg": -10.0
+  },
+  {
+   "name": "unknown_l4",
+   "kind": "chair",
+   "x": -0.6,
+   "y": 6.6,
+   "size": [
+    0.45,
+    0.45,
+    0.9
+   ],
+   "yaw_deg": 30.0
+  },
+  {
+   "name": "unknown_r1",
+   "kind": "box",
+   "x": -0.4,
+   "y": 10.2,
+   "size": [
+    0.35,
+    0.35,
+    0.3
+   ],
+   "yaw_deg": -15.0
+  }
+ ],
+ "walkers": [
+  {
+   "name": "walker_b1",
+   "p0": [
+    -2.6,
+    -2.9
+   ],
+   "p1": [
+    4.25,
+    -2.9
+   ],
+   "speed_mps": 0.25,
+   "dwell_s": 1.0,
+   "phase_s": 0.0,
+   "radius": 0.25,
+   "height": 1.7
+  },
+  {
+   "name": "walker_l1",
+   "p0": [
+    -3.4,
+    2.0
+   ],
+   "p1": [
+    3.7,
+    2.0
+   ],
+   "speed_mps": 0.25,
+   "dwell_s": 1.0,
+   "phase_s": 9.0,
+   "radius": 0.25,
+   "height": 1.7
+  },
+  {
+   "name": "walker_l2",
+   "p0": [
+    -2.6,
+    6.0
+   ],
+   "p1": [
+    4.0,
+    6.0
+   ],
+   "speed_mps": 0.2,
+   "dwell_s": 1.5,
+   "phase_s": 20.0,
+   "radius": 0.25,
+   "height": 1.7
+  },
+  {
+   "name": "walker_r1",
+   "p0": [
+    2.6,
+    11.7
+   ],
+   "p1": [
+    -0.3,
+    11.7
+   ],
+   "speed_mps": 0.25,
+   "dwell_s": 1.2,
+   "phase_s": 5.0,
+   "radius": 0.25,
+   "height": 1.7
+  }
+ ],
+ "checks": {
+  "walkers": {
+   "walker_b1": {
+    "end_route_m": [
+     4.0,
+     1.79
+    ],
+    "crosses_route": true,
+    "end_furn_m": [
+     1.62,
+     0.5
+    ],
+    "ok": true
+   },
+   "walker_l1": {
+    "end_route_m": [
+     3.14,
+     3.42
+    ],
+    "crosses_route": true,
+    "end_furn_m": [
+     0.85,
+     0.53
+    ],
+    "ok": true
+   },
+   "walker_l2": {
+    "end_route_m": [
+     2.25,
+     2.85
+    ],
+    "crosses_route": true,
+    "end_furn_m": [
+     0.6,
+     0.59
+    ],
+    "ok": true
+   },
+   "walker_r1": {
+    "end_route_m": [
+     1.42,
+     3.83
+    ],
+    "crosses_route": true,
+    "end_furn_m": [
+     0.55,
+     0.44
+    ],
+    "ok": true
+   }
+  },
+  "unknown": {
+   "unknown_l1": {
+    "furn_m": 2.47,
+    "route_m": 1.53
+   },
+   "unknown_l2": {
+    "furn_m": 0.97,
+    "route_m": 2.89
+   },
+   "unknown_l3": {
+    "furn_m": 0.86,
+    "route_m": 3.67
+   },
+   "unknown_l4": {
+    "furn_m": 1.17,
+    "route_m": 1.09
+   },
+   "unknown_r1": {
+    "furn_m": 1.74,
+    "route_m": 3.15
+   }
+  },
+  "poses": {
+   "start": {
+    "clear_m": 0.8,
+    "ok": true
+   },
+   "pick_prior": {
+    "clear_m": 0.6,
+    "ok": true
+   },
+   "dr_prior": {
+    "clear_m": 1.11,
+    "ok": true
+   }
+  },
+  "all_ok": true
+ }
+}
