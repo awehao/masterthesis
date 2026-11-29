@@ -347,6 +347,9 @@ class MovingGraspCtrl:
                         kw['arm'] = arm_
                     return _s(*a, **kw)
                 self.mpc.solve = _solve_h
+            if os.environ.get('HOLISTIC', '0') == '1':                     # W1／E0 外部基線 Holistic 反應式全身 QP（holistic_qp.py；預設關閉＝原求解器）
+                import holistic_qp as _HOL
+                _HOL.wrap(self.mpc)
             self.wg_log = []
         return self.mpc
 
@@ -539,6 +542,9 @@ class MovingGraspCtrl:
             rc.Q = np.diag(qb); rc.Qf = np.diag(5.0 * qb)
             rc.wheel_w_max, rc.wheel_a_max = rc.wheel_w_max * XO.WHEEL_FRAC[0], rc.wheel_a_max * XO.WHEEL_FRAC[1]
             self.mpc = XO.GR.GMPC(rc)
+            if os.environ.get('HOLISTIC', '0') == '1':                     # W1／E0 外部基線 Holistic 反應式全身 QP（holistic_qp.py；預設關閉＝原求解器）
+                import holistic_qp as _HOL
+                _HOL.wrap(self.mpc)
             self.wg_log = []
         w0 = time.perf_counter()
         qp, sp = self._pred(q)
