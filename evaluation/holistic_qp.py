@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Holistic 反應式全身 QP（W1／E0 外部基線「holistic_qp_adapted」）。2026-11-29 建立。
+
+原作：J. Haviland, N. Sünderhauf, P. Corke, "A Holistic Approach to Reactive Mobile Manipulation," IEEE RA-L 7(2):3122–3129, 2022；
+參考實作 https://jhavl.github.io/holistic/（全向平台範例）。每週期以目前狀態解一次 QP，沒有預測視窗：
+
+    min_x  ½ xᵀ Q x + cᵀ x,   x = [u_b (底盤本體 vx, vy, ω), q̇ (手臂 6), δ (末端速度鬆弛 6)]
+    s.t.   J_b u_b + J_a q̇ + δ = ν                      全身微分運動學（世界座標）
+           關節速度阻尼（ρ_i, ρ_s, ξ）、速度與加速度框
+    Q = diag((Y/e)·I₃, Y·I₆, (1/e)·I₆)                 底盤權重與鬆弛權重隨離目標距離 e 縮放（原作）
+    c = [0, 0, −k_ε·θ_ε, −∇_q m(q), 0₆]                底盤朝向末端（θ_ε＝末端在底盤座標的方位角）、手臂可操作度梯度（原作）
+
+本研究的移植方式（論文須照列；不宣稱重現原平台性能）：
+ 1. 介面：包在共用全身求解器（door_motm_grasp_ctrl.shared_mpc）的 solve 外（HOLISTIC=1）。任務參考、感知、選位、狀態機、
+    停止尾段核對、執行端與導航防護全部與 WB-MPC 共用 ⇒ 完整控制配置比較，不是單一因素消融。
+ 2. 時變參考：原作是靜止目標的 p_servo；本研究的 TCP 參考隨時間移動（移動中抓取、開門弧線、拉抽屜）⇒
+    ν＝參考前饋 (T_seq[0]→T_seq[1])/dt＋k·誤差(T_seq[0])，k＝1.5（原作 p_servo 增益）。
+    e（權重縮放用的「離目標距離」）＝末端到視窗末參考 T_seq[N]（約 1 s 後）的平移 L1 距離，下限 E_MIN。
+ 3. 位置命令介面：QP 解出的關節速度 q̇ 直接當設定點速度（s⁺＝s＋dt·q̇），不使用本研究辨識的設定點模型或偏差補償。
+ 4. 全向底盤三自由度：J_b＝J_world[:, :3]·B(θ)（本體速度 → 世界速度）。
+ 5. 共同硬體限制（與 WB-MPC 同值、同來源）：底盤速度框（含各階段速度框）、底盤加速度框、輪速超限等比縮放；
+    手臂速度框、對上一筆的加速度框、設定點限位（lo/hi ± margin）。
+ 6. 共同安全：先解同一個導航底盤問題（arm hold；CBF 對行人與未知物、輪速）——判煞停時照煞停、手臂有界減速，
+    與 WB-MPC 作用模式的第一步相同。Holistic 本身沒有避障項，未另加；WB-MPC 專屬的接觸管道、門扇底盤淨空、
+    手臂連桿避碰列、姿態偏好不給 Holistic。
+ 7. 底盤座標任務（tcp_rel_base：持物、放盒、收臂）：底盤照導航 hold 解，Holistic 只解手臂（原作沒有此模式）。
+回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
+只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import math
+import os
+import time
+
+import numpy as np
+import osqp
+from scipy import sparse
+
+import gmpc_wb_ramp as GR
+
+K_SERVO = float(os.environ.get('HOL_K', '1.5'))          # p_servo 增益（原作 1.5）
+Y_W = float(os.environ.get('HOL_Y', '0.01'))              # 關節速度權重 Y（原作 0.01）
+K_EPS = float(os.environ.get('HOL_KEPS', '0.5'))          # 底盤朝向末端增益 k_ε（原作 0.5）
+K_M = float(os.environ.get('HOL_KM', '1.0'))              # 可操作度梯度增益（原作 1）
+RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
+E_MIN = float(os.environ.get('HOL_E_MIN', '0.01'))        # 離目標距離下限（m；避免 1/e 發散）
+D_MAX = 10.0                                              # 鬆弛上下限（原作 10）
+ARM_N = 6
+
+
+def _yaw(X):
+    return math.atan2(float(X[1, 0]), float(X[0, 0]))
+
+
+def _B(th):
+    c, s = math.cos(th), math.sin(th)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+
+def _manip(Kk, tcp, qf):
+    _, J = GR.FastChain.of(Kk, tcp).fk_jac(qf)
+    Ja = J[:, 3:9]
+    return math.sqrt(max(float(np.linalg.det(Ja @ Ja.T)), 0.0))
+
+
+def _manip_grad(Kk, tcp, qf, h=1e-4):
+    g = np.zeros(ARM_N)
+    for i in range(ARM_N):
+        d = np.zeros(qf.size); d[3 + i] = h
+        g[i] = (_manip(Kk, tcp, qf + d) - _manip(Kk, tcp, qf - d)) / (2 * h)
+    return g
+
+
+def _decel(u0, a, N):
+    """自 u0 以每步 a 有界減速到 0 的序列（N×len(u0)），第一列＝u0。"""
+    U = np.zeros((N, len(u0)))
+    u = np.asarray(u0, float).copy()
+    U[0] = u
+    for k in range(1, N):
+        u = u + np.clip(-u, -a, a)
+        U[k] = u
+    return U
+
+
+class _Log:
+    def __init__(self):
+        p = os.environ.get('HOL_LOG')
+        if not p and os.environ.get('RUN_ID'):
+            d = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runs', os.environ['RUN_ID'])
+            p = os.path.join(d, 'holistic.jsonl') if os.path.isdir(d) else None
+        self.f = open(p, 'a', buffering=1 << 16) if p else None
+        self.n = 0
+
+    def put(self, **kw):
+        self.n += 1
+        if self.f is not None:
+            self.f.write(json.dumps(kw, separators=(',', ':')) + '\n')
+            if self.n % 100 == 0:
+                self.f.flush()
+
+
+def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, xi_prev2=None, cost_ref=None, u0_rows=None):
+    cfg = mpc.cfg
+    N, dt = int(cfg.N), float(cfg.dt)
+    w0 = time.perf_counter()
+    r_hold = orig(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=obstacles, arm={'mode': 'hold'}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
+    lg = getattr(mpc, '_hol_log', None) or _Log()
+    mpc._hol_log = lg
+
+    def _fb(why, extra=None):
+        U_s, ck = GR.arm_stop_sequence(arm, N, dt)
+        lg.put(t=round(time.time(), 3), fb=why, **(extra or {}))
+        return dataclasses.replace(r_hold, arm_mode='active', u_arm_seq=U_s,
+                                   arm_check=dict(fallback=why, failed=not ck['verified'], seq_consistent=False, arm_decel_valid=bool(ck['verified']),
+                                                  base_as_is=bool(r_hold.accept_action == 'as_is'), finite=True, max_violation=max(ck['violations'].values()),
+                                                  solver='holistic', note='Holistic 退回：hold 底盤解＋手臂有界減速'))
+    if r_hold.accept_action == 'brake':
+        return _fb('base_brake')
+    Kk, tcp = arm['K'], arm.get('tcp', 'link_tcp')
+    rel = bool(arm.get('tcp_rel_base'))
+    T_seq = np.asarray(arm['T_seq'], float)
+    q_a = np.asarray(arm['q_arm'], float)
+    s_a = np.asarray(arm['s_arm'], float)
+    th = _yaw(X_now)
+    xb = np.zeros(3) if rel else np.array([float(X_now[0, 2]), float(X_now[1, 2]), th])
+    qf = np.r_[xb, q_a]
+    Tc, J = GR.FastChain.of(Kk, tcp).fk_jac(qf)
+    T0, T1, TN = T_seq[0], T_seq[1], T_seq[-1]
+    e_s = np.r_[T0[:3, 3] - Tc[:3, 3], GR._rot_err_world(Tc[:3, :3], T0[:3, :3])]
+    nu_ff = np.r_[(T1[:3, 3] - T0[:3, 3]) / dt, GR._rot_err_world(T0[:3, :3], T1[:3, :3]) / dt]
+    nu = nu_ff + K_SERVO * e_s
+    et = max(float(np.abs(TN[:3, 3] - Tc[:3, 3]).sum()), E_MIN)
+    # 決策 x = [u_b(3), q̇(6), δ(6)]
+    nx = 3 + ARM_N + 6
+    Jb = np.zeros((6, 3)) if rel else J[:, :3] @ _B(th)
+    Aeq = np.hstack([Jb, J[:, 3:9], np.eye(6)])
+    Qd = np.r_[np.full(3, Y_W / et), np.full(ARM_N, Y_W), np.full(6, 1.0 / et)]
+    c = np.zeros(nx)
+    c[3:9] = -K_M * _manip_grad(Kk, tcp, qf)
+    if not rel:
+        pb = _B(th).T @ (Tc[:3, 3] - np.r_[xb[:2], 0.0])
+        c[2] = -K_EPS * math.atan2(float(pb[1]), float(pb[0]))
+    # 底盤框：速度框（呼叫端已套階段框）∩ 對上一筆加速度框；rel ⇒ 固定為導航 hold 解
+    up_b = np.asarray(xi_prev, float)
+    if rel:
+        lb_b = ub_b = np.asarray(r_hold.u_opt, float)
+    else:
+        da_b = np.asarray(cfg.a_max, float) * dt
+        lb_b = np.maximum(np.asarray(cfg.u_min, float), up_b - da_b)
+        ub_b = np.minimum(np.asarray(cfg.u_max, float), up_b + da_b)
+        bad = lb_b > ub_b
+        lb_b[bad] = ub_b[bad] = np.clip(up_b[bad], np.asarray(cfg.u_min, float)[bad], np.asarray(cfg.u_max, float)[bad])
+    # 手臂框：速度框 ∩ 加速度框 ∩ 設定點限位 ∩ 關節速度阻尼（實測角）
+    va, da = float(arm['v_arm']), float(arm['a_arm']) * dt
+    up_a = np.asarray(arm['u_arm_prev'], float)
+    lo_j = np.asarray(arm['lo'], float) + float(arm['margin'])
+    hi_j = np.asarray(arm['hi'], float) - float(arm['margin'])
+    lb_a = np.maximum.reduce([np.full(ARM_N, -va), up_a - da, (lo_j - s_a) / dt])
+    ub_a = np.minimum.reduce([np.full(ARM_N, va), up_a + da, (hi_j - s_a) / dt])
+    rl, ru = q_a - lo_j, hi_j - q_a
+    dl = rl < RHO_I
+    lb_a[dl] = np.maximum(lb_a[dl], -XI_D * (rl[dl] - RHO_S) / (RHO_I - RHO_S))
+    du = ru < RHO_I
+    ub_a[du] = np.minimum(ub_a[du], XI_D * (ru[du] - RHO_S) / (RHO_I - RHO_S))
+    if (lb_a > ub_a + 1e-9).any():
+        return _fb('arm_box_infeasible', dict(lb=np.round(lb_a, 4).tolist(), ub=np.round(ub_a, 4).tolist()))
+    lb = np.r_[lb_b, lb_a, np.full(6, -D_MAX)]
+    ub = np.r_[ub_b, ub_a, np.full(6, D_MAX)]
+    A = sparse.vstack([sparse.csc_matrix(Aeq), sparse.eye(nx, format='csc')], format='csc')
+    l_ = np.r_[nu, lb]
+    u_ = np.r_[nu, ub]
+    P = sparse.diags(Qd, format='csc')
+    pr = osqp.OSQP()
+    pr.setup(P=P, q=c, A=A, l=l_, u=u_, verbose=False, eps_abs=1e-7, eps_rel=1e-7, polish=True, max_iter=8000)
+    res = pr.solve()
+    st = str(res.info.status)
+    x = res.x
+    if st != 'solved' or x is None or not np.isfinite(x).all():
+        return _fb('holistic_not_solved', dict(status=st))
+    u_b = np.clip(x[:3], lb_b, ub_b)                                # OSQP 解在框內至容差；夾回原框
+    qd = np.clip(x[3:9], lb_a, ub_a)
+    act = 'as_is'
+    if not rel:
+        w = GR.wheel_speeds(u_b, cfg)
+        wm = float(np.abs(w).max())
+        if wm > float(cfg.wheel_w_max) > 0:
+            u_b = u_b * (float(cfg.wheel_w_max) / wm)
+            act = 'wheel_scaled'
+    U_arm = _decel(qd, da, N)
+    U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
+    xr = np.asarray(xi_ref_win, float)[:N]
+    ms = (time.perf_counter() - w0) * 1e3
+    lg.put(t=round(time.time(), 3), rel=rel, et=round(et, 4), e=round(float(np.linalg.norm(e_s[:3])), 4), er=round(float(np.linalg.norm(e_s[3:])), 4),
+           dn=round(float(np.linalg.norm(x[9:])), 4), ub=np.round(u_b, 3).tolist(), qd=np.round(qd, 3).tolist(), act=act, ms=round(ms, 2))
+    return dataclasses.replace(r_hold, u_opt=u_b, delta_xi_all=U_b - xr, status='solved', arm_mode='active', u_arm_seq=U_arm,
+                               accept_action=(r_hold.accept_action if rel else act),
+                               arm_check=dict(fallback=None, failed=False, seq_consistent=True, finite=True, max_violation=0.0, solver='holistic',
+                                              et=et, slack=float(np.linalg.norm(x[9:])), hold_status=r_hold.status))
+
+
+def wrap(mpc):
+    """把共用求解器的 solve 換成 Holistic（只換手臂作用模式；hold／純導航照原求解器）。重複呼叫無作用。"""
+    if getattr(mpc, '_holistic', False):
+        return mpc
+    orig = mpc.solve
+
+    def solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=None, arm=None, xi_prev2=None, cost_ref=None, u0_rows=None):
+        if arm is None or arm.get('mode') != 'active' or arm.get('_inner'):
+            return orig(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=obstacles, arm=arm, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
+        return holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, xi_prev2, cost_ref, u0_rows)
+    mpc.solve = solve
+    mpc._holistic = True
+    return mpc
