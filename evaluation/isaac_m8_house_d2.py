@@ -138,13 +138,15 @@ def _det_worker(conn, fdir):
             except Exception as e_:                              # noqa: BLE001
                 hdl_ = dict(origin=None, yaw=None, info=dict(why='exception', err=repr(e_)[:200]))
         ms_ = (time.perf_counter() - w0_) * 1e3
-        try:
-            np_.savez_compressed(os.path.join(fdir, m_['stem'] + '_depth_m.npz'), dep=m_['dep'])
-            import imageio.v2 as imageio_
-            imageio_.imwrite(os.path.join(fdir, m_['stem'] + '_rgb.png'), m_['rgb'])
-            save_ = True
-        except Exception:                                        # noqa: BLE001
-            save_ = False
+        save_ = False
+        if os.environ.get('D2_SAVE_FRAMES', '1') == '1':             # 11/29 Howard：批次趟的相機影格不用留（每趟約 1.6 GB）⇒ isaac.env 設 0；收資料／做影片時覆寫 =1
+            try:
+                np_.savez_compressed(os.path.join(fdir, m_['stem'] + '_depth_m.npz'), dep=m_['dep'])
+                import imageio.v2 as imageio_
+                imageio_.imwrite(os.path.join(fdir, m_['stem'] + '_rgb.png'), m_['rgb'])
+                save_ = True
+            except Exception:                                    # noqa: BLE001
+                save_ = False
         seg_info_ = None if seg_ is None else dict(ms=seg_.get('_ms'), err=seg_.get('_err'), cls={c_: round(v_['score'], 3) for c_, v_ in seg_.items() if isinstance(v_, dict)})
         conn.send(('det', dict(seq=m_['seq'], T_est=None if T_est_ is None else np_.asarray(T_est_, float), info=info_, ms=ms_, err=err_, saved=save_, cyl=cyl_, hdl=hdl_, leaf=leaf_, seg=seg_info_)))
 

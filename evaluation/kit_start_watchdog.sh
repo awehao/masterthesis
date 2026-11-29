@@ -24,7 +24,7 @@ while true; do
   if [ $((T % 60)) -eq 0 ]; then                                   # 每 10 分：URDF 匯入器每趟新建 omni_bot_manip_NNN，編號上限 999（11/29 第 276 趟 RuntimeError）⇒ 兩小時前的搬去封存（不刪）
     M=$(find evaluation/models/isaac_usd -maxdepth 1 -name "omni_bot_manip_*" -type d -mmin +120 | wc -l)
     if [ "$M" -gt 0 ]; then
-      A=evaluation/models/isaac_usd_archive_$(date +%Y%m%d); mkdir -p "$A"
+      A=evaluation/models/isaac_usd_archive_$(date +%Y%m%d_%H%M); mkdir -p "$A"
       find evaluation/models/isaac_usd -maxdepth 1 -name "omni_bot_manip_*" -type d -mmin +120 -exec mv -t "$A" {} +
       echo "$(date +%T) 搬 $M 個舊 omni_bot_manip_* 到 $A" >> "$LOG"
     fi

@@ -144,8 +144,26 @@ def registry(rows):
     print('W2 registry 新增', len(new))
 
 
+def missing(rows, max_att=3):
+    """還沒有有效趟（非系統失敗）的 配置×種子，且嘗試次數 < max_att：印「配置 種子 已試次數」（run_w2_fill.sh 用）。"""
+    att, valid = {}, set()
+    for r in rows:
+        if r['cfg'] == 'A':
+            continue
+        c = (r['cfg'], r['seed'])
+        att[c] = att.get(c, 0) + 1
+        if not any(x in str(r['verdict']) for x in SYS_FAIL):
+            valid.add(c)
+    for c in sorted(att):
+        if c not in valid and att[c] < max_att:
+            print(c[0], c[1], att[c])
+
+
 def main():
     rows = load()
+    if '--missing' in sys.argv:
+        missing(rows)
+        return
     if '--registry' in sys.argv:
         registry(rows)
         return
