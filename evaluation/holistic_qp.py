@@ -50,6 +50,8 @@ E_MIN = float(os.environ.get('HOL_E_MIN', '0.01'))        # 離目標距離下�
 E_ARR = float(os.environ.get('HOL_E_ARR', '0.10'))        # 到達距離（原作 p_servo 到達門檻 0.1）：e ≤ E_ARR 時零空間線性項為 0
 E_FADE = float(os.environ.get('HOL_E_FADE', '0.10'))      # 零空間線性項自 E_ARR＋E_FADE 起線性淡出到 E_ARR
 D_MAX = 10.0                                              # 鬆弛上下限（原作 10）
+ARR_IN = (0.002, math.radians(1.0))                       # 到達停止（原作到達即停）：參考靜止且末端誤差 ≤2 mm、≤1° ⇒ 有界減速到 0 並保持
+ARR_OUT = (0.004, math.radians(2.0))                      # 遲滯：已到達時誤差超過 4 mm 或 2° 才恢復追蹤
 ARM_N = 6
 
 
@@ -140,6 +142,11 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     nu_ff = np.r_[(T1[:3, 3] - T0[:3, 3]) / dt, GR._rot_err_world(T0[:3, :3], T1[:3, :3]) / dt]
     nu = nu_ff + K_SERVO * e_s
     et = max(float(np.abs(TN[:3, 3] - Tc[:3, 3]).sum()), E_MIN)
+    still = float(np.linalg.norm(TN[:3, 3] - T0[:3, 3])) < 1e-4 and float(np.linalg.norm(GR._rot_err_world(T0[:3, :3], TN[:3, :3]))) < 1e-3
+    ep_, er_ = float(np.linalg.norm(e_s[:3])), float(np.linalg.norm(e_s[3:]))
+    was = bool(getattr(mpc, '_hol_arr', False))
+    arr = still and ((ep_ <= ARR_IN[0] and er_ <= ARR_IN[1]) or (was and ep_ <= ARR_OUT[0] and er_ <= ARR_OUT[1]))
+    mpc._hol_arr = arr
     # 決策 x = [u_b(3), q̇(6), δ(6)]
     nx = 3 + ARM_N + 6
     Jb = np.zeros((6, 3)) if rel else J[:, :3] @ _B(th)
@@ -176,6 +183,13 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     ub_a[du] = np.minimum(ub_a[du], XI_D * (ru[du] - RHO_S) / (RHO_I - RHO_S))
     if (lb_a > ub_a + 1e-9).any():
         return _fb('arm_box_infeasible', dict(lb=np.round(lb_a, 4).tolist(), ub=np.round(ub_a, 4).tolist()))
+    if arr:                                                         # 到達停止：不解 QP，底盤與手臂在加速度框內減速到 0（同框內）並保持
+        qd = np.clip(up_a + np.clip(-up_a, -da, da), lb_a, ub_a)
+        u_b = np.asarray(r_hold.u_opt, float) if rel else np.clip(up_b + np.clip(-up_b, -np.asarray(cfg.a_max, float) * dt, np.asarray(cfg.a_max, float) * dt), lb_b, ub_b)
+        U_arm = _decel(qd, da, N); U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
+        lg.put(t=round(time.time(), 3), rel=rel, arr=True, e=round(ep_, 4), er=round(er_, 4), ub=np.round(u_b, 3).tolist(), qd=np.round(qd, 3).tolist(), ms=round((time.perf_counter() - w0) * 1e3, 2))
+        return dataclasses.replace(r_hold, u_opt=u_b, delta_xi_all=U_b - np.asarray(xi_ref_win, float)[:N], status='solved', arm_mode='active', u_arm_seq=U_arm,
+                                   arm_check=dict(fallback=None, failed=False, seq_consistent=True, finite=True, max_violation=0.0, solver='holistic', arrived=True, hold_status=r_hold.status))
     lb = np.r_[lb_b, lb_a, np.full(6, -D_MAX)]
     ub = np.r_[ub_b, ub_a, np.full(6, D_MAX)]
     A = sparse.vstack([sparse.csc_matrix(Aeq), sparse.eye(nx, format='csc')], format='csc')
