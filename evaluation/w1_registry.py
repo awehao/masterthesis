@@ -11,7 +11,7 @@ sys.path.insert(0, HERE)
 import w1_summary as W                                               # noqa: E402
 
 REG = os.path.join(HERE, 'results', 'plan1127', 'registry.csv')
-METH = dict(M='wb_mpc_full', S='stop_before_approach_wb_mpc')
+METH = dict(M='wb_mpc_full', S='stop_before_approach_wb_mpc', H='holistic_qp_adapted')
 SPACE = dict(N='nominal', C='cluttered')
 OPS = ('door_open_close', 'cylinder_pick_store', 'drawer_open_close', 'marker_pick_store')
 

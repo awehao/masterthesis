@@ -45,7 +45,7 @@ def load():
     return [load_one(int(r[0]), r[1], r[2], int(r[3])) for r in csv.reader(open(os.path.join(HERE, 'results', 'w1', 'runs.csv')))]
 
 
-CELLS = [(st, sp) for sp in ('N', 'C') for st in ('M', 'S')]
+CELLS = [(st, sp) for sp in ('N', 'C') for st in ('M', 'S', 'H')]   # H＝Holistic 反應式全身 QP（11/29 起）
 
 
 def pick_ok(rows):
@@ -65,17 +65,19 @@ def summarize(rows):
     S = dict(attempts=dict(total=len(rows), ok_cells=len(ok_rows), cells=len(att),
                            extra_attempts={f'{c[0]}|{c[1]}|{c[2]}': n for c, n in att.items() if n > 1}))
     for sp in ('N', 'C'):
-        for st in ('M', 'S'):
+        for st in ('M', 'S', 'H'):
             x = [r for r in ok_rows if r['space'] == sp and r['strategy'] == st]
+            if not x and not any(c[0] == st and c[1] == sp for c in att):
+                continue
             S[f'{sp}|{st}'] = dict(n_ok=len(x), attempts=sum(n for c, n in att.items() if c[0] == st and c[1] == sp),
                                    mission_mean=round(float(np.mean([r['mission_s'] for r in x])), 1) if x else None,
                                    mission_sd=round(float(np.std([r['mission_s'] for r in x], ddof=1)), 1) if len(x) > 1 else None,
                                    ops={lab: round(float(np.mean([r['ops'][lab]['t'] for r in x if r['ops'][lab].get('t') is not None])), 1) if x else None for _, _, lab in OPS})
-        for lab in ['整趟'] + [o[2] for o in OPS]:                   # 成對：同空間同種子、兩者都成功
+        for other, lab in [(o_, l_) for o_ in ('S', 'H') for l_ in ['整趟'] + [o[2] for o in OPS]]:   # 成對：同空間同種子、兩者都成功（M−S、M−H）
             d = []
             for k in sorted({r['seed'] for r in ok_rows if r['space'] == sp}):
                 a_ = [r for r in ok_rows if r['space'] == sp and r['seed'] == k and r['strategy'] == 'M']
-                b_ = [r for r in ok_rows if r['space'] == sp and r['seed'] == k and r['strategy'] == 'S']
+                b_ = [r for r in ok_rows if r['space'] == sp and r['seed'] == k and r['strategy'] == other]
                 if a_ and b_:
                     ta = a_[0]['mission_s'] if lab == '整趟' else a_[0]['ops'][lab].get('t')
                     tb = b_[0]['mission_s'] if lab == '整趟' else b_[0]['ops'][lab].get('t')
@@ -86,7 +88,8 @@ def summarize(rows):
                 o.update(mean=round(float(np.mean(d)), 1), median=round(float(np.median(d)), 1))
                 if len(d) >= 6 and any(abs(v) > 1e-9 for v in d):
                     o['wilcoxon_p'] = round(float(wilcoxon(d).pvalue), 4)
-            S[f'paired|{sp}|{lab}|M_minus_S'] = o
+            if o['n'] or other == 'S':
+                S[f'paired|{sp}|{lab}|M_minus_{other}'] = o
     return S
 
 
