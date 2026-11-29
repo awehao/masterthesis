@@ -34,7 +34,7 @@ def analyze(N):
         out['verdict'] = 'FAIL no_data %r' % e
         return out
     t = L[:, 0]
-    d_end = float(np.hypot(L[-1, 1] - 1.5, L[-1, 2] + 4.5))
+    d_end = float(np.hypot(L[-1, 1] - L[0, 1], L[-1, 2] - L[0, 2]))   # 回到起點：起點取本趟紀錄第一筆底盤位置（原寫死格局 A 的 (1.5, −4.5)；格局 B 起點 (2.9, −4.1)，11/29 改）
     ok = ('"what": "pick_door_closed"' in w) and w.count('"what": "pick_binned"') >= 2 and d_end < 0.6
     ab = re.findall(r'"detail": "([a-z_]+)"', w) + re.findall(r'"what": "pick_stop", "ctrl_t": [0-9.]+, "why": "([a-z_]+)"', w) + re.findall(r'"what": "tail_started", "why": "(not_ready|abort|deadline)"', w) + re.findall(r'latched:([a-z_]+)', s)
     if 'solver_fail' in open(D + '/d2_d2w.json', errors='ignore').read():
