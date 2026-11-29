@@ -24,6 +24,13 @@
     與 WB-MPC 作用模式的第一步相同。Holistic 本身沒有避障項，未另加；WB-MPC 專屬的接觸管道、門扇底盤淨空、
     手臂連桿避碰列、姿態偏好不給 Holistic。
  7. 底盤座標任務（tcp_rel_base：持物、放盒、收臂）：底盤照導航 hold 解，Holistic 只解手臂（原作沒有此模式）。
+ 8. 到達淡出：原作在到達（p_servo 誤差 L1＜0.1）時整個停止；本研究任務到達後還要閉爪、開門、拉抽屜。零空間線性項（可操作度、
+    底盤朝向）若持續作用，冗餘自由度會自我運動（到位時實測約 0.8 rad/s、側向抓取時底盤約 0.24 rad/s），接觸停止核對不過
+    （替身 h1s 門把閉爪）⇒ 兩項乘 w＝clip((e−E_ARR)/E_FADE, 0, 1)，E_ARR＝E_FADE＝0.1 m：e≥0.2 m 為原作，e≤0.1 m 只做末端追蹤。
+ 9. 到達停止：參考連續靜止 ≥1 s、末端誤差 ≤2 mm 且 ≤1° ⇒ 底盤與手臂在加速度框內減速到 0 並保持（遲滯：>4 mm 或 >2° 才恢復追蹤）。
+    沒有這條時，到位後的伺服殘差使手臂持續微動，下游開門首段規劃與交接核對要求的靜止起點不成立（替身 h3s 門把 READY 後 accept_timeout）。
+    試過而棄用：插入一結束就停（凍住殘差，h4s 閉爪前鎖定預算超標）；設定點層 IK 保持（手腕近奇異時大轉、指尖擦把手橫桿，h5s–h8s）。
+ 10. 其他實作：子類別覆寫 solve（開門執行層會 deepcopy 求解器）；比例增益維持原作 1.5（h6s／h7s 試過 4，失敗與增益無關）。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
 """
@@ -52,8 +59,7 @@ E_FADE = float(os.environ.get('HOL_E_FADE', '0.10'))      # 零空間線性項�
 D_MAX = 10.0                                              # 鬆弛上下限（原作 10）
 ARR_IN = (0.002, math.radians(1.0))                       # 到達停止（原作到達即停）：參考靜止且末端誤差 ≤2 mm、≤1° ⇒ 有界減速到 0 並保持
 ARR_OUT = (0.004, math.radians(2.0))                      # 遲滯：已到達時誤差超過 4 mm 或 2° 才恢復追蹤
-ARR_DLS = 1e-3                                            # 到達保持 IK 阻尼（奇異方向增益上限 1/(2√λ)≈16）
-ARR_DQ = 0.004                                            # 到達保持每拍關節修正上限（rad）
+ARR_STILL_N = 20                                          # 參考連續靜止 ≥20 拍（1 s）才可判到達
 ARM_N = 6
 
 
@@ -147,7 +153,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     still = float(np.linalg.norm(TN[:3, 3] - T0[:3, 3])) < 1e-4 and float(np.linalg.norm(GR._rot_err_world(T0[:3, :3], TN[:3, :3]))) < 1e-3
     ep_, er_ = float(np.linalg.norm(e_s[:3])), float(np.linalg.norm(e_s[3:]))
     was = bool(getattr(mpc, '_hol_arr', False))
-    arr = still and ((ep_ <= ARR_IN[0] and er_ <= ARR_IN[1]) or (was and ep_ <= ARR_OUT[0] and er_ <= ARR_OUT[1]))
+    mpc._hol_still_n = (int(getattr(mpc, '_hol_still_n', 0)) + 1) if still else 0   # 參考連續靜止拍數
+    arr = still and ((mpc._hol_still_n >= ARR_STILL_N and ep_ <= ARR_IN[0] and er_ <= ARR_IN[1]) or (was and ep_ <= ARR_OUT[0] and er_ <= ARR_OUT[1]))
     mpc._hol_arr = arr
     # 決策 x = [u_b(3), q̇(6), δ(6)]
     nx = 3 + ARM_N + 6
@@ -185,13 +192,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     ub_a[du] = np.minimum(ub_a[du], XI_D * (ru[du] - RHO_S) / (RHO_I - RHO_S))
     if (lb_a > ub_a + 1e-9).any():
         return _fb('arm_box_infeasible', dict(lb=np.round(lb_a, 4).tolist(), ub=np.round(ub_a, 4).tolist()))
-    if arr:                                                         # 到達保持：不解 QP；底盤在加速度框內減速到 0；手臂改在位置命令層保持（設定點收斂到目標的 IK 解後不動）
-        Tcs, Js = GR.FastChain.of(Kk, tcp).fk_jac(np.r_[xb, s_a])    # 用設定點（不是實測角）的正向運動學：實測角落後設定點，用實測會重複補償而過衝
-        es = np.r_[T0[:3, 3] - Tcs[:3, 3], GR._rot_err_world(Tcs[:3, :3], T0[:3, :3])]
-        Ja = Js[:, 3:9]
-        dq = Ja.T @ np.linalg.solve(Ja @ Ja.T + ARR_DLS * np.eye(6), es)   # 阻尼最小平方一步（阻尼夠大：手腕近奇異時 1e-6 會放大成 j4／j6 反向大轉，h7s 指尖擦把手橫桿）
-        dq = np.clip(dq, -ARR_DQ, ARR_DQ)                            # 每拍修正上限：設定點分幾拍收斂
-        qd = np.clip(dq / dt, lb_a, ub_a)
+    if arr:                                                         # 到達停止：不解 QP；底盤與手臂在加速度框內減速到 0 並保持
+        qd = np.clip(up_a + np.clip(-up_a, -da, da), lb_a, ub_a)
         u_b = np.asarray(r_hold.u_opt, float) if rel else np.clip(up_b + np.clip(-up_b, -np.asarray(cfg.a_max, float) * dt, np.asarray(cfg.a_max, float) * dt), lb_b, ub_b)
         U_arm = _decel(qd, da, N); U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
         lg.put(t=round(time.time(), 3), rel=rel, arr=True, e=round(ep_, 4), er=round(er_, 4), ub=np.round(u_b, 3).tolist(), qd=np.round(qd, 3).tolist(), ms=round((time.perf_counter() - w0) * 1e3, 2))
