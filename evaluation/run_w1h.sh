@@ -13,7 +13,7 @@ run_one() {   # $1 空間 $2 種子 $3 標記
   [ -f "$R/stop" ] && { echo "$(date +%T) stop file" >> "$LOG"; exit 0; }
   local EXTRA="CYL_SEED=$K D2_WALKERS=0 HOLISTIC=1"
   [ "$SP" = "C" ] && EXTRA="$EXTRA M8_SCENE_REG=20261128_m8_house_r2w3c_scene.json"
-  local N_=$(( $(cat "$R/runs.csv" evaluation/results/e0/runs.csv evaluation/results/w2/runs.csv 2>/dev/null | cut -d, -f1 | sort -n | tail -1) + 1 )); [ "$N_" -lt "$N" ] && N_=$N
+  local N_=$(( $(cat "$R/runs.csv" evaluation/results/e0/runs.csv evaluation/results/w2/runs.csv evaluation/results/e0/runs_b_v1_probe.csv 2>/dev/null | cut -d, -f1 | sort -n | tail -1) + 1 )); [ "$N_" -lt "$N" ] && N_=$N
   bash mission/launch/register_isaac.sh "$N_" w1h "W1 H（Holistic 反應式全身 QP）×$SP（$([ "$SP" = N ] && echo 一般空間 || echo 受限空間)）CYL_SEED=$K$TAG" "$EXTRA" > /dev/null 2>&1 < /dev/null || { echo "$(date +%T) N$N_ 登錄失敗" >> "$LOG"; return; }
   while pgrep -f "[i]saac_m8_house|[i]saac_m0_excite|[r]un_n2_batch.sh|[r]un_omnibot_dynamic.sh|[r]un_d2_stub.sh" > /dev/null; do sleep 30; done
   # shellcheck disable=SC2086

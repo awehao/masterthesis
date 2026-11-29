@@ -22,7 +22,7 @@ run_one() {   # $1 策略 $2 種子 $3 標記
   [ "$LAY" = "B" ] && EXTRA="$EXTRA $LAYB"
   [ "$ST" = "S" ] && EXTRA="$EXTRA $STRICT"
   [ "$ST" = "H" ] && EXTRA="$EXTRA HOLISTIC=1"                         # H＝Holistic 反應式全身 QP（holistic_qp.py；其餘旗標同 M）
-  local N_=$(( $(cat "$R/runs.csv" evaluation/results/w1/runs.csv evaluation/results/w2/runs.csv 2>/dev/null | cut -d, -f1 | sort -n | tail -1) + 1 )); [ "$N_" -lt "$N" ] && N_=$N   # 趟號全域連號（E0／W1／W2）
+  local N_=$(( $(cat "$R/runs.csv" evaluation/results/w1/runs.csv evaluation/results/w2/runs.csv evaluation/results/e0/runs_b_v1_probe.csv 2>/dev/null | cut -d, -f1 | sort -n | tail -1) + 1 )); [ "$N_" -lt "$N" ] && N_=$N   # 趟號全域連號（E0／W1／W2）
   bash mission/launch/register_isaac.sh "$N_" e0 "E0 $ST×格局$LAY×$([ "$TR" = W ] && echo 有行人 || echo 無行人) CYL_SEED=$K$TAG" "$EXTRA" > /dev/null 2>&1 < /dev/null || { echo "$(date +%T) N$N_ 登錄失敗" >> "$LOG"; return; }
   while pgrep -f "[i]saac_m8_house|[i]saac_m0_excite|[r]un_n2_batch.sh|[r]un_omnibot_dynamic.sh|[r]un_d2_stub.sh" > /dev/null; do sleep 30; done
   # shellcheck disable=SC2086
