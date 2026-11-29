@@ -174,6 +174,25 @@ def n1pilot_row(bname_=None):
                 running=run, status=status(n, int(round(nc * 4)), run), last=(log[-1] if log else ''), stats_note=''), recent
 
 
+def e0_row():
+    """E0：每格要一趟完整成功；目前可跑 M／S（H 待移植）；格局 A 無行人沿用 W1。"""
+    import subprocess
+    import e0_summary as E0S
+    rows = E0S.load()
+    ok, att = E0S.pick_ok(rows)
+    lg = os.path.join(HERE, 'results', 'e0', 'e0.log')
+    last = [l_.strip() for l_ in open(lg) if l_.strip()][-1] if os.path.exists(lg) else ''
+    running = subprocess.run(['pgrep', '-f', 'run_e0[.]sh'], capture_output=True).returncode == 0
+    TRN = dict(N='無行人', W='有行人'); STN = dict(M='WB-MPC 移動中操作', S='WB-MPC 嚴格停車操作', H='Holistic')
+    row = dict(id='e0', name='E0 住宅完整任務：格局 A／B × 有／無行人 × 10 種子 × M／S／H（每格要一趟成功；A 無行人沿用 W1）',
+               design='Isaac 住宅完整任務；目前跑格局 A 有行人 M／S；格局 B（保留格局）與 Holistic 準備中',
+               done=len(ok), total=120, skips=sum(att.values()) - len(ok), caps=0, running=running,
+               status='進行中' if running else '暫停', last=last, stats_note=f"成功格 {len(ok)}/120（M／S 可跑 80）")
+    rec = [dict(id=f"e0-{r['run']}", time=f"#{r['run']}", case=f"E0・格局{r['layout']}・{TRN[r['traffic']]}・種子 {r['seed']}", method=STN[r['strategy']],
+                attempt=1, result='完整成功' if r['verdict'] == 'OK' else f"失敗（{str(r['verdict'])[5:40]}）、補跑") for r in sorted([x for x in rows if x['src'] == 'e0'], key=lambda r: -r['run'])[:10]]
+    return row, rec
+
+
 def w2_row():
     """W2：B–F 五配置 × 10 種子整趟消融（A 沿用 W1）；有效趟＝非系統失敗。"""
     import subprocess
@@ -244,7 +263,10 @@ def main():
     dv = os.path.join(HERE, 'results', 'plan1127', 'current_batch_dev.txt')
     if os.path.exists(dv):
         dvb = open(dv).read().strip()
-        if dvb == 'w2':                                                # 11/29：W2 全身控制消融（Isaac 整趟消融）
+        if dvb == 'e0':                                                # 11/29：E0 住宅完整任務（格局 A 無行人沿用 W1）
+            row2, rec2 = e0_row()
+            extra.append(row2); precent = rec2 + precent
+        elif dvb == 'w2':                                                # 11/29：W2 全身控制消融（Isaac 整趟消融）
             row2, rec2 = w2_row()
             extra.append(row2); precent = rec2 + precent
         elif dvb == 'w1':                                                # 11/29：W1 完整住宅任務（Isaac）⇒ 專用列（只比成功趟，失敗補跑）

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# E0 住宅完整任務（方法導向計畫 20261127）：策略 M（移動中操作）／S（嚴格停車操作）［H Holistic 之後補］× 格局 × 交通 × CYL_SEED。
+# 格局 A＝r2w3（現行）；B＝保留格局（未調參，之後登錄 M8_SCENE_REG）。交通 W＝有行人（task.env D2_WALKERS=1、速度 ×0.75），N＝無行人（D2_WALKERS=0）。
+# 格局 A 無行人的 M／S 沿用 W1 一般空間。主批次後每格補到首次成功（e0_summary.py --missing，上限 6；Howard 11/28 只比成功趟）。
+# 用法：run_e0.sh <N0> <格局 A|B> <交通 W|N> [種子起=1] [種子迄=10] [策略=MS]
+cd "$(dirname "$0")/.."
+N=${1:?N0}; LAY=${2:?格局}; TR=${3:?交通}; K0=${4:-1}; K1=${5:-10}; STS=${6:-MS}
+R=evaluation/results/e0; mkdir -p "$R"; LOG=$R/e0.log
+PY="env -u VIRTUAL_ENV PATH=/usr/bin:/bin /usr/bin/python3"
+STRICT="PICK_FLOW=0 PICK_PATH=0 DR_PATH=0 B_APP_SYNC=0 D2_BG_CONT=0 PASS_STOW_MOVE=0 D2_BIN_MOVE=0 PARK_STRICT=1"
+SCENE_B=${E0_SCENE_B:-}
+run_one() {   # $1 策略 $2 種子 $3 標記
+  local ST=$1 K=$2 TAG=$3
+  FREE=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+  [ "$FREE" -lt 8 ] && { echo "$(date +%T) 硬碟剩 ${FREE}G＜8G，停止" >> "$LOG"; exit 0; }
+  [ -f "$R/stop" ] && { echo "$(date +%T) stop file" >> "$LOG"; exit 0; }
+  local EXTRA="CYL_SEED=$K"
+  [ "$TR" = "N" ] && EXTRA="$EXTRA D2_WALKERS=0"
+  [ "$LAY" = "B" ] && EXTRA="$EXTRA M8_SCENE_REG=${SCENE_B:?E0_SCENE_B 未設}"
+  [ "$ST" = "S" ] && EXTRA="$EXTRA $STRICT"
+  local N_=$(( $(cut -d, -f1 "$R/runs.csv" 2>/dev/null | sort -n | tail -1) + 1 )); [ "$N_" -lt "$N" ] && N_=$N
+  bash mission/launch/register_isaac.sh "$N_" e0 "E0 $ST×格局$LAY×$([ "$TR" = W ] && echo 有行人 || echo 無行人) CYL_SEED=$K$TAG" "$EXTRA" > /dev/null 2>&1 < /dev/null || { echo "$(date +%T) N$N_ 登錄失敗" >> "$LOG"; return; }
+  while pgrep -f "[i]saac_m8_house|[i]saac_m0_excite|[r]un_n2_batch.sh|[r]un_omnibot_dynamic.sh|[r]un_d2_stub.sh" > /dev/null; do sleep 30; done
+  # shellcheck disable=SC2086
+  bash mission/launch/run_isaac.sh "$N_" $EXTRA >> "$LOG" 2>&1 < /dev/null
+  local O=mission/logs/isaac_$N_.out
+  for i in $(seq 1 600); do [ -f "$O" ] && grep -q "^rc=" "$O" && break; sleep 10; done
+  echo "$(date +%T) N$N_ $ST $LAY $TR seed $K$TAG : $(grep '^rc=' "$O" 2>/dev/null | tail -1)" >> "$LOG"
+  echo "$N_,$ST,$LAY,$TR,$K" >> "$R/runs.csv"
+  sleep 60
+}
+echo "$(date +%F_%T) batch e0 N0=$N 格局$LAY 交通$TR seeds=$K0-$K1 策略=$STS git=$(git rev-parse --short HEAD)" >> "$LOG"
+for K in $(seq "$K0" "$K1"); do
+  ORDER=$(python3 -c "import random;c=list('$STS');random.Random($K*31337+ord('$LAY')*7+ord('$TR')).shuffle(c);print(' '.join(c))")
+  for ST in $ORDER; do run_one "$ST" "$K" ""; done
+done
+for ROUND in 1 2 3 4 5; do
+  MISS=$($PY evaluation/e0_summary.py --missing | awk -v L="$LAY" -v T="$TR" '$2==L && $3==T')
+  [ -z "$MISS" ] && break
+  echo "$(date +%T) fill round $ROUND：$(echo "$MISS" | tr '\n' ';')" >> "$LOG"
+  while read -r ST _ _ K _; do run_one "$ST" "$K" "（補成功，第 $ROUND 輪）"; done <<< "$MISS"
+done
+echo "$(date +%F_%T) BATCH DONE e0 格局$LAY 交通$TR：仍缺 $($PY evaluation/e0_summary.py --missing | awk -v L="$LAY" -v T="$TR" '$2==L && $3==T' | wc -l) 格" >> "$LOG"
