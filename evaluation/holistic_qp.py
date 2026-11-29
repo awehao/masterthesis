@@ -87,6 +87,9 @@ def _decel(u0, a, N):
     return U
 
 
+_LG = None
+
+
 class _Log:
     def __init__(self):
         p = os.environ.get('HOL_LOG')
@@ -109,8 +112,10 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     N, dt = int(cfg.N), float(cfg.dt)
     w0 = time.perf_counter()
     r_hold = orig(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=obstacles, arm={'mode': 'hold'}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
-    lg = getattr(mpc, '_hol_log', None) or _Log()
-    mpc._hol_log = lg
+    global _LG
+    if _LG is None:
+        _LG = _Log()
+    lg = _LG                                                        # 模組層級（不掛在求解器上：開門執行層會 deepcopy 求解器，檔案物件不能複製）
 
     def _fb(why, extra=None):
         U_s, ck = GR.arm_stop_sequence(arm, N, dt)
@@ -205,16 +210,21 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
                                               et=et, slack=float(np.linalg.norm(x[9:])), hold_status=r_hold.status))
 
 
-def wrap(mpc):
-    """把共用求解器的 solve 換成 Holistic（只換手臂作用模式；hold／純導航照原求解器）。重複呼叫無作用。"""
-    if getattr(mpc, '_holistic', False):
-        return mpc
-    orig = mpc.solve
+class HolisticGMPC(GR.GMPC):
+    """共用求解器的 Holistic 版：只覆寫 solve（手臂作用模式 → Holistic；hold／純導航／內層呼叫 → 原 GMPC）。
+    用子類別而不是替換實例屬性：開門執行層會 deepcopy 求解器，子類別的方法會正確綁定到副本（副本的 cfg 速度框才會生效）。"""
 
-    def solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=None, arm=None, xi_prev2=None, cost_ref=None, u0_rows=None):
+    def solve(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=None, arm=None, xi_prev2=None, cost_ref=None, u0_rows=None):
         if arm is None or arm.get('mode') != 'active' or arm.get('_inner'):
-            return orig(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=obstacles, arm=arm, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
-        return holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, xi_prev2, cost_ref, u0_rows)
-    mpc.solve = solve
-    mpc._holistic = True
+            return GR.GMPC.solve(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=obstacles, arm=arm, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
+
+        def orig(*a, **kw):
+            return GR.GMPC.solve(self, *a, **kw)
+        return holistic_solve(self, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, xi_prev2, cost_ref, u0_rows)
+
+
+def wrap(mpc):
+    """把共用求解器換成 Holistic 版（改類別；重複呼叫無作用）。"""
+    if not isinstance(mpc, HolisticGMPC):
+        mpc.__class__ = HolisticGMPC
     return mpc
