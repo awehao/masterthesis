@@ -52,6 +52,8 @@ E_FADE = float(os.environ.get('HOL_E_FADE', '0.10'))      # 零空間線性項�
 D_MAX = 10.0                                              # 鬆弛上下限（原作 10）
 ARR_IN = (0.002, math.radians(1.0))                       # 到達停止（原作到達即停）：參考靜止且末端誤差 ≤2 mm、≤1° ⇒ 有界減速到 0 並保持
 ARR_OUT = (0.004, math.radians(2.0))                      # 遲滯：已到達時誤差超過 4 mm 或 2° 才恢復追蹤
+ARR_DLS = 1e-3                                            # 到達保持 IK 阻尼（奇異方向增益上限 1/(2√λ)≈16）
+ARR_DQ = 0.004                                            # 到達保持每拍關節修正上限（rad）
 ARM_N = 6
 
 
@@ -187,7 +189,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
         Tcs, Js = GR.FastChain.of(Kk, tcp).fk_jac(np.r_[xb, s_a])    # 用設定點（不是實測角）的正向運動學：實測角落後設定點，用實測會重複補償而過衝
         es = np.r_[T0[:3, 3] - Tcs[:3, 3], GR._rot_err_world(Tcs[:3, :3], T0[:3, :3])]
         Ja = Js[:, 3:9]
-        dq = Ja.T @ np.linalg.solve(Ja @ Ja.T + 1e-6 * np.eye(6), es)  # 阻尼最小平方一步
+        dq = Ja.T @ np.linalg.solve(Ja @ Ja.T + ARR_DLS * np.eye(6), es)   # 阻尼最小平方一步（阻尼夠大：手腕近奇異時 1e-6 會放大成 j4／j6 反向大轉，h7s 指尖擦把手橫桿）
+        dq = np.clip(dq, -ARR_DQ, ARR_DQ)                            # 每拍修正上限：設定點分幾拍收斂
         qd = np.clip(dq / dt, lb_a, ub_a)
         u_b = np.asarray(r_hold.u_opt, float) if rel else np.clip(up_b + np.clip(-up_b, -np.asarray(cfg.a_max, float) * dt, np.asarray(cfg.a_max, float) * dt), lb_b, ub_b)
         U_arm = _decel(qd, da, N); U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
