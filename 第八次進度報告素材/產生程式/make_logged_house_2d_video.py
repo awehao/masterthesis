@@ -110,7 +110,6 @@ def main():
     background = Image.new('RGB', (width, height), '#FAFBFC')
     d = ImageDraw.Draw(background)
     d.text((34, 21), args.title, font=fonts[31], fill=INK)
-    d.text((36, 65), f'Isaac 第 {args.run} 趟狀態紀錄重繪｜移動中操作 M｜圓柱種子 1', font=fonts[18], fill='#607080')
     for o in scene['walls']:
         poly(d, box(o['c'], o['s']), '#535E68')
     for o in scene['furniture']:
@@ -138,8 +137,6 @@ def main():
     label(d, [-3.7, 5.7], '客廳')
     label(d, [0, 11.65], '取物區')
     label(d, dr_pose[:2], '抽屜')
-    d.text((36, 678), '藍：底盤與軌跡　紅：手臂 FK　綠：行人　棕：門扇　紫：圓柱　橘紅：筆', font=fonts[16], fill=INK)
-    d.text((1245, 678), f'模擬時間 {args.speed:g}×｜非即時實驗', font=fonts[16], fill='#607080', anchor='ra')
     walker_log = np.array((result.get('walkers') or {}).get('log', []), float)
     drawer_log = np.array(result['drawer']['log'], float)
     bin_log = np.array((result.get('bin') or {}).get('log', []), float)
