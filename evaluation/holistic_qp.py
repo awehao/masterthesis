@@ -84,7 +84,7 @@ E_ARR = float(os.environ.get('HOL_E_ARR', '0.10'))        # 到達距離（原�
 E_FADE = float(os.environ.get('HOL_E_FADE', '0.10'))      # 零空間線性項自 E_ARR＋E_FADE 起線性淡出到 E_ARR
 D_MAX = 10.0                                              # 鬆弛上下限（原作 10）
 ARR_IN = (float(os.environ.get('HOL_ARR_MM', '2.0')) * 1e-3, math.radians(float(os.environ.get('HOL_ARR_DEG', '1.0'))))                       # 到達停止（原作到達即停）：參考靜止且末端誤差 ≤2 mm、≤1° ⇒ 有界減速到 0 並保持
-ARR_OUT = (0.004, math.radians(2.0))                      # 遲滯：已到達時誤差超過 4 mm 或 2° 才恢復追蹤
+ARR_OUT = (float(os.environ.get('HOL_ARR_OUT_MM', '4.0')) * 1e-3, math.radians(float(os.environ.get('HOL_ARR_OUT_DEG', '2.0'))))                      # 遲滯：已到達時誤差超過 4 mm 或 2° 才恢復追蹤
 ARR_STILL_N = 20                                          # 參考連續靜止 ≥20 拍（1 s）才可判到達
 ARM_N = 6
 
