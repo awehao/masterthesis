@@ -60,6 +60,8 @@ import dataclasses
 import json
 import math
 import os
+import queue
+import threading
 import time
 
 import numpy as np
@@ -134,13 +136,24 @@ class _Log:
             p = os.path.join(d, 'holistic.jsonl') if os.path.isdir(d) else None
         self.f = open(p, 'a', buffering=1) if p else None            # 行緩衝：替身／模擬結束時程序可能被收掉，不能留在緩衝區
         self.n = 0
+        self.q = None
         if self.f is not None:
             self.f.write(json.dumps(dict(start=True, k=K_SERVO, y=Y_W, k_eps=K_EPS, k_m=K_M, e_arr=E_ARR, e_fade=E_FADE), separators=(',', ':')) + '\n')
+            self.q = queue.SimpleQueue()                               # 11/30 Isaac 426／427：控制拍內 H 解算 4–6 ms、整拍 70–100 ms 逾時 ⇒ 寫檔移到背景執行緒（拍內只入佇列）
+            threading.Thread(target=self._run, name='hol_log', daemon=True).start()
+
+    def _run(self):
+        while True:
+            kw = self.q.get()
+            try:
+                self.f.write(json.dumps(kw, separators=(',', ':')) + '\n')
+            except Exception:                                         # noqa: BLE001 — 紀錄失敗不影響控制
+                pass
 
     def put(self, **kw):
         self.n += 1
-        if self.f is not None:
-            self.f.write(json.dumps(kw, separators=(',', ':')) + '\n')
+        if self.q is not None:
+            self.q.put(kw)
 
 
 def _intent_seq(T_seq, J, th, xi_ref_win, qd0, ub0, arm, N, dt, va):
