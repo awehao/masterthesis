@@ -36,6 +36,10 @@
     不跟隨時抓取站位偏離區域規劃，開門首段（door_wbopt 全身軌跡最佳化）從該狀態不可行、閉爪閘門不放行（h11s）。
     ⇒ 成本加 w_b·‖u_b − u_ref‖²（u_ref＝參考本體速度＋K_BREF·本體座標位姿誤差；w_b＝W_BREF·clip(e/0.2,0,1)，參考靜止時 0；W_BREF＝K_BREF＝1）；
     手臂與冗餘解法仍為 Holistic。固定權重 1／0.3／0.6 分別撞到外殼擦橫桿、站位偏 86 mm 交接不過、接觸中鎖定偏差超標（h14s–h16s）。
+ 12. 變體 HOL_SPCOMP＝1（holistic_qp_adapted＋設定點模型）：位置命令介面不再直接積分 q̇，而是以本研究辨識的設定點模型
+    （τ＝phys_dt/α、靜態偏移 bias/α，偏差同 WB-MPC 線上取得）把 Holistic 解出的關節速度換成設定點 s＝q＋q̇·dt＋τ·q̇−偏移；
+    加速度與設定點限位改在設定點層夾。Holistic 的 QP 不變。框架的接觸停止核對、交接都以同一模型預測手臂，不用此模型時設定點與預測不一致
+    （第 1–11 條的版本在替身 17 次內未能通過開門交接）。論文須揭露此變體借用了本研究的手臂設定點模型。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
 """
@@ -59,6 +63,7 @@ K_EPS = float(os.environ.get('HOL_KEPS', '0.5'))          # 底盤朝向末端�
 K_M = float(os.environ.get('HOL_KM', '1.0'))              # 可操作度梯度增益（原作 1）
 W_BREF = float(os.environ.get('HOL_WB', '1.0'))           # 底盤跟隨共同底盤參考的權重（‖u_b−u_ref‖²；原作無此項，見檔頭第 11 條）
 K_BREF = float(os.environ.get('HOL_KB', '1.0'))           # 底盤參考位姿誤差比例增益（1/s）
+SPCOMP = os.environ.get('HOL_SPCOMP', '0') == '1'           # 變體：低階關節控制器用本研究設定點模型（τ＝phys_dt/α、靜態偏移 bias/α）把 q̇ 換成設定點（檔頭第 12 條）
 RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
 E_MIN = float(os.environ.get('HOL_E_MIN', '0.01'))        # 離目標距離下限（m；避免 1/e 發散）
 E_ARR = float(os.environ.get('HOL_E_ARR', '0.10'))        # 到達距離（原作 p_servo 到達門檻 0.1）：e ≤ E_ARR 時零空間線性項為 0
@@ -198,8 +203,20 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     up_a = np.asarray(arm['u_arm_prev'], float)
     lo_j = np.asarray(arm['lo'], float) + float(arm['margin'])
     hi_j = np.asarray(arm['hi'], float) - float(arm['margin'])
-    lb_a = np.maximum.reduce([np.full(ARM_N, -va), up_a - da, (lo_j - s_a) / dt])
-    ub_a = np.minimum.reduce([np.full(ARM_N, va), up_a + da, (hi_j - s_a) / dt])
+    lb_sp = np.maximum.reduce([np.full(ARM_N, -va), up_a - da, (lo_j - s_a) / dt])   # 設定點速度命令的框
+    ub_sp = np.minimum.reduce([np.full(ARM_N, va), up_a + da, (hi_j - s_a) / dt])
+    if SPCOMP:
+        lb_a, ub_a = np.full(ARM_N, -va), np.full(ARM_N, va)
+    else:
+        lb_a, ub_a = lb_sp.copy(), ub_sp.copy()
+
+    def sp_cmd(qdj):                                                # 關節速度 → 設定點速度命令（SPCOMP 時經設定點模型；否則原樣）
+        if not SPCOMP:
+            return qdj
+        mdl = arm['model']
+        al = np.asarray(mdl.alpha, float)
+        s_cmd = q_a + qdj * dt + (float(mdl.phys_dt) / al) * qdj - np.asarray(mdl.bias, float) / al
+        return np.clip((s_cmd - s_a) / dt, lb_sp, np.maximum(lb_sp, ub_sp))
     rl, ru = q_a - lo_j, hi_j - q_a
     dl = rl < RHO_I
     lb_a[dl] = np.maximum(lb_a[dl], -XI_D * (rl[dl] - RHO_S) / (RHO_I - RHO_S))
@@ -208,7 +225,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     if (lb_a > ub_a + 1e-9).any():
         return _fb('arm_box_infeasible', dict(lb=np.round(lb_a, 4).tolist(), ub=np.round(ub_a, 4).tolist()))
     if arr:                                                         # 到達停止：不解 QP；底盤與手臂在加速度框內減速到 0 並保持
-        qd = np.clip(up_a + np.clip(-up_a, -da, da), lb_a, ub_a)
+        qd = sp_cmd(np.zeros(ARM_N)) if SPCOMP else np.clip(up_a + np.clip(-up_a, -da, da), lb_a, ub_a)   # SPCOMP：關節目標速度 0（設定點拉到保持目前實測位置）
         u_b = np.asarray(r_hold.u_opt, float) if rel else np.clip(up_b + np.clip(-up_b, -np.asarray(cfg.a_max, float) * dt, np.asarray(cfg.a_max, float) * dt), lb_b, ub_b)
         U_arm = _decel(qd, da, N); U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
         lg.put(t=round(time.time(), 3), rel=rel, arr=True, e=round(ep_, 4), er=round(er_, 4), ub=np.round(u_b, 3).tolist(), qd=np.round(qd, 3).tolist(), ms=round((time.perf_counter() - w0) * 1e3, 2))
@@ -228,7 +245,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     if st != 'solved' or x is None or not np.isfinite(x).all():
         return _fb('holistic_not_solved', dict(status=st))
     u_b = np.clip(x[:3], lb_b, ub_b)                                # OSQP 解在框內至容差；夾回原框
-    qd = np.clip(x[3:9], lb_a, ub_a)
+    qd_j = np.clip(x[3:9], lb_a, ub_a)
+    qd = sp_cmd(qd_j)
     act = 'as_is'
     if not rel:                                                     # 共同硬體限制：輪加速度（對上一筆命令的變化量等比縮放；WB-MPC 在求解器內含輪級列）
         Wm = GR.wheel_matrix(cfg)
