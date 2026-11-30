@@ -40,7 +40,8 @@
     （τ＝phys_dt/α）把 Holistic 解出的關節速度 q̇ 換成設定點速度命令 u＝q̇＋τ·(q̇−v̂)/dt，v̂＝實際下達命令經一階延遲的關節速度估計
     （設定點自身積分、靜態偏移在積分中自然形成；用上一拍想要的 q̇ 代替 v̂ 時命令被夾後補過頭，h21s–h23s）；
     初版以量測角算 s＝q＋q̇·dt＋τ·q̇−bias/α，量測抖動經 τ/dt 放大使命令忽大忽小（h19s／h20s）而棄用；
-    加速度與設定點限位改在設定點層夾。底盤同理：共用執行端的命令斜坡（本拍實際≈0.4·上一筆＋0.6·本筆）寫進等式。Holistic 的 QP 結構不變。框架的接觸停止核對、交接都以同一模型預測手臂，不用此模型時設定點與預測不一致
+    加速度與設定點限位改在設定點層夾。底盤同理：共用執行端的命令斜坡（本拍實際≈0.4·上一筆＋0.6·本筆）寫進等式；底盤跟隨參考的平移速度
+    限 √(2·0.8·a_max·d_end)（d_end＝到視窗末參考位姿的距離），參考減速時底盤先煞（h21s–h24s 貼加速度上限衝過頭）。Holistic 的 QP 結構不變。框架的接觸停止核對、交接都以同一模型預測手臂，不用此模型時設定點與預測不一致
     （第 1–11 條的版本在替身 17 次內未能通過開門交接）。論文須揭露此變體借用了本研究的手臂設定點模型。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
@@ -192,6 +193,14 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     if not rel and W_BREF > 0.0:                                     # 共同底盤參考（導航路徑／抓取站位／開門底盤序列）：到下一拍參考位姿的本體速度
         Tr = np.linalg.inv(np.asarray(X_now, float)) @ np.asarray(X_ref_win[0], float)   # 參考位姿在本體座標的誤差
         u_ref = np.asarray(xi_ref_win[0], float) + K_BREF * np.array([Tr[0, 2], Tr[1, 2], math.atan2(Tr[1, 0], Tr[0, 0])])   # 參考速度前饋＋位姿誤差比例（h13s：一步到位的換算＝增益 20，輪加速度超限）
+        if SPCOMP:                                                   # 變體：依「剩餘距離能否在加速度上限內煞住」限底盤跟隨速度 v ≤ √(2·a·d)（h21s–h24s 參考減速時底盤貼加速度上限停不下、夾爪衝過頭）
+            Te = np.linalg.inv(np.asarray(X_now, float)) @ np.asarray(X_ref_win[-1], float)
+            d_end = float(math.hypot(Te[0, 2], Te[1, 2]))
+            a_b = 0.8 * float(np.min(np.asarray(cfg.a_max, float)[:2]))
+            v_cap = math.sqrt(2.0 * a_b * d_end)
+            vt = float(np.linalg.norm(u_ref[:2]))
+            if vt > v_cap:
+                u_ref[:2] *= v_cap / vt
         w_b = 0.0 if still else W_BREF * float(np.clip(et / 0.2, 0.0, 1.0))   # 遠處跟站位、近目標淡出讓底盤幫最後一段、參考靜止（閉爪／確認）時不拉（h14s–h16s 三種固定權重各撞不同限制）
         Qd[:3] += 2.0 * w_b
         c[:3] += -2.0 * w_b * u_ref
