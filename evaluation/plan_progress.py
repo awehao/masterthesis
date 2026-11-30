@@ -90,7 +90,7 @@ def plan_rows():
                   else sum(1 for r in x if r['method'] == meth and r['run_key'] in done))
             cells.append(dict(id=f'{m}:{meth}', module=m, method=METH.get(meth, meth), done=dd, total=n))
     OVR = dict(W1='M／S 40/40 完成；H 不跑（Howard 11/30「把 e0 補完即可」）', W2='已停（Howard 11/29「直接不要跑 w2」）',
-               E0='M／S 80/80 完成；H（Holistic＋移動中操作架構）11/30 起批次進行中', S1='完成：10/10，比完整方法慢 1.1 s（p=0.012）；σ_min 約減半', H1='不跑（建立在已停的 W2）', K1='完成：第一次嘗試 0/10（開門首拍外殼擦把手橫桿）')   # 狀態說明：不是單純 done<total
+               E0='完成：M／S 80/80、H 38/40（格局 B 有行人種子 3、9 跑滿 6 次未成功）；H 成功時與 M 時間無顯著差、每次嘗試成功率 51%（M 78%、S 98%）', S1='完成：10/10，比完整方法慢 1.1 s（p=0.012）；σ_min 約減半', H1='不跑（建立在已停的 W2）', K1='完成：第一次嘗試 0/10（開門首拍外殼擦把手橫桿）')   # 狀態說明：不是單純 done<total
     for e in exps:
         if e['id'] in OVR and e['done'] < e['total']:
             e['status'] = OVR[e['id']]
