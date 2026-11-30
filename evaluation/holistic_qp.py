@@ -276,7 +276,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     ms = (time.perf_counter() - w0) * 1e3
     lg.put(t=round(time.time(), 3), rel=rel, et=round(et, 4), wns=round(w_ns, 3), e=round(float(np.linalg.norm(e_s[:3])), 4), er=round(float(np.linalg.norm(e_s[3:])), 4),
            dn=round(float(np.linalg.norm(x[9:])), 4), ub=np.round(u_b, 3).tolist(), qd=np.round(qd, 3).tolist(), qdj=np.round(qd_j, 3).tolist(),
-           nu=round(float(np.linalg.norm(nu[:3])), 4), nuff=round(float(np.linalg.norm(nu_ff[:3])), 4), wb=round(float(locals().get('w_b', 0.0)), 3), act=act, ms=round(ms, 2))
+           nu=round(float(np.linalg.norm(nu[:3])), 4), nuff=round(float(np.linalg.norm(nu_ff[:3])), 4),
+           ev=np.round(e_s[:3], 4).tolist(), dref=np.round((TN[:3, 3] - T0[:3, 3]), 4).tolist(), vff=np.round(nu_ff[:3], 4).tolist(), pb=[round(float(X_now[0, 2]), 4), round(float(X_now[1, 2]), 4)], wb=round(float(locals().get('w_b', 0.0)), 3), act=act, ms=round(ms, 2))
     return dataclasses.replace(r_hold, u_opt=u_b, delta_xi_all=U_b - xr, status='solved', arm_mode='active', u_arm_seq=U_arm,
                                accept_action=(r_hold.accept_action if rel else act),
                                arm_check=dict(fallback=None, failed=False, seq_consistent=True, finite=True, max_violation=0.0, solver='holistic',
