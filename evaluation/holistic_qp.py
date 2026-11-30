@@ -34,7 +34,7 @@
  10. 其他實作：子類別覆寫 solve（開門執行層會 deepcopy 求解器）；比例增益維持原作 1.5（h6s／h7s 試過 4，失敗與增益無關）。
  11. 底盤跟隨共同底盤參考：原作底盤運動完全由 QP 決定。本研究同案例各方法共用同一目標封包（導航路徑、區域規劃選的抓取站位、開門底盤序列）；
     不跟隨時抓取站位偏離區域規劃，開門首段（door_wbopt 全身軌跡最佳化）從該狀態不可行、閉爪閘門不放行（h11s）。
-    ⇒ 成本加 W_BREF·‖u_b − u_ref‖²（u_ref＝到下一拍參考位姿的本體速度，W_BREF＝1）；手臂與冗餘解法仍為 Holistic。
+    ⇒ 成本加 W_BREF·‖u_b − u_ref‖²（u_ref＝參考本體速度＋K_BREF·本體座標位姿誤差，W_BREF＝K_BREF＝1）；手臂與冗餘解法仍為 Holistic。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
 """
@@ -57,6 +57,7 @@ Y_W = float(os.environ.get('HOL_Y', '0.01'))              # 關節速度權重 Y
 K_EPS = float(os.environ.get('HOL_KEPS', '0.5'))          # 底盤朝向末端增益 k_ε（原作 0.5）
 K_M = float(os.environ.get('HOL_KM', '1.0'))              # 可操作度梯度增益（原作 1）
 W_BREF = float(os.environ.get('HOL_WB', '1.0'))           # 底盤跟隨共同底盤參考的權重（‖u_b−u_ref‖²；原作無此項，見檔頭第 11 條）
+K_BREF = float(os.environ.get('HOL_KB', '1.0'))           # 底盤參考位姿誤差比例增益（1/s）
 RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
 E_MIN = float(os.environ.get('HOL_E_MIN', '0.01'))        # 離目標距離下限（m；避免 1/e 發散）
 E_ARR = float(os.environ.get('HOL_E_ARR', '0.10'))        # 到達距離（原作 p_servo 到達門檻 0.1）：e ≤ E_ARR 時零空間線性項為 0
@@ -176,8 +177,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
             pb = _B(th).T @ (Tc[:3, 3] - np.r_[xb[:2], 0.0])
             c[2] = -w_ns * K_EPS * math.atan2(float(pb[1]), float(pb[0]))
     if not rel and W_BREF > 0.0:                                     # 共同底盤參考（導航路徑／抓取站位／開門底盤序列）：到下一拍參考位姿的本體速度
-        Tr = np.linalg.inv(np.asarray(X_now, float)) @ np.asarray(X_ref_win[1], float)
-        u_ref = np.array([Tr[0, 2] / dt, Tr[1, 2] / dt, math.atan2(Tr[1, 0], Tr[0, 0]) / dt])
+        Tr = np.linalg.inv(np.asarray(X_now, float)) @ np.asarray(X_ref_win[0], float)   # 參考位姿在本體座標的誤差
+        u_ref = np.asarray(xi_ref_win[0], float) + K_BREF * np.array([Tr[0, 2], Tr[1, 2], math.atan2(Tr[1, 0], Tr[0, 0])])   # 參考速度前饋＋位姿誤差比例（h13s：一步到位的換算＝增益 20，輪加速度超限）
         Qd[:3] += 2.0 * W_BREF
         c[:3] += -2.0 * W_BREF * u_ref
     # 底盤框：速度框（呼叫端已套階段框）∩ 對上一筆加速度框；rel ⇒ 固定為導航 hold 解
@@ -227,6 +228,13 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     u_b = np.clip(x[:3], lb_b, ub_b)                                # OSQP 解在框內至容差；夾回原框
     qd = np.clip(x[3:9], lb_a, ub_a)
     act = 'as_is'
+    if not rel:                                                     # 共同硬體限制：輪加速度（對上一筆命令的變化量等比縮放；WB-MPC 在求解器內含輪級列）
+        Wm = GR.wheel_matrix(cfg)
+        dwm = float(np.abs(Wm @ (u_b - up_b)).max()) / float(cfg.wheel_radius)   # 輪角速度變化（r·ω＝W·u）
+        lim_a = 0.95 * float(cfg.wheel_a_max) * dt                   # 留 5%（執行端核對同上限，h13s 超 1%）
+        if dwm > lim_a > 0:
+            u_b = up_b + (u_b - up_b) * (lim_a / dwm)
+            act = 'wheel_acc_scaled'
     if not rel:
         w = GR.wheel_speeds(u_b, cfg)
         wm = float(np.abs(w).max())
