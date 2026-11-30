@@ -239,7 +239,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
             vt = float(np.linalg.norm(u_ref[:2]))
             if vt > v_cap:
                 u_ref[:2] *= v_cap / vt
-        w_b = (W_BREF if SPCOMP else 0.0) if still else W_BREF * float(np.clip(et / 0.2, 0.0, 1.0))   # 遠處跟站位、近目標淡出讓底盤幫最後一段、參考靜止（閉爪／確認）時不拉（h14s–h16s 三種固定權重各撞不同限制）
+        w_b = W_BREF if MOTM else ((W_BREF if SPCOMP else 0.0) if still else W_BREF * float(np.clip(et / 0.2, 0.0, 1.0)))   # MotM：底盤全程沿路徑到站位（手臂伺服靜止目標，不再有追減速參考而衝過頭的問題；m9s 淡出後底盤到閉爪仍未到站）   # 遠處跟站位、近目標淡出讓底盤幫最後一段、參考靜止（閉爪／確認）時不拉（h14s–h16s 三種固定權重各撞不同限制）
         Qd[:3] += 2.0 * w_b
         c[:3] += -2.0 * w_b * u_ref
     # 底盤框：速度框（呼叫端已套階段框）∩ 對上一筆加速度框；rel ⇒ 固定為導航 hold 解
