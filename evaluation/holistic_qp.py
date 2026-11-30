@@ -198,10 +198,11 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     et = max(float(np.abs(TN[:3, 3] - Tc[:3, 3]).sum()), E_MIN)
     still = float(np.linalg.norm(TN[:3, 3] - T0[:3, 3])) < 1e-4 and float(np.linalg.norm(GR._rot_err_world(T0[:3, :3], TN[:3, :3]))) < 1e-3
     ep_, er_ = float(np.linalg.norm(e_s[:3])), float(np.linalg.norm(e_s[3:]))
-    was = bool(getattr(mpc, '_hol_arr', False))
-    mpc._hol_still_n = (int(getattr(mpc, '_hol_still_n', 0)) + 1) if still else 0   # 參考連續靜止拍數
-    arr = still and ((mpc._hol_still_n >= ARR_STILL_N and ep_ <= ARR_IN[0] and er_ <= ARR_IN[1]) or (was and ep_ <= ARR_OUT[0] and er_ <= ARR_OUT[1]))
-    mpc._hol_arr = arr
+    hst = mpc.__dict__.setdefault('_hol_st', {}).setdefault('c' if arm.get('contact_tube') is not None else 'n', {})   # 內部狀態依接觸／非接觸分開：開門試算與抓門把共用同一求解器物件，共用狀態會互相污染（m3s–m7s）
+    was = bool(hst.get('arr', False))
+    hst['still_n'] = (int(hst.get('still_n', 0)) + 1) if still else 0   # 參考連續靜止拍數
+    arr = still and ((hst['still_n'] >= ARR_STILL_N and ep_ <= ARR_IN[0] and er_ <= ARR_IN[1]) or (was and ep_ <= ARR_OUT[0] and er_ <= ARR_OUT[1]))
+    hst['arr'] = arr
     # 決策 x = [u_b(3), q̇(6), δ(6)]
     nx = 3 + ARM_N + 6
     Jb = np.zeros((6, 3)) if rel else J[:, :3] @ _B(th)
@@ -254,7 +255,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     ub_sp = np.minimum.reduce([np.full(ARM_N, va), up_a + da, (hi_j - s_a) / dt])
     if SPCOMP and arm.get('contact_tube') is not None:              # 接觸段（開門）關節速度變化上限＝設定點加速度框／(1＋τ/dt)：經超前放大後仍在設定點框內，起步平順（m2s 開門起步一拍飽和、IK 失敗；m3s 拿掉超前則推演落後 10 cm）；非接觸段不限（m4s–m6s 全程限制使接近段手臂構型不同、開門首段預測 IK 走到別的分支而不可行）
         tau_ = float(arm['model'].phys_dt) / np.asarray(arm['model'].alpha, float)
-        v_ = getattr(mpc, '_hol_v', None)
+        v_ = hst.get('v')
         v_ = np.asarray(up_a, float) if v_ is None else np.asarray(v_, float)
         dq_ = da / (1.0 + tau_ / dt)
         lb_a = np.maximum(np.full(ARM_N, -va), np.minimum(v_ - dq_, va))
@@ -269,11 +270,11 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
             return qdj
         mdl = arm['model']
         tau = float(mdl.phys_dt) / np.asarray(mdl.alpha, float)
-        v = getattr(mpc, '_hol_v', None)                              # 手臂關節速度估計（設定點速度經一階延遲；用實際下達的命令更新）
+        v = hst.get('v')                                              # 手臂關節速度估計（設定點速度經一階延遲；用實際下達的命令更新）
         v = np.asarray(up_a, float).copy() if v is None else np.asarray(v, float)
         u = np.asarray(qdj, float) + tau * (np.asarray(qdj, float) - v) / dt   # 一階延遲反算：超前項對「估計實際速度」而非上一拍想要的速度（h23s：命令被夾後超前補過頭、手臂提早停）
         u = np.clip(u, lb_sp, np.maximum(lb_sp, ub_sp))
-        mpc._hol_v = v + (1.0 - np.exp(-dt / tau)) * (u - v)
+        hst['v'] = v + (1.0 - np.exp(-dt / tau)) * (u - v)
         return u
     rl, ru = q_a - lo_j, hi_j - q_a
     dl = rl < RHO_I
