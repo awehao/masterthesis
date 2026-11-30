@@ -239,7 +239,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
         tau = float(mdl.phys_dt) / np.asarray(mdl.alpha, float)
         v = getattr(mpc, '_hol_v', None)                              # 手臂關節速度估計（設定點速度經一階延遲；用實際下達的命令更新）
         v = np.asarray(up_a, float).copy() if v is None else np.asarray(v, float)
-        u = np.asarray(qdj, float) + tau * (np.asarray(qdj, float) - v) / dt   # 一階延遲反算：超前項對「估計實際速度」而非上一拍想要的速度（h23s：命令被夾後超前補過頭、手臂提早停）
+        lead = 0.0 if arm.get('contact_tube') is not None else 1.0   # 接觸段（開門）不加超前：開門參考起步即帶門弧速度，超前把速度階躍放大 1＋τ/dt 倍、手臂命令一拍飽和、停止核對 IK 失敗（m2s）
+        u = np.asarray(qdj, float) + lead * tau * (np.asarray(qdj, float) - v) / dt   # 一階延遲反算：超前項對「估計實際速度」而非上一拍想要的速度（h23s：命令被夾後超前補過頭、手臂提早停）
         u = np.clip(u, lb_sp, np.maximum(lb_sp, ub_sp))
         mpc._hol_v = v + (1.0 - np.exp(-dt / tau)) * (u - v)
         return u
