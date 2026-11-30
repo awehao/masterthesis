@@ -37,7 +37,8 @@
     ⇒ 成本加 w_b·‖u_b − u_ref‖²（u_ref＝參考本體速度＋K_BREF·本體座標位姿誤差；w_b＝W_BREF·clip(e/0.2,0,1)，參考靜止時 0；W_BREF＝K_BREF＝1）；
     手臂與冗餘解法仍為 Holistic。固定權重 1／0.3／0.6 分別撞到外殼擦橫桿、站位偏 86 mm 交接不過、接觸中鎖定偏差超標（h14s–h16s）。
  12. 變體 HOL_SPCOMP＝1（holistic_qp_adapted＋設定點模型）：位置命令介面不再直接積分 q̇，而是以本研究辨識的設定點模型
-    （τ＝phys_dt/α、靜態偏移 bias/α，偏差同 WB-MPC 線上取得）把 Holistic 解出的關節速度換成設定點 s＝q＋q̇·dt＋τ·q̇−偏移；
+    （τ＝phys_dt/α）把 Holistic 解出的關節速度 q̇ 換成設定點速度命令 u＝q̇＋τ·(q̇−q̇_prev)/dt（設定點自身積分、靜態偏移在積分中自然形成）；
+    初版以量測角算 s＝q＋q̇·dt＋τ·q̇−bias/α，量測抖動經 τ/dt 放大使命令忽大忽小（h19s／h20s）而棄用；
     加速度與設定點限位改在設定點層夾。Holistic 的 QP 不變。框架的接觸停止核對、交接都以同一模型預測手臂，不用此模型時設定點與預測不一致
     （第 1–11 條的版本在替身 17 次內未能通過開門交接）。論文須揭露此變體借用了本研究的手臂設定點模型。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
@@ -214,9 +215,12 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
         if not SPCOMP:
             return qdj
         mdl = arm['model']
-        al = np.asarray(mdl.alpha, float)
-        s_cmd = q_a + qdj * dt + (float(mdl.phys_dt) / al) * qdj - np.asarray(mdl.bias, float) / al
-        return np.clip((s_cmd - s_a) / dt, lb_sp, np.maximum(lb_sp, ub_sp))
+        tau = float(mdl.phys_dt) / np.asarray(mdl.alpha, float)
+        prev = getattr(mpc, '_hol_qdj_prev', None)
+        prev = np.zeros(ARM_N) if prev is None else np.asarray(prev, float)
+        mpc._hol_qdj_prev = np.asarray(qdj, float).copy()
+        u = np.asarray(qdj, float) + tau * (np.asarray(qdj, float) - prev) / dt   # 設定點自身積分＋一階延遲的超前項（不用量測角：h20s 量測抖動經 τ/dt 放大、命令忽大忽小）
+        return np.clip(u, lb_sp, np.maximum(lb_sp, ub_sp))
     rl, ru = q_a - lo_j, hi_j - q_a
     dl = rl < RHO_I
     lb_a[dl] = np.maximum(lb_a[dl], -XI_D * (rl[dl] - RHO_S) / (RHO_I - RHO_S))
