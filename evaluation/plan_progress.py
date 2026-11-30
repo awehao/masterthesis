@@ -89,7 +89,8 @@ def plan_rows():
             dd = (min(n1_done.get(meth, 0), n) if m == 'N1' else min(n2_done.get(meth, 0), n) if m == 'N2'
                   else sum(1 for r in x if r['method'] == meth and r['run_key'] in done))
             cells.append(dict(id=f'{m}:{meth}', module=m, method=METH.get(meth, meth), done=dd, total=n))
-    OVR = dict(W1='M／S 40/40 完成；Holistic 待移植', W2='已停（Howard 11/29「直接不要跑 w2」）')   # 狀態說明：不是單純 done<total
+    OVR = dict(W1='M／S 40/40 完成；Holistic 移植未完成（7 次替身後依上限收手，列為限制）', W2='已停（Howard 11/29「直接不要跑 w2」）',
+               E0='M／S 80/80 完成（格局 A、B × 有／無行人）；Holistic 移植未完成', S1='進行中（最近可行選位）', H1='不跑（建立在已停的 W2）')   # 狀態說明：不是單純 done<total
     for e in exps:
         if e['id'] in OVR and e['done'] < e['total']:
             e['status'] = OVR[e['id']]
