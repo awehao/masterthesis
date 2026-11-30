@@ -220,6 +220,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
         Jb = Jb * w_new
     Aeq = np.hstack([Jb, J[:, 3:9], np.eye(6)])
     Qd = np.r_[np.full(3, Y_W / et), np.full(ARM_N, Y_W), np.full(6, 1.0 / et)]
+    if SPCOMP and arm.get('contact_tube') is not None:              # 閉鏈接觸（開門）：鬆弛權重取最大 1/E_MIN（開門參考 1 s 後在 0.3 m 外 ⇒ 1/e 小、末端可偏離參考，外殼貼把手橫桿，m11s 4.9 mm＜5 mm）
+        Qd[9:] = 1.0 / E_MIN
     c = np.zeros(nx)
     w_ns = float(np.clip((et - E_ARR) / max(E_FADE, 1e-6), 0.0, 1.0))   # 到達淡出：原作到達即停止；本任務到達後還要閉爪／拉門 ⇒ 近目標只做末端追蹤
     if arm.get('contact_tube') is not None:                         # 閉鏈接觸（開門：夾住把手沿門弧）⇒ 零空間項為 0（原作沒有接觸操作；h9s 開門首段規劃因自我運動不可行）
