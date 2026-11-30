@@ -39,7 +39,7 @@
  12. 變體 HOL_SPCOMP＝1（holistic_qp_adapted＋設定點模型）：位置命令介面不再直接積分 q̇，而是以本研究辨識的設定點模型
     （τ＝phys_dt/α）把 Holistic 解出的關節速度 q̇ 換成設定點速度命令 u＝q̇＋τ·(q̇−q̇_prev)/dt（設定點自身積分、靜態偏移在積分中自然形成）；
     初版以量測角算 s＝q＋q̇·dt＋τ·q̇−bias/α，量測抖動經 τ/dt 放大使命令忽大忽小（h19s／h20s）而棄用；
-    加速度與設定點限位改在設定點層夾。Holistic 的 QP 不變。框架的接觸停止核對、交接都以同一模型預測手臂，不用此模型時設定點與預測不一致
+    加速度與設定點限位改在設定點層夾。底盤同理：共用執行端的命令斜坡（本拍實際≈0.4·上一筆＋0.6·本筆）寫進等式。Holistic 的 QP 結構不變。框架的接觸停止核對、交接都以同一模型預測手臂，不用此模型時設定點與預測不一致
     （第 1–11 條的版本在替身 17 次內未能通過開門交接）。論文須揭露此變體借用了本研究的手臂設定點模型。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
@@ -172,6 +172,11 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     # 決策 x = [u_b(3), q̇(6), δ(6)]
     nx = 3 + ARM_N + 6
     Jb = np.zeros((6, 3)) if rel else J[:, :3] @ _B(th)
+    rw = getattr(cfg, 'cmd_ramp_w', None)
+    if SPCOMP and rw is not None and not rel:                         # 變體：共用執行端的底盤命令斜坡（本拍實際≈w_old·上一筆＋w_new·本筆）寫進等式（h21s 底盤減速時實際快於命令、夾爪被推近橫桿）
+        w_old, w_new = (float(v) for v in rw)
+        nu = nu - Jb @ (w_old * np.asarray(xi_prev, float))
+        Jb = Jb * w_new
     Aeq = np.hstack([Jb, J[:, 3:9], np.eye(6)])
     Qd = np.r_[np.full(3, Y_W / et), np.full(ARM_N, Y_W), np.full(6, 1.0 / et)]
     c = np.zeros(nx)
