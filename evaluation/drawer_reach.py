@@ -9,6 +9,7 @@ import math
 import os
 
 import numpy as np
+S1N = os.environ.get('S1_NEAREST', '0') == '1'                  # S1 選配：只依距離排序可行候選（patches/apply_s1_switch.py；預設 0）
 
 import cyl_reach_map as M
 import door_wbopt as WB
@@ -71,7 +72,7 @@ def select_handle(b_now, w_dist=1.0, w_sig=0.02):
         g1 = _ik_ok(lambda f: D.handle_T(OPEN_M, f), b1, OPEN_M)
         if g1 is None:
             continue
-        sc = w_dist * float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float)))) + w_sig / min(g0['sigma'], g1['sigma'])
+        sc = w_dist * float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float)))) + (0.0 if S1N else w_sig / min(g0['sigma'], g1['sigma']))
         if best is None or sc < best['score']:
             best = dict(base=b.tolist(), base_end=b1.tolist(), flip=bool(g0['flip']), sigma_min=min(g0['sigma'], g1['sigma']), score=sc, env=min(g0['env'], g1['env']), base_clear=min(g0['base'], g1['base']),
                         T_grasp=D.handle_T(0.0, g0['flip']).tolist(), q_grasp=[float(x) for x in g0['q']])
@@ -165,7 +166,7 @@ def _select_marker(c, yaw, q_open, b_now, w_dist, w_sig, R_ref, T_from, yaws, pr
         if T_from is not None and not _path_ok(T_from, grasp_T(c, yaw, g['flip'], pre), b, q_open, gp['q']):
             continue
         dyaw = abs((float(b[2]) - float(b_now[2]) + math.pi) % (2 * math.pi) - math.pi)
-        sc = w_dist * (float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float)))) + 0.3 * dyaw) + w_sig / min(g['sigma'], gp['sigma']) - W_ENV * gp['env']   # 偏航差折 0.3 m/rad（少轉底盤、手腕分支連續）
+        sc = (w_dist * float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float))))) if S1N else w_dist * (float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float)))) + 0.3 * dyaw) + w_sig / min(g['sigma'], gp['sigma']) - W_ENV * gp['env']   # 偏航差折 0.3 m/rad（少轉底盤、手腕分支連續）
         if best is None or sc < best['score']:
             best = dict(base=b.tolist(), flip=bool(g['flip']), sigma_min=min(g['sigma'], gp['sigma']), score=sc, env=min(g['env'], gp['env']), base_clear=min(g['base'], gp['base']), T_grasp=grasp_T(c, yaw, g['flip']).tolist())
     return best
@@ -229,7 +230,7 @@ def _select_observe(q_open, b_now, flip, yaws):
         gp = _ik_ok(grasp_T(cg, yaw_m, g['flip'], PRE_M), b, q_open, ENV_SEL)
         if gp is None:
             continue
-        sc = float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float)))) + 0.02 / min(go['sigma'], g['sigma']) - W_ENV * min(go['env'], gp['env'])
+        sc = float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float)))) + (0.0 if S1N else 0.02 / min(go['sigma'], g['sigma']) - W_ENV * min(go['env'], gp['env']))
         if best is None or sc < best['score']:
             best = dict(base=b.tolist(), sigma_min=min(go['sigma'], g['sigma']), score=sc, env=min(go['env'], g['env']), base_clear=min(go['base'], g['base']), T_obs=To.tolist(), q_obs=[float(x) for x in go['q']], c=c.tolist(), flip_grasp=bool(g['flip']))
     return best
@@ -303,7 +304,7 @@ def path_ext_handle(T_grasp, p_now, th_now, dirv, b0_sel, v_now, extra_dirs=None
         if any(abs(float(np.dot(M._poly_at(poly, cum, s2)[1], n_))) > HANDLE_PAR_COS for s2 in np.arange(s_g, s_b + 1e-9, ds)):
             continue                                                    # Isaac 48：經過線斜向衝櫃面（與法向夾角 31°）⇒ 夾爪撞把手受力閂鎖；閉爪窗內行進方向須與櫃面法向夾角 ≥70°
         dev = (1.0 - float(np.dot(dg_, dm / nm))) if nm > 1e-3 else 0.0    # 閉爪處切向偏離實際行進方向（0＝同向）
-        sc = s_a - 0.5 * L + 0.3 * dyaw + 0.5 * dev
+        sc = s_a if S1N else s_a - 0.5 * L + 0.3 * dyaw + 0.5 * dev
         if best is None or sc < best[0]:
             ig = min(range(i0, i1 + 1), key=lambda i: abs(feas[i][0] - s_g))
             best = (sc, th, s_a, s_b, s_g, feas[ig][2], dg_.copy(), pg_.copy(), poly.copy())

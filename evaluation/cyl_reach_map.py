@@ -13,6 +13,7 @@ import os
 import sys
 
 import numpy as np
+S1N = os.environ.get('S1_NEAREST', '0') == '1'                  # S1 選配：只依距離排序可行候選（patches/apply_s1_switch.py；預設 0）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -147,7 +148,7 @@ def path_ext(T_grasp, p_now, th_now, dirv, b0_sel, v_now, extra_dirs=None, path_
         dyaw = abs((th - float(th_now) + math.pi) % (2 * math.pi) - math.pi)
         pg_, dg_ = _poly_at(poly, cum, s_g)
         dev = (1.0 - float(np.dot(dg_, dm / nm))) if nm > 1e-3 else 0.0    # 閉爪處切向偏離實際行進方向（0＝同向）
-        sc = s_a - 0.5 * L + 0.3 * dyaw + 0.5 * dev
+        sc = s_a if S1N else s_a - 0.5 * L + 0.3 * dyaw + 0.5 * dev
         if best is None or sc < best[0]:
             ig = min(range(i0, i1 + 1), key=lambda i: abs(feas[i][0] - s_g))
             best = (sc, th, s_a, s_b, s_g, feas[ig][2], dg_.copy(), pg_.copy(), poly.copy())
@@ -357,7 +358,7 @@ def select(c_xy, b_now, w_dist=1.0, w_sig=0.02):
             gp = ik(Tp, b)
             if gp is None or not clear_ok(b, gp[0])[0]:
                 continue
-            cost = w_dist * (L_ if L_ is not None else float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float))))) + w_sig / max(float(g[2]), 1e-6)
+            cost = w_dist * (L_ if L_ is not None else float(np.hypot(*(b[:2] - np.asarray(b_now[:2], float))))) + (0.0 if S1N else w_sig / max(float(g[2]), 1e-6))
             if L_ is None and APPROACH_CLEAR is not None and not seg_free(np.asarray(b_now, float), b, margin=APPROACH_CLEAR):
                 cost += APPROACH_PEN                                     # Isaac 40：直線到站位要繞桌角 ⇒ 導航貼角、底盤淨空觸 0.10 停 ⇒ 偏好可直接接近的站位
             if best is None or cost < best['cost']:
@@ -498,7 +499,7 @@ def select_motm(c_xy, b_now, v_g, goal_next=None, w_dist=1.0, w_sig=0.02, w_dir=
                     L_ = route_len(F, b_start)
                     if not np.isfinite(L_):
                         continue
-            cost = w_dist * (L_ if L_ is not None else float(np.hypot(*(b_start[:2] - np.asarray(b_now[:2], float))))) + w_sig / max(min(fwd[0], bwd[0]), 1e-6)
+            cost = w_dist * (L_ if L_ is not None else float(np.hypot(*(b_start[:2] - np.asarray(b_now[:2], float))))) + (0.0 if S1N else w_sig / max(min(fwd[0], bwd[0]), 1e-6))
             if goal_next is not None and Fg is not None:           # 併線版：終點到下一站用格點路線長（走不到 ⇒ 不選）
                 Lg_ = route_len(Fg, b_end)
                 if not np.isfinite(Lg_):

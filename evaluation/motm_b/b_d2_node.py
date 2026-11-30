@@ -16,6 +16,7 @@ import json
 import math
 import multiprocessing as mp
 import os
+S1N = os.environ.get('S1_NEAREST', '0') == '1'                  # S1 選配：只依距離排序可行候選（patches/apply_s1_switch.py；預設 0）
 import sys
 import time
 
@@ -544,6 +545,8 @@ def worker(conn):
                     conn.send(('region_plan', ver, out)); continue
                 aw_r, sb_lo, sb_hi = best
                 sb_c = round(0.5 * (sb_lo + sb_hi), 4); w = round(max(0.5 * (sb_hi - sb_lo), 0.005), 4)
+                if S1N:                                           # S1：最近可行＝自臥室接近的機器人最先到的一端（最大離門距離），容許半寬 5 mm
+                    sb_c, w = round(float(sb_hi), 4), 0.005
                 a_start, a_end, a_enter = REGION_A_START, float(aw_r) - REGION_A_END_MARGIN, REGION_A_ENTER
                 region = dict(sb_c=sb_c, half_width=w, sb_feasible=[sb_lo, sb_hi], aw_feasible=aw_r, a_start=a_start, a_end=round(a_end, 3), a_enter_by=a_enter, enter_by=round(a_start - a_enter, 3),
                               line=[(T_Hm[:2, 3] + sb_c * n_ - a_start * d_).tolist(), (T_Hm[:2, 3] + sb_c * n_ - a_end * d_).tolist()], heading=yaw_,
