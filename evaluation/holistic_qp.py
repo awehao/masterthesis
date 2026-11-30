@@ -71,6 +71,7 @@ K_EPS = float(os.environ.get('HOL_KEPS', '0.5'))          # 底盤朝向末端�
 K_M = float(os.environ.get('HOL_KM', '1.0'))              # 可操作度梯度增益（原作 1）
 W_BREF = float(os.environ.get('HOL_WB', '1.0'))           # 底盤跟隨共同底盤參考的權重（‖u_b−u_ref‖²；原作無此項，見檔頭第 11 條）
 K_BREF = float(os.environ.get('HOL_KB', '1.0'))           # 底盤參考位姿誤差比例增益（1/s）
+K_BREF_STILL = float(os.environ.get('HOL_KB_STILL', '3.0'))  # 參考靜止時的底盤位姿誤差增益（SPCOMP）
 SPCOMP = os.environ.get('HOL_SPCOMP', '0') == '1'           # 變體：低階關節控制器用本研究設定點模型（τ＝phys_dt/α、靜態偏移 bias/α）把 q̇ 換成設定點（檔頭第 12 條）
 MOTM = os.environ.get('HOL_MOTM', '0') == '1'               # MotM 架構（Burgess-Limerick 2023，建立在 Holistic 上）：非接觸段末端伺服到視窗末參考（靜止抓取位姿）、不加前饋（檔頭第 13 條）
 RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
@@ -202,6 +203,10 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     was = bool(hst.get('arr', False))
     hst['still_n'] = (int(hst.get('still_n', 0)) + 1) if still else 0   # 參考連續靜止拍數
     arr = still and ((hst['still_n'] >= ARR_STILL_N and ep_ <= ARR_IN[0] and er_ <= ARR_IN[1]) or (was and ep_ <= ARR_OUT[0] and er_ <= ARR_OUT[1]))
+    if arr and SPCOMP and not rel and W_BREF > 0.0:                 # 底盤還沒到區域規劃站位（離參考位姿 >1 cm）不算到達：否則到達停止連底盤一起停在半路
+        Tb0 = np.linalg.inv(np.asarray(X_now, float)) @ np.asarray(X_ref_win[0], float)
+        if math.hypot(float(Tb0[0, 2]), float(Tb0[1, 2])) > 0.01:
+            arr = False
     hst['arr'] = arr
     # 決策 x = [u_b(3), q̇(6), δ(6)]
     nx = 3 + ARM_N + 6
@@ -224,7 +229,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
             c[2] = -w_ns * K_EPS * math.atan2(float(pb[1]), float(pb[0]))
     if not rel and W_BREF > 0.0:                                     # 共同底盤參考（導航路徑／抓取站位／開門底盤序列）：到下一拍參考位姿的本體速度
         Tr = np.linalg.inv(np.asarray(X_now, float)) @ np.asarray(X_ref_win[0], float)   # 參考位姿在本體座標的誤差
-        u_ref = np.asarray(xi_ref_win[0], float) + K_BREF * np.array([Tr[0, 2], Tr[1, 2], math.atan2(Tr[1, 0], Tr[0, 0])])   # 參考速度前饋＋位姿誤差比例（h13s：一步到位的換算＝增益 20，輪加速度超限）
+        kb_ = K_BREF_STILL if (still and SPCOMP) else K_BREF                # 參考靜止（插入／閉爪站位）時加大增益，讓底盤趁夾爪未閉時收斂到區域規劃站位（m8s 底盤離首段起點 145 mm、交接可操作度不可行）
+        u_ref = np.asarray(xi_ref_win[0], float) + kb_ * np.array([Tr[0, 2], Tr[1, 2], math.atan2(Tr[1, 0], Tr[0, 0])])   # 參考速度前饋＋位姿誤差比例（h13s：一步到位的換算＝增益 20，輪加速度超限）
         if SPCOMP:                                                   # 變體：依「剩餘距離能否在加速度上限內煞住」限底盤跟隨速度 v ≤ √(2·a·d)（h21s–h24s 參考減速時底盤貼加速度上限停不下、夾爪衝過頭）
             Te = np.linalg.inv(np.asarray(X_now, float)) @ np.asarray(X_ref_win[-1], float)
             d_end = float(math.hypot(Te[0, 2], Te[1, 2]))
@@ -233,7 +239,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
             vt = float(np.linalg.norm(u_ref[:2]))
             if vt > v_cap:
                 u_ref[:2] *= v_cap / vt
-        w_b = 0.0 if still else W_BREF * float(np.clip(et / 0.2, 0.0, 1.0))   # 遠處跟站位、近目標淡出讓底盤幫最後一段、參考靜止（閉爪／確認）時不拉（h14s–h16s 三種固定權重各撞不同限制）
+        w_b = (W_BREF if SPCOMP else 0.0) if still else W_BREF * float(np.clip(et / 0.2, 0.0, 1.0))   # 遠處跟站位、近目標淡出讓底盤幫最後一段、參考靜止（閉爪／確認）時不拉（h14s–h16s 三種固定權重各撞不同限制）
         Qd[:3] += 2.0 * w_b
         c[:3] += -2.0 * w_b * u_ref
     # 底盤框：速度框（呼叫端已套階段框）∩ 對上一筆加速度框；rel ⇒ 固定為導航 hold 解
