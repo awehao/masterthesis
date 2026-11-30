@@ -44,7 +44,8 @@
     限 √(2·0.8·a_max·d_end)（d_end＝到視窗末參考位姿的距離），參考減速時底盤先煞（h21s–h24s 貼加速度上限衝過頭）。Holistic 的 QP 結構不變。框架的接觸停止核對、交接都以同一模型預測手臂，不用此模型時設定點與預測不一致
     （第 1–11 條的版本在替身 17 次內未能通過開門交接）。論文須揭露此變體借用了本研究的手臂設定點模型。
  13. MotM 架構（HOL_MOTM＝1；Burgess-Limerick 等，ICRA 2023，建立在 Holistic 上）：非接觸段（接近、抓取、持物、放盒）末端以 p_servo 伺服到
-    參考視窗末的位姿（接近末段即抓取位姿），不加參考前饋；底盤沿共同路徑（第 11 條）。接觸段（開門、拉抽屜）MotM 原作沒有定義，沿用第 2、8 條。
+    參考視窗第 4 步（0.2 s 處，插入線上的近處點，相當於原作預抓→抓取）的位姿，不加參考前饋（取視窗末 1 s 處時直線切過插入線，
+    碰到已拉開的抽屜把它推回、關抽屜閉爪夾空，m12s／m13s）；底盤沿共同路徑（第 11 條）。接觸段（開門、拉抽屜）MotM 原作沒有定義，沿用第 2、8 條。
  14. 意圖序列（HOL_SPCOMP 下）：框架在交接前以控制器回傳的序列推算交接狀態並預先規劃開門首段。Holistic 沒有預測；回傳序列改為
     「照參考追蹤」的意圖：底盤＝參考速度、手臂＝參考末端速度扣底盤貢獻後經阻尼偽逆的關節速度（再經一階延遲反算），第一列仍是本拍命令。
     只回減速延續時推算停在插入前，開門首段不可行、閉爪閘門不放行（m3s、m5s）。
@@ -76,6 +77,7 @@ K_BREF = float(os.environ.get('HOL_KB', '1.0'))           # 底盤參考位姿�
 K_BREF_STILL = float(os.environ.get('HOL_KB_STILL', '3.0'))  # 參考靜止時的底盤位姿誤差增益（SPCOMP）
 SPCOMP = os.environ.get('HOL_SPCOMP', '0') == '1'           # 變體：低階關節控制器用本研究設定點模型（τ＝phys_dt/α、靜態偏移 bias/α）把 q̇ 換成設定點（檔頭第 12 條）
 MOTM = os.environ.get('HOL_MOTM', '0') == '1'               # MotM 架構（Burgess-Limerick 2023，建立在 Holistic 上）：非接觸段末端伺服到視窗末參考（靜止抓取位姿）、不加前饋（檔頭第 13 條）
+MOTM_LA = int(os.environ.get('HOL_MOTM_LA', '4'))           # MotM 伺服目標在參考視窗的步數（預設 4＝0.2 s）
 RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
 E_MIN = float(os.environ.get('HOL_E_MIN', '0.01'))        # 離目標距離下限（m；避免 1/e 發散）
 E_ARR = float(os.environ.get('HOL_E_ARR', '0.10'))        # 到達距離（原作 p_servo 到達門檻 0.1）：e ≤ E_ARR 時零空間線性項為 0
@@ -196,7 +198,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     nu_ff = np.r_[(T1[:3, 3] - T0[:3, 3]) / dt, GR._rot_err_world(T0[:3, :3], T1[:3, :3]) / dt]
     nu = nu_ff + K_SERVO * e_s
     if MOTM and arm.get('contact_tube') is None:                     # MotM：目標是物件抓取位姿（世界座標靜止），底盤沿自己的路徑走、手臂伺服到目標；不追事先排時間的接近參考（h14s–h26s 參考減速時衝過頭）
-        e_g = np.r_[TN[:3, 3] - Tc[:3, 3], GR._rot_err_world(Tc[:3, :3], TN[:3, :3])]
+        Tg = T_seq[min(MOTM_LA, len(T_seq) - 1)]                     # 伺服目標取參考視窗第 MOTM_LA 步（0.2 s 處、插入線上的近處點）：取視窗末（1 s）時直線切過插入線、碰到已拉開的抽屜把它推回，關抽屜閉爪夾空（m12s、m13s）
+        e_g = np.r_[Tg[:3, 3] - Tc[:3, 3], GR._rot_err_world(Tc[:3, :3], Tg[:3, :3])]
         nu = K_SERVO * e_g
     et = max(float(np.abs(TN[:3, 3] - Tc[:3, 3]).sum()), E_MIN)
     still = float(np.linalg.norm(TN[:3, 3] - T0[:3, 3])) < 1e-4 and float(np.linalg.norm(GR._rot_err_world(T0[:3, :3], TN[:3, :3]))) < 1e-3
