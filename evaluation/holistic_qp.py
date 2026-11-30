@@ -252,13 +252,15 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     hi_j = np.asarray(arm['hi'], float) - float(arm['margin'])
     lb_sp = np.maximum.reduce([np.full(ARM_N, -va), up_a - da, (lo_j - s_a) / dt])   # 設定點速度命令的框
     ub_sp = np.minimum.reduce([np.full(ARM_N, va), up_a + da, (hi_j - s_a) / dt])
-    if SPCOMP:                                                      # 關節速度變化上限＝設定點加速度框／(1＋τ/dt)：經超前放大後仍在設定點框內，起步平順（m2s 開門起步一拍飽和、IK 失敗；m3s 拿掉超前則推演落後 10 cm）
+    if SPCOMP and arm.get('contact_tube') is not None:              # 接觸段（開門）關節速度變化上限＝設定點加速度框／(1＋τ/dt)：經超前放大後仍在設定點框內，起步平順（m2s 開門起步一拍飽和、IK 失敗；m3s 拿掉超前則推演落後 10 cm）；非接觸段不限（m4s–m6s 全程限制使接近段手臂構型不同、開門首段預測 IK 走到別的分支而不可行）
         tau_ = float(arm['model'].phys_dt) / np.asarray(arm['model'].alpha, float)
         v_ = getattr(mpc, '_hol_v', None)
         v_ = np.asarray(up_a, float) if v_ is None else np.asarray(v_, float)
         dq_ = da / (1.0 + tau_ / dt)
         lb_a = np.maximum(np.full(ARM_N, -va), np.minimum(v_ - dq_, va))
         ub_a = np.minimum(np.full(ARM_N, va), np.maximum(v_ + dq_, -va))
+    elif SPCOMP:
+        lb_a, ub_a = np.full(ARM_N, -va), np.full(ARM_N, va)
     else:
         lb_a, ub_a = lb_sp.copy(), ub_sp.copy()
 
