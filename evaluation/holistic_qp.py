@@ -43,6 +43,8 @@
     加速度與設定點限位改在設定點層夾。底盤同理：共用執行端的命令斜坡（本拍實際≈0.4·上一筆＋0.6·本筆）寫進等式；底盤跟隨參考的平移速度
     限 √(2·0.8·a_max·d_end)（d_end＝到視窗末參考位姿的距離），參考減速時底盤先煞（h21s–h24s 貼加速度上限衝過頭）。Holistic 的 QP 結構不變。框架的接觸停止核對、交接都以同一模型預測手臂，不用此模型時設定點與預測不一致
     （第 1–11 條的版本在替身 17 次內未能通過開門交接）。論文須揭露此變體借用了本研究的手臂設定點模型。
+ 13. MotM 架構（HOL_MOTM＝1；Burgess-Limerick 等，ICRA 2023，建立在 Holistic 上）：非接觸段（接近、抓取、持物、放盒）末端以 p_servo 伺服到
+    參考視窗末的位姿（接近末段即抓取位姿），不加參考前饋；底盤沿共同路徑（第 11 條）。接觸段（開門、拉抽屜）MotM 原作沒有定義，沿用第 2、8 條。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
 """
@@ -67,6 +69,7 @@ K_M = float(os.environ.get('HOL_KM', '1.0'))              # 可操作度梯度�
 W_BREF = float(os.environ.get('HOL_WB', '1.0'))           # 底盤跟隨共同底盤參考的權重（‖u_b−u_ref‖²；原作無此項，見檔頭第 11 條）
 K_BREF = float(os.environ.get('HOL_KB', '1.0'))           # 底盤參考位姿誤差比例增益（1/s）
 SPCOMP = os.environ.get('HOL_SPCOMP', '0') == '1'           # 變體：低階關節控制器用本研究設定點模型（τ＝phys_dt/α、靜態偏移 bias/α）把 q̇ 換成設定點（檔頭第 12 條）
+MOTM = os.environ.get('HOL_MOTM', '0') == '1'               # MotM 架構（Burgess-Limerick 2023，建立在 Holistic 上）：非接觸段末端伺服到視窗末參考（靜止抓取位姿）、不加前饋（檔頭第 13 條）
 RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
 E_MIN = float(os.environ.get('HOL_E_MIN', '0.01'))        # 離目標距離下限（m；避免 1/e 發散）
 E_ARR = float(os.environ.get('HOL_E_ARR', '0.10'))        # 到達距離（原作 p_servo 到達門檻 0.1）：e ≤ E_ARR 時零空間線性項為 0
@@ -164,6 +167,9 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     e_s = np.r_[T0[:3, 3] - Tc[:3, 3], GR._rot_err_world(Tc[:3, :3], T0[:3, :3])]
     nu_ff = np.r_[(T1[:3, 3] - T0[:3, 3]) / dt, GR._rot_err_world(T0[:3, :3], T1[:3, :3]) / dt]
     nu = nu_ff + K_SERVO * e_s
+    if MOTM and arm.get('contact_tube') is None:                     # MotM：目標是物件抓取位姿（世界座標靜止），底盤沿自己的路徑走、手臂伺服到目標；不追事先排時間的接近參考（h14s–h26s 參考減速時衝過頭）
+        e_g = np.r_[TN[:3, 3] - Tc[:3, 3], GR._rot_err_world(Tc[:3, :3], TN[:3, :3])]
+        nu = K_SERVO * e_g
     et = max(float(np.abs(TN[:3, 3] - Tc[:3, 3]).sum()), E_MIN)
     still = float(np.linalg.norm(TN[:3, 3] - T0[:3, 3])) < 1e-4 and float(np.linalg.norm(GR._rot_err_world(T0[:3, :3], TN[:3, :3]))) < 1e-3
     ep_, er_ = float(np.linalg.norm(e_s[:3])), float(np.linalg.norm(e_s[3:]))
