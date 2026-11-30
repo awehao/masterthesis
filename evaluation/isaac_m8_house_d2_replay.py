@@ -21,10 +21,13 @@ ap.add_argument('--every', type=int, default=10)
 ap.add_argument('--t-from', type=float, default=-1.0, help='<0：從底盤開始移動前 1 s 起')
 ap.add_argument('--reg', default=os.path.join(HERE, 'experiments', os.environ.get('M8_SCENE_REG', '20261112_m8_house_scene.json')))
 ap.add_argument('--urdf', default=os.path.join(WS, 'evaluation/models/omni_bot_manip.urdf'))
+ap.add_argument('--headless', action='store_true', help='只算圖，不開啟視窗')
+ap.add_argument('--recorded-drawer-pose', action='store_true', help='抽屜依該趟記錄的實際安裝位姿擺位')
+ap.add_argument('--exit-after-save', action='store_true', help='影格與索引儲存後直接退出，避免 Kit 關閉卡住')
 a = ap.parse_args()
 
 from isaacsim import SimulationApp                               # noqa: E402
-sim_app = SimulationApp({'headless': False, 'width': 1280, 'height': 720})
+sim_app = SimulationApp({'headless': a.headless, 'width': 1280, 'height': 720})
 import numpy as np                                               # noqa: E402
 from isaacsim.core.api import World                              # noqa: E402
 from isaacsim.core.api.objects import FixedCuboid, GroundPlane, VisualCylinder   # noqa: E402
@@ -134,6 +137,9 @@ def main():
     dr_cubes = []
     if res_all.get('drawer') and res_all['drawer'].get('log'):       # 抽屜：純顯示方盒（drawer_scene 幾何），依同趟開度真值擺位
         import drawer_scene as DRS_
+        if a.recorded_drawer_pose:
+            dp = res_all['drawer']['pose_true']
+            DRS_.set_pose(float(dp[0]), float(dp[1]), math.radians(float(dp[2])))
         from isaacsim.core.api.objects import VisualCuboid as _VC
         DRL = np.array(res_all['drawer']['log'], float)
         for j_, (nm_, c_, R_, h_) in enumerate(DRS_.shapes(0.0)):
@@ -259,5 +265,9 @@ if __name__ == '__main__':
     except Exception:
         import traceback
         print('[replay] 例外', traceback.format_exc(), flush=True)
+    if a.exit_after_save:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(rc)
     sim_app.close()
     sys.exit(rc)
