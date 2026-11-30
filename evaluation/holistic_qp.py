@@ -34,7 +34,8 @@
  10. 其他實作：子類別覆寫 solve（開門執行層會 deepcopy 求解器）；比例增益維持原作 1.5（h6s／h7s 試過 4，失敗與增益無關）。
  11. 底盤跟隨共同底盤參考：原作底盤運動完全由 QP 決定。本研究同案例各方法共用同一目標封包（導航路徑、區域規劃選的抓取站位、開門底盤序列）；
     不跟隨時抓取站位偏離區域規劃，開門首段（door_wbopt 全身軌跡最佳化）從該狀態不可行、閉爪閘門不放行（h11s）。
-    ⇒ 成本加 W_BREF·‖u_b − u_ref‖²（u_ref＝參考本體速度＋K_BREF·本體座標位姿誤差，W_BREF＝K_BREF＝1）；手臂與冗餘解法仍為 Holistic。
+    ⇒ 成本加 w_b·‖u_b − u_ref‖²（u_ref＝參考本體速度＋K_BREF·本體座標位姿誤差；w_b＝W_BREF·clip(e/0.2,0,1)，參考靜止時 0；W_BREF＝K_BREF＝1）；
+    手臂與冗餘解法仍為 Holistic。固定權重 1／0.3／0.6 分別撞到外殼擦橫桿、站位偏 86 mm 交接不過、接觸中鎖定偏差超標（h14s–h16s）。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
 """
@@ -179,8 +180,9 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     if not rel and W_BREF > 0.0:                                     # 共同底盤參考（導航路徑／抓取站位／開門底盤序列）：到下一拍參考位姿的本體速度
         Tr = np.linalg.inv(np.asarray(X_now, float)) @ np.asarray(X_ref_win[0], float)   # 參考位姿在本體座標的誤差
         u_ref = np.asarray(xi_ref_win[0], float) + K_BREF * np.array([Tr[0, 2], Tr[1, 2], math.atan2(Tr[1, 0], Tr[0, 0])])   # 參考速度前饋＋位姿誤差比例（h13s：一步到位的換算＝增益 20，輪加速度超限）
-        Qd[:3] += 2.0 * W_BREF
-        c[:3] += -2.0 * W_BREF * u_ref
+        w_b = 0.0 if still else W_BREF * float(np.clip(et / 0.2, 0.0, 1.0))   # 遠處跟站位、近目標淡出讓底盤幫最後一段、參考靜止（閉爪／確認）時不拉（h14s–h16s 三種固定權重各撞不同限制）
+        Qd[:3] += 2.0 * w_b
+        c[:3] += -2.0 * w_b * u_ref
     # 底盤框：速度框（呼叫端已套階段框）∩ 對上一筆加速度框；rel ⇒ 固定為導航 hold 解
     up_b = np.asarray(xi_prev, float)
     if rel:
