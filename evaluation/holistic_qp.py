@@ -48,6 +48,8 @@
  14. 意圖序列（HOL_SPCOMP 下）：框架在交接前以控制器回傳的序列推算交接狀態並預先規劃開門首段。Holistic 沒有預測；回傳序列改為
     「照參考追蹤」的意圖：底盤＝參考速度、手臂＝參考末端速度扣底盤貢獻後經阻尼偽逆的關節速度（再經一階延遲反算），第一列仍是本拍命令。
     只回減速延續時推算停在插入前，開門首段不可行、閉爪閘門不放行（m3s、m5s）。
+ 15. 關節定義的任務（HOL_SPCOMP 下）：底盤座標下的放盒／收臂段，框架給的是關節姿態參考（q_post），末端目標只是其正向運動學。
+    Holistic 沒有姿態任務；只伺服末端會走不同關節路徑、收臂停在別的構型（m10s 0.276 rad）⇒ 這些段改為關節空間伺服 K·(q_ref−q)＋參考前饋，經同一設定點換算。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
 """
@@ -294,6 +296,16 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
         lb_a[bad] = ub_a[bad]
     if (lb_a > ub_a + 1e-9).any():
         return _fb('arm_box_infeasible', dict(lb=np.round(lb_a, 4).tolist(), ub=np.round(ub_a, 4).tolist()))
+    if SPCOMP and rel and arm.get('q_post') is not None:             # 關節定義的任務（底盤座標下的放盒／收臂，參數帶關節姿態參考 q_post）：關節空間伺服＋參考前饋（m10s 只伺服末端、收臂停在別的構型 0.276 rad）
+        Qp = np.asarray(arm['q_post'], float).reshape(-1, ARM_N)
+        q1 = Qp[0]; q2 = Qp[min(1, len(Qp) - 1)]
+        qd_j = np.clip(K_SERVO * (q1 - q_a) + (q2 - q1) / dt, -va, va)
+        qd = sp_cmd(qd_j)
+        u_b = np.asarray(r_hold.u_opt, float)
+        U_arm = _decel(qd, da, N); U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
+        lg.put(t=round(time.time(), 3), rel=True, joint_task=True, ej=round(float(np.abs(q1 - q_a).max()), 4), qd=np.round(qd, 3).tolist(), ms=round((time.perf_counter() - w0) * 1e3, 2))
+        return dataclasses.replace(r_hold, u_opt=u_b, delta_xi_all=U_b - np.asarray(xi_ref_win, float)[:N], status='solved', arm_mode='active', u_arm_seq=U_arm,
+                                   arm_check=dict(fallback=None, failed=False, seq_consistent=True, finite=True, max_violation=0.0, solver='holistic', joint_task=True, hold_status=r_hold.status))
     if arr:                                                         # 到達停止：不解 QP；底盤與手臂在加速度框內減速到 0 並保持
         qd = sp_cmd(np.zeros(ARM_N)) if SPCOMP else np.clip(up_a + np.clip(-up_a, -da, da), lb_a, ub_a)   # SPCOMP：關節目標速度 0（設定點拉到保持目前實測位置）
         u_b = np.asarray(r_hold.u_opt, float) if rel else np.clip(up_b + np.clip(-up_b, -np.asarray(cfg.a_max, float) * dt, np.asarray(cfg.a_max, float) * dt), lb_b, ub_b)
