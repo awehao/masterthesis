@@ -3,7 +3,7 @@
 # 條件同 W1 一般空間 M（r2w3、無行人、CYL_SEED 1–10）；對照＝W1 M 一般空間 10 趟。任務失敗是結果不補；系統失敗（Isaac 啟動卡住 rc=72、not_ready）同設定重跑至多 2 次。
 cd "$(dirname "$0")/.."
 R=evaluation/results/k1; mkdir -p "$R"; LOG=$R/k1.log
-nextN() { echo $(( $(cat evaluation/results/e0/runs.csv evaluation/results/w1/runs.csv evaluation/results/w2/runs.csv evaluation/results/e0/runs_b_v1_probe.csv $R/runs.csv 2>/dev/null | cut -d, -f1 | sort -n | tail -1) + 1 )); }
+nextN() { local n=$(( $(cat evaluation/results/*/runs.csv evaluation/results/e0/runs_b_v1_probe.csv 2>/dev/null | cut -d, -f1 | grep -E "^[0-9]+$" | sort -n | tail -1) + 1 )); while [ -d evaluation/runs/m8house_d2_unified_$n ] || [ -f evaluation/experiments/20261119_m8_house_d2_unified${n}_registration.json ]; do n=$((n + 1)); done; echo $n; }   # 11/30：曾漏算 S1 清單而撞號（413）⇒ 全部清單取最大＋跳過已存在的實跑資料夾／登錄檔
 echo "$(date +%F_%T) batch k1b seeds=$K0-$K1（系統失敗判定修正：控制器有停止原因＝任務失敗） git=$(git rev-parse --short HEAD)" >> "$LOG"
 K0=${1:-1}; K1=${2:-10}
 for K in $(seq "$K0" "$K1"); do
