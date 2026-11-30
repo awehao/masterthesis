@@ -45,6 +45,9 @@
     （第 1–11 條的版本在替身 17 次內未能通過開門交接）。論文須揭露此變體借用了本研究的手臂設定點模型。
  13. MotM 架構（HOL_MOTM＝1；Burgess-Limerick 等，ICRA 2023，建立在 Holistic 上）：非接觸段（接近、抓取、持物、放盒）末端以 p_servo 伺服到
     參考視窗末的位姿（接近末段即抓取位姿），不加參考前饋；底盤沿共同路徑（第 11 條）。接觸段（開門、拉抽屜）MotM 原作沒有定義，沿用第 2、8 條。
+ 14. 意圖序列（HOL_SPCOMP 下）：框架在交接前以控制器回傳的序列推算交接狀態並預先規劃開門首段。Holistic 沒有預測；回傳序列改為
+    「照參考追蹤」的意圖：底盤＝參考速度、手臂＝參考末端速度扣底盤貢獻後經阻尼偽逆的關節速度（再經一階延遲反算），第一列仍是本拍命令。
+    只回減速延續時推算停在插入前，開門首段不可行、閉爪閘門不放行（m3s、m5s）。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
 """
@@ -133,6 +136,28 @@ class _Log:
         self.n += 1
         if self.f is not None:
             self.f.write(json.dumps(kw, separators=(',', ':')) + '\n')
+
+
+def _intent_seq(T_seq, J, th, xi_ref_win, qd0, ub0, arm, N, dt, va):
+    """反應式控制器沒有預測；回傳「照參考追蹤」的意圖序列：第一列＝本拍實際命令；之後底盤＝參考速度，手臂＝參考末端速度扣掉底盤
+    照參考的貢獻、經目前 Jacobian 阻尼偽逆換成關節速度，再經一階延遲反算成設定點速度。只供框架推算交接狀態與規劃，不進本拍命令。"""
+    Jb = J[:, :3] @ _B(th)
+    Ja = J[:, 3:9]
+    Jp = Ja.T @ np.linalg.inv(Ja @ Ja.T + 1e-4 * np.eye(6))
+    tau = float(arm['model'].phys_dt) / np.asarray(arm['model'].alpha, float)
+    xr = np.asarray(xi_ref_win, float)
+    U_b = np.zeros((N, 3)); U_a = np.zeros((N, ARM_N))
+    U_b[0], U_a[0] = ub0, qd0
+    dq_prev = None
+    for k in range(1, N):
+        Tk, Tk1 = T_seq[k], T_seq[min(k + 1, len(T_seq) - 1)]
+        v_ee = np.r_[(Tk1[:3, 3] - Tk[:3, 3]) / dt, GR._rot_err_world(Tk[:3, :3], Tk1[:3, :3]) / dt]
+        U_b[k] = xr[min(k, len(xr) - 1)]
+        dq = Jp @ (v_ee - Jb @ U_b[k])
+        u = dq if dq_prev is None else dq + tau * (dq - dq_prev) / dt
+        U_a[k] = np.clip(u, -va, va)
+        dq_prev = dq
+    return U_a, U_b
 
 
 def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, xi_prev2=None, cost_ref=None, u0_rows=None):
@@ -299,6 +324,8 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
             act = 'wheel_scaled'
     U_arm = _decel(qd, da, N)
     U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
+    if SPCOMP and not rel:                                           # 意圖序列（框架在交接前用控制器回傳序列推算交接狀態；只回減速延續時推算停在插入前，開門首段從錯的起點規劃而不可行，m3s／m5s）
+        U_arm, U_b = _intent_seq(T_seq, J, th, xi_ref_win, qd, u_b, arm, N, dt, va)
     xr = np.asarray(xi_ref_win, float)[:N]
     ms = (time.perf_counter() - w0) * 1e3
     lg.put(t=round(time.time(), 3), rel=rel, et=round(et, 4), wns=round(w_ns, 3), e=round(float(np.linalg.norm(e_s[:3])), 4), er=round(float(np.linalg.norm(e_s[3:])), 4),
