@@ -39,7 +39,7 @@ METH = {
     'nav_full': '本研究導航（完整）', 'mppi_omni_shared_guard': 'MPPI Omni', 'dwb_omni_shared_guard': 'DWB Omni',
     'rpp_shared_guard': 'RPP', 'nav_no_motion_prediction': 'B 不用障礙速度', 'nav_no_cbf': 'C 移除 CBF',
     'nav_no_reference_adjustment': 'D 移除參考調整', 'nav_speed_only': 'E 僅速度調整',
-    'wb_mpc_full': '本研究 WB-MPC', 'holistic_qp_adapted': 'Holistic QP（移植）',
+    'wb_mpc_full': '本研究 WB-MPC', 'holistic_qp_adapted': 'Holistic＋MotM 架構',
     'stop_before_approach_wb_mpc': 'WB-MPC 停駐後接近', 'wb_fixed_bias': 'B 固定偏置', 'wb_no_tcp_integral': 'C 關 TCP 積分',
     'wb_fixed_bias_no_tcp_integral': 'D 兩補償皆關', 'wb_direct_rate_fixed_model_no_tcp_integral': 'E 直接積分模型',
     'wb_horizon_1': 'F 單步', 'wb_nearest_feasible_base': '最近可行底盤位置', 'wb_no_door_pose_tube': '移除門扇位姿限制',
@@ -89,8 +89,8 @@ def plan_rows():
             dd = (min(n1_done.get(meth, 0), n) if m == 'N1' else min(n2_done.get(meth, 0), n) if m == 'N2'
                   else sum(1 for r in x if r['method'] == meth and r['run_key'] in done))
             cells.append(dict(id=f'{m}:{meth}', module=m, method=METH.get(meth, meth), done=dd, total=n))
-    OVR = dict(W1='M／S 40/40 完成；Holistic 移植未完成（7 次替身後依上限收手，列為限制）', W2='已停（Howard 11/29「直接不要跑 w2」）',
-               E0='M／S 80/80 完成（格局 A、B × 有／無行人）；Holistic 移植未完成', S1='完成：10/10，比完整方法慢 1.1 s（p=0.012）；σ_min 約減半', H1='不跑（建立在已停的 W2）', K1='完成：第一次嘗試 0/10（開門首拍外殼擦把手橫桿）')   # 狀態說明：不是單純 done<total
+    OVR = dict(W1='M／S 40/40 完成；H 不跑（Howard 11/30「把 e0 補完即可」）', W2='已停（Howard 11/29「直接不要跑 w2」）',
+               E0='M／S 80/80 完成；H（Holistic＋移動中操作架構）11/30 起批次進行中', S1='完成：10/10，比完整方法慢 1.1 s（p=0.012）；σ_min 約減半', H1='不跑（建立在已停的 W2）', K1='完成：第一次嘗試 0/10（開門首拍外殼擦把手橫桿）')   # 狀態說明：不是單純 done<total
     for e in exps:
         if e['id'] in OVR and e['done'] < e['total']:
             e['status'] = OVR[e['id']]
@@ -187,12 +187,12 @@ def e0_row():
     ok, att = E0S.pick_ok(rows)
     lg = os.path.join(HERE, 'results', 'e0', 'e0.log')
     last = [l_.strip() for l_ in open(lg) if l_.strip()][-1] if os.path.exists(lg) else ''
-    running = subprocess.run(['pgrep', '-f', 'run_e0(b|_chain|_after)?[.]sh'], capture_output=True).returncode == 0
-    TRN = dict(N='無行人', W='有行人'); STN = dict(M='WB-MPC 移動中操作', S='WB-MPC 嚴格停車操作', H='Holistic')
+    running = subprocess.run(['pgrep', '-f', 'run_e0(b|h|h_chain|_chain|_after)?[.]sh'], capture_output=True).returncode == 0
+    TRN = dict(N='無行人', W='有行人'); STN = dict(M='WB-MPC 移動中操作', S='WB-MPC 嚴格停車操作', H='Holistic＋MotM 架構')
     row = dict(id='e0', name='E0 住宅完整任務：格局 A／B × 有／無行人 × 10 種子 × M／S／H（每格要一趟成功；A 無行人沿用 W1）',
-               design='Isaac 住宅完整任務；格局 A 有行人 M／S 進行中；接著 W1 Holistic，之後自動接 格局 B 無行人→有行人（M／S／H）→格局 A 補 H',
+               design='Isaac 住宅完整任務；M／S 80 格已完成；H（Holistic 反應式 QP＋移動中操作架構）依序跑 格局 A 無行人→A 有行人→B 無行人→B 有行人',
                done=len(ok), total=120, skips=sum(att.values()) - len(ok), caps=0, running=running,
-               status='進行中' if running else '暫停', last=last, stats_note=f"成功格 {len(ok)}/120（M／S 可跑 80）")
+               status='進行中' if running else '暫停', last=last, stats_note=f"成功格 {len(ok)}/120（M／S 80/80；H {sum(1 for c in ok if c[0] == 'H')}/40）")
     rec = [dict(id=f"e0-{r['run']}", time=f"#{r['run']}", case=f"E0・格局{r['layout']}・{TRN[r['traffic']]}・種子 {r['seed']}", method=STN[r['strategy']],
                 attempt=1, result='完整成功' if r['verdict'] == 'OK' else f"失敗（{str(r['verdict'])[5:40]}）、補跑") for r in sorted([x for x in rows if x['src'] == 'e0'], key=lambda r: -r['run'])[:10]]
     return row, rec
