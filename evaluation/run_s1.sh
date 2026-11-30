@@ -21,8 +21,13 @@ for K in $(seq 1 10); do
     echo "$N,S1,N,$K" >> "$R/runs.csv"
     sleep 60
     SYS=$(env -u VIRTUAL_ENV PATH=/usr/bin:/bin /usr/bin/python3 -c "
-import sys; sys.path.insert(0,'evaluation'); import w1_summary as W
-r=W.load_one($N,'M','N',$K); v=str(r['verdict']); print(1 if ('not_ready' in v or 'no_data' in v or '$RC'=='rc=72') else 0)" 2>/dev/null || echo 0)
+import json, os
+D='evaluation/runs/m8house_d2_unified_$N'
+try:
+    wg=(json.load(open(D+'/d2_d2w.json')).get('wg') or {})
+except Exception:
+    wg={}
+print(1 if ('$RC'=='rc=72' or not os.path.exists(D+'/log.npz') or (wg.get('stop') is None and 'not_ready' in open(D+'/world.log',errors='ignore').read())) else 0)" 2>/dev/null || echo 0)   # 系統失敗＝Isaac 啟動卡住／無紀錄／控制器沒有停止原因的 not_ready（控制器有停止原因＝任務失敗，不補）
     [ "$SYS" = "1" ] || break
   done
 done
