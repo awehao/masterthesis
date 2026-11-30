@@ -253,6 +253,11 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     lb_a[dl] = np.maximum(lb_a[dl], -XI_D * (rl[dl] - RHO_S) / (RHO_I - RHO_S))
     du = ru < RHO_I
     ub_a[du] = np.minimum(ub_a[du], XI_D * (ru[du] - RHO_S) / (RHO_I - RHO_S))
+    if SPCOMP:                                                      # 關節速度變化上限與限位阻尼衝突時以阻尼（安全）為準（起始姿勢 j3 已在阻尼區：阻尼下限 >0 大於變化上限 ⇒ 不可行）
+        bad = lb_a > ub_a
+        ub_a[bad] = lb_a[bad]
+        bad = ub_a < lb_a
+        lb_a[bad] = ub_a[bad]
     if (lb_a > ub_a + 1e-9).any():
         return _fb('arm_box_infeasible', dict(lb=np.round(lb_a, 4).tolist(), ub=np.round(ub_a, 4).tolist()))
     if arr:                                                         # 到達停止：不解 QP；底盤與手臂在加速度框內減速到 0 並保持
