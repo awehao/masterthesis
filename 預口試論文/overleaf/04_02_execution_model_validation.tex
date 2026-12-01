@@ -32,16 +32,15 @@
     \tau_j=-\frac{\Delta t_p}{\ln(1-\hat\alpha_j)}
     \label{eq:ch4_arm_equivalent_time_constant}
 \end{equation}
-換算，結果約為 $0.100$ s。
-\cref{fig:ch4_m0_parameters}(a)顯示三區域各軸係數與共用值的差異均在 $1.2\%$ 以內，
+換算，三區域各軸介於 $99.6$--$101.4$ ms（\cref{fig:ch4_m0_parameters}(a)），係數與共用值的差異均在 $1.2\%$ 以內，
 支持在所測範圍內共用 $\alpha_j=0.09501$ 的簡化。
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch04/m0_parameters.png}
     \caption[不同構型區域之手臂辨識結果]{不同構型區域之手臂辨識結果：
-    (a) 三區域獨立估計的各軸追蹤係數相對共用值 $0.09501$ 之偏差，灰帶為 $\pm1\%$；
-    (b) 固定追蹤係數後，由各區訓練段估計的第二關節每步偏置。}
+    (a) 各區域辨識係數換算之等效時間常數，長條為六軸平均，誤差線與數字為六軸範圍；
+    (b) 固定 $\alpha_j$ 後，由各區訓練段估計的第二關節每步偏置。}
     \label{fig:ch4_m0_parameters}
 \end{figure}
 
@@ -93,7 +92,7 @@
 \label{subsec:delay_bias_prediction_effect}
 
 追蹤係數接近不代表各構型的固定偏移相同。
-固定 $\alpha_j$ 後，第二關節的每步偏置由收合區約 $-0.67$ mrad，
+如\cref{fig:ch4_m0_parameters}(b)，固定 $\alpha_j$ 後，第二關節的每步偏置由收合區約 $-0.67$ mrad，
 變為中間區約 $0.77$ mrad，伸展區約 $2.31$ mrad，方向與大小均有差異。
 偏置為零時，伸展區最差軸誤差達 $10.17$ mrad，
 高於直接積分在該區的最差值，顯示僅加入一階動態仍不足以處理所有偏差。

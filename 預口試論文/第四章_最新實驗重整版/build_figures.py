@@ -47,20 +47,28 @@ for ax,metric,title in zip(axes,['mean_mrad','worst_mrad'],['(a) 各軸誤差平
 fig.legend(*axes[0].get_legend_handles_labels(),loc='upper center',bbox_to_anchor=(.5,-.01),ncols=1,frameon=False)
 save(fig,'m0_prediction_comparison')
 
-fig,axes=plt.subplots(1,2,figsize=(7.4,3.6),layout='constrained')
-ALPHA_SHARED=.09501;REG_C=[C['M'],'#7b9790',C['S']]
-axes[0].axhspan(-1,1,color='.93',lw=0,zorder=0)
-axes[0].axhline(0,color='.35',ls='--',lw=1)
+fig,axes=plt.subplots(1,2,figsize=(7.4,3.55),layout='constrained')
+ALPHA_SHARED=.09501;DT_P=.01;REG_C=[C['M'],'#7b9790',C['S']]
+tau=lambda a:-DT_P/np.log(1-np.asarray(a))*1000
+TAU_SHARED=float(tau(ALPHA_SHARED))
+ax=axes[0]
 for i,r in enumerate(regs):
-    val=(np.array(D['m0_original']['models'][r]['alpha'])-ALPHA_SHARED)/ALPHA_SHARED*100
-    assert np.all(np.abs(val)<1.2),val
-    axes[0].scatter(np.arange(1,7)+(i-1)*.16,val,label=names[i],marker=['o','s','^'][i],s=34,zorder=3,color=REG_C[i])
-axes[0].set(xlabel='關節編號',ylabel='相對共用值之偏差（%）',title='(a) 各區域獨立辨識',ylim=(-1.6,1.6))
-axes[0].set_xticks(range(1,7));axes[0].legend(frameon=False,loc='upper right',fontsize=11);tidy(axes[0])
+    al=np.array(D['m0_original']['models'][r]['alpha'])
+    assert np.all(np.abs(al/ALPHA_SHARED-1)<.012),al
+    t=tau(al);assert np.all((t>99.5)&(t<101.5)),t
+    ax.bar(i,t.mean(),.58,color=REG_C[i],zorder=2)
+    ax.errorbar(i,t.mean(),yerr=[[t.mean()-t.min()],[t.max()-t.mean()]],color='.15',capsize=5,lw=1.1,zorder=3)
+    ax.text(i,t.max()+3,f'{t.min():.1f}–{t.max():.1f}',ha='center',va='bottom',fontsize=10,color='.2')
+ax.set(ylabel='等效時間常數（ms）',title='(a) 六軸等效時間常數',ylim=(0,125),xlim=(-.55,2.55))
+ax.set_xticks(range(3),names);ax.set_yticks([0,25,50,75,100,125]);tidy(ax)
+ax=axes[1]
 b=[D['m0'][r]['bias'][1]*1000 for r in regs]
-axes[1].bar(names,b,color=REG_C,width=.58)
-axes[1].axhline(0,color='.4',lw=.8)
-axes[1].set(ylabel='第二關節偏置（mrad／步）',title='(b) 固定 α 後的區域偏置');tidy(axes[1])
+ax.bar(range(3),b,color=REG_C,width=.58,zorder=2)
+for i,v in enumerate(b):
+    ax.text(i,v+(.08 if v>=0 else -.08),f'{v:.2f}',ha='center',va='bottom' if v>=0 else 'top',fontsize=11,color='.2')
+ax.axhline(0,color='.4',lw=.8)
+ax.set(ylabel='每步偏置（mrad）',title='(b) 第二關節之每步偏置',ylim=(-1.2,2.75),xlim=(-.55,2.55))
+ax.set_xticks(range(3),names);tidy(ax)
 save(fig,'m0_parameters')
 
 methods=['gmpc_scan','mppi','dwb','rpp'];labels=['GMPC','MPPI','DWB','RPP']
