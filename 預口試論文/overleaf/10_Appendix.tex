@@ -16,7 +16,7 @@
 \chapter{控制參數與補充結果}
 \label{c:appendix_params}
 
-本附錄列出第四章住宅任務使用的成本參數，以及操作策略比較與代表案例的補充結果；各符號定義見第三章。
+本附錄列出第四章住宅任務使用的成本參數、分割模型訓練設定，以及導航布局與操作策略比較的補充資料；各符號定義見第三章。
 
 \section{住宅任務之控制參數}
 \label{sec:appendix_cost_params}
@@ -144,26 +144,24 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
     \endgroup
 \end{table}
 
-\cref{tab:ch4_residential_terminal_states}列出第\cref{sec:residential_integrated_task}代表案例的任務終態。
-物件終態以收納盒所屬 \texttt{base\_link} 座標表示。
+\cref{fig:ch4_navigation_layouts}為第\cref{sec:dynamic_navigation_comparison}導航比較中三種布局的配置示例；
+各圖顯示一組配置，起終點、未知障礙與行人路段依比較情境改變。
 
-\begin{table}[htbp]
+\begin{figure}[htbp]
     \centering
-    \caption{住宅整合任務代表案例之任務終態}
-    \label{tab:ch4_residential_terminal_states}
-    \begingroup
-    \small
-    \renewcommand{\arraystretch}{1.2}
-    \begin{tabular}{p{0.22\textwidth} p{0.40\textwidth} p{0.25\textwidth}}
-        \hline
-        項目 & 量測結果 & 判讀 \\
-        \hline
-        圓柱中心 & $(-0.128,\ 0.023,\ 0.301)$ m & 位於收納範圍 \\
-        筆狀物中心 & $(-0.221,\ 0.031,\ 0.299)$ m & 位於收納範圍 \\
-        抽屜剩餘開度 & $3.06$ mm & 接近關閉位置 \\
-        門扇角度 & $2.10^\circ$ & 接近關門參考 \\
-        返回位置偏差 & $0.260$ m & 小於 $0.60$ m \\
-        \hline
-    \end{tabular}
-    \endgroup
-\end{table}
+    \includegraphics[width=0.98\textwidth,height=0.70\textheight,keepaspectratio]{figsrc/ch04/navigation_layouts.png}
+    \caption[三種導航布局與配置示例]{三種導航布局與配置示例：
+    （一）多房間；（二）辦公室走廊；（三）倉儲貨架。
+    深灰色為已知牆體與靜態障礙，紅色斜線為未知靜態障礙，
+    藍色虛線為預定導航路線；箭頭表示行人往返路段，圓點與星號分別表示起點與終點。}
+    \label{fig:ch4_navigation_layouts}
+\end{figure}
+
+\section{分割模型訓練設定}
+\label{sec:appendix_segmentation_training}
+
+分割模型以 COCO 預訓練之 Mask R-CNN ResNet-50-FPN v2 權重初始化，輸入影像縮放範圍為短邊 $480$、長邊 $640$ 像素。
+訓練採 SGD，動量 $0.9$、權重衰減 $10^{-4}$，批次大小為 $2$，共 $16000$ 次迭代；
+學習率為 $0.01$，前 $300$ 次迭代線性暖啟動，並於 $75\%$ 迭代後降為十分之一。
+取樣時依各類別出現頻率加權，使少見類別有足夠的訓練機會。
+訓練過程定期以驗證集計算六類平均遮罩 IoU，並保留驗證集最佳的權重作為實驗模型；測試集不參與權重選擇。

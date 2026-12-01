@@ -734,7 +734,7 @@ ResNet-50-FPN v2 以 COCO 權重初始化，使用 Isaac Sim RGB 影像及語意
 分割結果再與深度配對，不以語意真值替代線上推論。
 資料配置與誤差於第二、四章說明，驗證範圍限於模擬影像。
 
-網路採 Torchvision v2 實作\cite{torchvisionmaskrcnnv2}，如\cref{fig:ref_mask_rcnn_framework}。
+網路採 Torchvision 提供之 Mask R-CNN ResNet-50-FPN v2 模型實作\cite{torchvisionmaskrcnnv2}，如\cref{fig:ref_mask_rcnn_framework}。
 ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，RPN 產生候選框。
 偵測與遮罩分支輸出類別、外框及遮罩，共含六個前景與背景七類。
 
@@ -1030,32 +1030,13 @@ $\operatorname{clip}$ 表示逐分量截限。
 閉爪後凍結已累積修正，換目標時重新初始化。
 
 模型偏置修正狀態預測，TCP 積分修正命令目標，到位仍依原始操作幾何判定。
-兩者不假設於所有階段同時啟用；
-第四章的離線重播與操作案例分別解讀，其獨立效益仍須消融驗證。
+兩者不假設於所有階段同時啟用，其獨立效益仍須消融驗證。
 
 % ==================================================
 % 3.7.3 命令執行與停止判定
 % ==================================================
 \subsection{命令執行與停止判定}
 \label{subsec:command_acceptance_stopping}
-
-控制命令執行前，檢查關節、設定點、輪級限制與任務幾何條件。
-未通過檢查或需結束運動時，依已檢查的停止軌跡減速。
-停止判定採實際速度及保持時間，因設定點變化率歸零後，關節仍可能持續追蹤。
-
-% ==================================================
-% 3.7.4 整體控制流程與演算法
-% ==================================================
-\subsection{整體控制流程與演算法}
-\label{subsec:overall_control_algorithm}
-
-整體控制流程如\cref{fig:ch3_wholebody_control_workflow}所示。
-控制器根據目前狀態、觀測與命令歷程建立預測起點，
-更新同步參考及障礙預測，再求解全身最佳化問題。
-命令與預測軌跡通過限制及幾何檢查後執行；
-未通過時，依檢查通過的停止軌跡減速。
-實際輸入、位置設定點與量測狀態回授至下一控制週期。
-演算法\ref{alg:wholebody_predictive_control}整理上述主要步驟。
 
 % Keep the workflow and its pseudocode in one float.
 \newsavebox{\chThreeWorkflowAlgorithmBox}
@@ -1118,6 +1099,24 @@ $\operatorname{clip}$ 表示逐分量截限。
         \usebox{\chThreeWorkflowAlgorithmBox}
     \fi
 \end{figure}
+
+控制命令執行前，檢查關節、設定點、輪級限制與任務幾何條件。
+全身 QP 的避障限制只作用於底盤平面位置，即\cref{eq:ch3_cbf_affine_constraint}；茶几取物段另以場景家具模型中距底盤 $0.8$ m 內的最近點作為靜態樣本，開門接觸段另加入\cref{eq:ch3_contact_pose_tube}。
+手臂連桿與夾爪對牆面、家具、門扇及收納盒的淨空與自碰撞不列入 QP，於執行前以連桿點雲沿停止軌跡核對。
+未通過檢查或需結束運動時，依已檢查的停止軌跡減速。
+停止判定採實際速度及保持時間，因設定點變化率歸零後，關節仍可能持續追蹤。
+
+% ==================================================
+% 3.7.4 整體控制流程與演算法
+% ==================================================
+\subsection{整體控制流程與演算法}
+\label{subsec:overall_control_algorithm}
+
+整體控制流程如\cref{fig:ch3_wholebody_control_workflow}所示。
+控制器根據目前狀態、觀測與命令歷程建立預測起點，
+更新同步參考及障礙預測，再求解全身最佳化問題。
+實際輸入、位置設定點與量測狀態回授至下一控制週期。
+演算法\ref{alg:wholebody_predictive_control}整理上述主要步驟。
 
 % ==================================================
 % 3.8 本章小結

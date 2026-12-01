@@ -1,0 +1,169 @@
+\titlecontents{chapter}% <section-type>
+  [0pt]% <left>
+  {}% <above-code>
+  {\bfseries 附錄\thecontentslabel \quad}% <numbered-entry-format>
+  {\bfseries}% <numberless-entry-format>
+  {\bfseries\hfill\contentspage}% <filler-page-format>
+\appendix
+
+\titleformat{\chapter}
+  {\Large\bfseries\centering}
+  {附錄\,\thechapter}{1em}{\Large}
+
+% 參考文獻後直接接續附錄，不另插入空白頁
+\makeatletter\@openrightfalse\makeatother
+
+\chapter{控制參數與補充結果}
+\label{c:appendix_params}
+
+本附錄列出第四章住宅任務使用的成本參數，以及操作策略比較與代表案例的補充結果；各符號定義見第三章。
+
+\section{住宅任務之控制參數}
+\label{sec:appendix_cost_params}
+
+以第\cref{sec:residential_integrated_task}代表住宅案例保存的參數為例，
+底盤成本及 CBF 基準值如\cref{tab:ch4_base_cost_settings}。
+操作階段再依第三章的參考與成本配置調整底盤追蹤、末端追蹤及構型引導，
+不將基準值視為所有階段皆固定不變的權重。
+
+\begin{table}[htbp]
+    \centering
+    \caption{代表住宅案例之底盤成本與 CBF 基準參數}
+    \label{tab:ch4_base_cost_settings}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.42\textwidth} p{0.47\textwidth}}
+        \hline
+        項目 & 基準值 \\
+        \hline
+        底盤追蹤權重 $Q_{B,i}$（$i<N$） & $\operatorname{diag}(15,15,2)$ \\
+        終端底盤權重 $Q_{B,N}$ & $\operatorname{diag}(75,75,10)$，即前者之 $5$ 倍 \\
+        輸入權重 $R$ 之底盤區塊 & $\operatorname{diag}(2,2,1)$ \\
+        差分權重 $S$ 之底盤區塊 & $\operatorname{diag}(15,15,8)$ \\
+        CBF 係數 $\alpha_h$ & $3.0$ \\
+        CBF 鬆弛基本權重 & $500$；首步另乘 $30$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+手臂與末端的成本參數如\cref{tab:ch4_arm_cost_settings}所示。
+末端位置權重依任務階段調整：一般接近、手臂展開、穿門收臂及收納搬移採較小權重，
+抓持確認、機構操作及取筆後的持筆退出與收臂則提高追蹤比重。
+手臂輸入與命令差分依第三章取
+$r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
+構型引導於門把接近、關節展開、穿門收臂及收納等指定階段啟用。
+
+\begin{table}[htbp]
+    \centering
+    \caption{住宅任務操作階段之手臂與末端成本參數}
+    \label{tab:ch4_arm_cost_settings}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.28\textwidth} p{0.16\textwidth} p{0.45\textwidth}}
+        \hline
+        項目 & 設定 & 使用階段 \\
+        \hline
+        末端位置權重 $w_p$
+        & $50$
+        & 一般接近、手臂展開、穿門收臂及收納盒搬移 \\
+
+        & $200$
+        & 抓持確認、開門、拉開抽屜與觀察、
+          取筆後的持筆退出與收臂、回程關門；
+          圓柱到站後於 $1$ s 內由 $50$ 平順增至 $200$ \\
+
+        末端姿態權重 $w_R$
+        & $25$
+        & 各操作階段 \\
+
+        手臂輸入權重係數 $w_a$
+        & $0.05$
+        & 各操作階段 \\
+
+        命令差分權重係數 $w_s$
+        & $0.05$
+        & 各操作階段 \\
+
+        設定點變化率上限 $\bar u_a$
+        & $1.0$ rad/s
+        & 各軸；亦為上述權重的正規化尺度 \\
+
+        設定點變化率之變化上限
+        & $19.98$ rad/s$^2$
+        & 各軸，依官方關節加速度上限
+          $1145^{\circ}$/s$^2$ 設定；
+          相當於每控制週期約 $1.0$ rad/s \\
+
+        構型引導權重 $\kappa_j$
+        & $2.0$
+        & 門把接近之分支引導、
+          圓柱接近之關節內插展開 \\
+
+        & $5.0$
+        & 穿門收臂、收納搬移、抽屜觀察、
+          回程關門前之手臂展開 \\
+
+        & 未啟用
+        & 其餘階段，包含抽屜把手接近 \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+上述設定點變化率及其變化上限用於約束命令，
+實際關節響應仍由設定點追蹤模型描述。
+
+\section{補充實驗結果}
+\label{sec:appendix_supplementary_results}
+
+\cref{tab:ch4_w1_stage_times}列出第\cref{sec:wholebody_operation_strategy_comparison}操作策略比較中，
+兩種策略於各操作階段的平均時間；分段方式見該節說明。
+
+\begin{table}[htbp]
+    \centering
+    \caption{兩種操作策略各階段之平均時間（s）}
+    \label{tab:ch4_w1_stage_times}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        階段 & \shortstack{一般空間\\移動中操作} & \shortstack{一般空間\\停車操作} & \shortstack{受限空間\\移動中操作} & \shortstack{受限空間\\停車操作} \\
+        \hline
+        開門 & $27.5$ & $35.2$ & $27.4$ & $35.6$ \\
+        圓柱取放收納 & $58.6$ & $73.0$ & $63.8$ & $75.9$ \\
+        開抽屜取筆收納 & $77.9$ & $101.7$ & $80.5$ & $101.9$ \\
+        關抽屜 & $21.1$ & $24.7$ & $20.9$ & $24.7$ \\
+        回程開關門 & $109.1$ & $115.1$ & $110.0$ & $116.1$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+\cref{tab:ch4_residential_terminal_states}列出第\cref{sec:residential_integrated_task}代表案例的任務終態。
+物件終態以收納盒所屬 \texttt{base\_link} 座標表示。
+
+\begin{table}[htbp]
+    \centering
+    \caption{住宅整合任務代表案例之任務終態}
+    \label{tab:ch4_residential_terminal_states}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.22\textwidth} p{0.40\textwidth} p{0.25\textwidth}}
+        \hline
+        項目 & 量測結果 & 判讀 \\
+        \hline
+        圓柱中心 & $(-0.128,\ 0.023,\ 0.301)$ m & 位於收納範圍 \\
+        筆狀物中心 & $(-0.221,\ 0.031,\ 0.299)$ m & 位於收納範圍 \\
+        抽屜剩餘開度 & $3.06$ mm & 接近關閉位置 \\
+        門扇角度 & $2.10^\circ$ & 接近關門參考 \\
+        返回位置偏差 & $0.260$ m & 小於 $0.60$ m \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
