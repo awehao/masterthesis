@@ -21,7 +21,7 @@ $RS src/ammr_navigation "$DST/src/"
 $RS src/xarm_ros2/xarm_description "$DST/src/"
 # ── 控制器、監督、執行器（import 閉包 121 模組）＋啟動鏈 ──
 python3 -c "import json;print('\n'.join(json.load(open('$SP/py_closure.json'))))" > "$SP/py_list.txt"
-grep -v '^evaluation/holistic_qp.py$' "$SP/py_list.txt" | $RS --files-from=- ./ "$DST/"
+$RS --files-from="$SP/py_list.txt" ./ "$DST/"
 for f in evaluation/run_guarded_v3.sh evaluation/run_d2_isaac.sh evaluation/motm_dry/run_d2_stub.sh \
          evaluation/run_omnibot_dynamic.sh evaluation/record.sh evaluation/analyze.py evaluation/archive_experiment_manifest.sh evaluation/case_start_check.py \
          evaluation/goal_watcher.py evaluation/gz_truth_relay.py evaluation/preposition_obstacles_gz.py evaluation/publish_case_start.py evaluation/trial_start.py \
