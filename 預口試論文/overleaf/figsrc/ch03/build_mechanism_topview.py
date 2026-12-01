@@ -1,9 +1,16 @@
 """Top-view schematic of the door (revolute) and drawer (prismatic) handle models, Section 3.6.
 
 Replaces the two 3D before/after renders. Symbols follow the revolute and prismatic handle
-equations: hinge p_h, axis a_h, door angle phi_0 -> phi, handle arc p_{H,0} -> p_H(phi);
-slide direction a_d, opening lambda, p_{H,0} -> p_H(lambda). Geometry is illustrative
-(door leaf 0.9 m, drawer opening 0.20 m, base radius 0.30 m); no measured trajectory.
+equations (hinge p_h, axis a_h, door angle phi_0 -> phi, handle arc p_{H,0} -> p_H(phi);
+slide direction a_d, opening lambda, p_{H,0} -> p_H(lambda)).
+
+Geometry follows the actual setup, not an invented layout:
+  * door: src/my_omnibot_description/config/door_local_v3.yaml (hinge at origin, wall along x,
+    robot on -y side, leaf 0.95 m pulled toward the robot, handle 0.80 m from hinge, 0.04 m standoff);
+  * drawer: scene drawer pose, cabinet footprint and pull direction of the residential scene;
+  * base poses: one completed residential record (door: grasp -> 85 deg release, sampled every 0.5 s;
+    drawer: grasp -> 0.20 m opening). Numbers are copied below so the figure does not need the run logs.
+Arm mount: 0.11 m ahead of the base centre (arm_base_joint in evaluation/models/omni_bot_manip.urdf).
 """
 import numpy as np
 import matplotlib.patheffects as pe
@@ -11,7 +18,22 @@ from matplotlib.patches import Arc, Circle, Polygon, Rectangle
 
 from method_diagrams import FONT, INK, GRAY, LIGHT, OUT, arrow, line, plt, robot_plan, text
 
-ARM_FG, ARM_BG = '#d9d9d9', INK
+ARM_FG = '#d9d9d9'
+MOUNT = 0.11
+
+# (x, y, yaw_deg, door_deg) in the door frame, from grasp (door 0 deg) to release (door 85 deg)
+DOOR_PATH = [(0.696, -0.513, 90.1, 0.0), (0.638, -0.57, 87.9, 6.7), (0.521, -0.66, 82.5, 18.9),
+             (0.397, -0.73, 77.4, 30.1), (0.266, -0.785, 72.9, 40.5), (0.129, -0.827, 69.4, 51.0),
+             (-0.005, -0.854, 66.7, 60.0), (-0.121, -0.88, 64.1, 66.3), (-0.173, -0.866, 61.8, 70.9),
+             (-0.213, -0.853, 59.9, 74.1), (-0.241, -0.841, 58.3, 76.4), (-0.262, -0.831, 56.7, 78.0),
+             (-0.28, -0.822, 55.0, 79.3), (-0.297, -0.812, 52.8, 80.5), (-0.312, -0.802, 50.8, 81.6),
+             (-0.326, -0.794, 49.3, 82.6), (-0.339, -0.787, 48.2, 83.5), (-0.351, -0.783, 47.6, 84.5),
+             (-0.359, -0.78, 47.4, 85.0)]
+# drawer, world frame: front face x = -4.605, cabinet y in [10.0, 10.6], pull direction +x
+DR_FRONT_X, DR_CENTRE_Y = -4.605, 10.30
+DR_HANDLE_Y = 10.3407
+DR_BASE = [(-3.910, 10.285, -178.0), (-3.710, 10.293, -178.0)]   # grasp, after 0.20 m opening
+DR_OPEN = 0.20
 
 
 def rot(v, a):
@@ -19,117 +41,117 @@ def rot(v, a):
     return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
 
 
-def arm(ax, base, tcp, bend=1.0, ghost=False):
-    """Top-view arm: base mount -> elbow -> TCP, drawn as an outlined link with a small gripper."""
-    base, tcp = np.asarray(base, float), np.asarray(tcp, float)
-    d = tcp - base
+def mount(b, yaw):
+    return np.asarray(b, float) + MOUNT * np.array([np.cos(yaw), np.sin(yaw)])
+
+
+def arm(ax, start, tcp, bend=1.0, ghost=False):
+    start, tcp = np.asarray(start, float), np.asarray(tcp, float)
+    d = tcp - start
     n = np.array([-d[1], d[0]]) / np.linalg.norm(d)
-    elbow = base + .45 * d + bend * .10 * n
-    pts = np.array([base, elbow, tcp])
+    elbow = start + .45 * d + bend * .07 * n
+    pts = np.array([start, elbow, tcp])
     if ghost:
         ax.plot(pts[:, 0], pts[:, 1], color=GRAY, lw=1.0, ls=(0, (3, 2)), zorder=6)
         return
-    ax.plot(pts[:, 0], pts[:, 1], color=ARM_FG, lw=4.2, solid_capstyle='round', zorder=9,
-            path_effects=[pe.Stroke(linewidth=5.6, foreground=ARM_BG), pe.Normal()])
-    for p in (base, elbow):
-        ax.add_patch(Circle(p, .028, ec=INK, fc='white', lw=.8, zorder=10))
-    u = d / np.linalg.norm(d)
-    for s in (-1, 1):                                    # two fingers around the handle
-        a, b = tcp - .045 * u + s * .035 * n, tcp + .02 * u + s * .035 * n
-        line(ax, [a, b], lw=1.6, zorder=10)
-    line(ax, [tcp - .045 * u - .035 * n, tcp - .045 * u + .035 * n], lw=1.6, zorder=10)
+    ax.plot(pts[:, 0], pts[:, 1], color=ARM_FG, lw=4.0, solid_capstyle='round', zorder=9,
+            path_effects=[pe.Stroke(linewidth=5.4, foreground=INK), pe.Normal()])
+    for p in (start, elbow):
+        ax.add_patch(Circle(p, .024, ec=INK, fc='white', lw=.8, zorder=10))
+
+
+def ghost_base(ax, p, r=.30):
+    ax.add_patch(Circle(p, r, ec=GRAY, fc='none', lw=1.1, ls=(0, (4, 2.5)), zorder=7))
 
 
 def handle_dot(ax, p, ghost=False):
-    ax.add_patch(Circle(p, .022, ec=INK if not ghost else GRAY, fc='white' if ghost else INK,
-                        lw=.9, zorder=11))
+    ax.add_patch(Circle(p, .022, ec=GRAY if ghost else INK, fc='white' if ghost else INK, lw=.9, zorder=11))
 
 
 def door_panel(ax):
-    hinge = np.array([0.0, 0.0])
-    W, T = 0.90, 0.04
-    # wall with opening [0, W]
-    for x0, x1 in [(-0.55, 0.0), (W + 0.04, 1.55)]:
-        ax.add_patch(Rectangle((x0, 0.0), x1 - x0, 0.10, ec=INK, fc=LIGHT, lw=.9, hatch='////', zorder=3))
-    phi0, phi = 0.0, np.radians(55.0)
-    leaf = lambda a: np.array([hinge, hinge + rot([W, 0.0], -a)])
-    def leaf_poly(a, **kw):
-        c = [hinge, hinge + rot([W, 0], -a), hinge + rot([W, T], -a), hinge + rot([0, T], -a)]
-        return Polygon(c, **kw)
-    ax.add_patch(leaf_poly(phi0, ec=GRAY, fc='none', lw=.9, ls=(0, (3, 2)), zorder=4))
-    ax.add_patch(leaf_poly(phi, ec=INK, fc='white', lw=1.1, zorder=5))
-    pH0 = np.array([0.80, -0.07])
-    pH = hinge + rot(pH0 - hinge, -phi)
-    # handle arc about the hinge
-    r = np.linalg.norm(pH0 - hinge)
-    a0, a1 = np.degrees(np.arctan2(pH[1], pH[0])), np.degrees(np.arctan2(pH0[1], pH0[0]))
-    ax.add_patch(Arc(hinge, 2 * r, 2 * r, theta1=a0 + 4, theta2=a1, color=INK, lw=.9, ls=(0, (4, 2)), zorder=6))
-    tip = hinge + rot([r, 0], np.radians(a0 + 1)); pre = hinge + rot([r, 0], np.radians(a0 + 6))
-    arrow(ax, pre, tip, lw=.9, scale=9)
-    # angle mark at the hinge
-    ax.add_patch(Arc(hinge, .40, .40, theta1=-np.degrees(phi), theta2=0, color=INK, lw=.8, zorder=6))
-    text(ax, .43, -.15, r'$\phi-\phi_0$', 11)
-    handle_dot(ax, pH0, ghost=True); handle_dot(ax, pH)
-    # bases: start (ghost) and during opening (solid), arms to the handle
-    b0, b1 = np.array([1.05, -0.58]), np.array([0.80, -1.26])
-    robot_plan(ax, b0, ghost=True); arm(ax, b0, pH0, ghost=True)
-    robot_plan(ax, b1, yaw=np.pi / 2 + .5); arm(ax, b1, pH, bend=-1)
-    arrow(ax, b0 + (b1 - b0) * .10 + [.40, 0], b0 + (b1 - b0) * .90 + [.40, 0], lw=1.0, scale=9)
-    # labels
-    ax.plot(*hinge, 'o', ms=4.2, color=INK, zorder=12)
-    text(ax, -.16, .27, r'鉸鏈 $p_h$', 11)
-    ax.add_patch(Circle((-.16, -.16), .045, ec=INK, fc='white', lw=.8, zorder=12))
-    ax.plot(-.16, -.16, 'o', ms=1.6, color=INK, zorder=13)
-    text(ax, -.36, -.16, r'$a_h$', 11)
-    text(ax, .45, .24, r'門扇（$\phi_0$）', 11)
-    text(ax, .05, -.80, r'門扇（$\phi$）', 11)
-    text(ax, .86, -.20, r'$p_{H,0}$', 11, ha='left')
-    text(ax, .30, -.62, r'$p_H(\phi)$', 11, ha='right')
-    text(ax, 1.42, -.92, '底盤配合移動', 10.5, ha='left')
+    Lf, T, Hd, So = 0.95, 0.04, 0.80, 0.04
+    u = lambda q: np.array([np.cos(q), -np.sin(q)])
+    n = lambda q: np.array([-np.sin(q), -np.cos(q)])                    # robot-side normal
+    for x0, x1 in [(-1.05, -0.015), (1.00, 1.45)]:
+        ax.add_patch(Rectangle((x0, 0.0), x1 - x0, 0.12, ec=INK, fc=LIGHT, lw=.9, hatch='////', zorder=3))
+
+    def leaf(q, **kw):
+        return Polygon([np.zeros(2), Lf * u(q), Lf * u(q) - T * n(q), -T * n(q)], **kw)
+
+    q0, q1 = 0.0, np.radians(85.0)
+    ax.add_patch(leaf(q0, ec=GRAY, fc='none', lw=.9, ls=(0, (3, 2)), zorder=4))
+    ax.add_patch(leaf(q1, ec=INK, fc='white', lw=1.1, zorder=5))
+    pH = lambda q: Hd * u(q) + So * n(q)
+    r = np.linalg.norm(pH(0))
+    ang = lambda p: np.degrees(np.arctan2(p[1], p[0]))
+    ax.add_patch(Arc((0, 0), 2 * r, 2 * r, theta1=ang(pH(q1)) + 4, theta2=ang(pH(q0)), color=INK, lw=.9,
+                     ls=(0, (4, 2)), zorder=6))
+    arrow(ax, rot([r, 0], np.radians(ang(pH(q1)) + 7)), rot([r, 0], np.radians(ang(pH(q1)) + 1.5)), lw=.9, scale=9)
+    ax.add_patch(Arc((0, 0), .36, .36, theta1=-85, theta2=0, color=INK, lw=.8, zorder=6))
+    text(ax, .30, -.22, r'$\phi-\phi_0$', 11, ha='left')
+    handle_dot(ax, pH(q0), ghost=True); handle_dot(ax, pH(q1))
+    P = np.array(DOOR_PATH)
+    ax.plot(P[:, 0], P[:, 1], color='#7a7a7a', lw=1.3, ls=(0, (1, 1.4)), zorder=7)
+    b0, b1 = P[0], P[-1]
+    ghost_base(ax, b0[:2]); arm(ax, mount(b0[:2], np.radians(b0[2])), pH(q0), ghost=True)
+    robot_plan(ax, b1[:2], yaw=np.radians(b1[2])); arm(ax, mount(b1[:2], np.radians(b1[2])), pH(q1), bend=1)
+    arrow(ax, P[3, :2], (P[3, :2] + P[4, :2]) / 2, lw=1.0, scale=8).set_color('#7a7a7a')   # base travel
+    ax.plot(*np.zeros(2), 'o', ms=4.2, color=INK, zorder=12)
+    text(ax, -.30, .27, r'鉸鏈 $p_h$', 11)
+    ax.add_patch(Circle((-.13, -.12), .04, ec=INK, fc='white', lw=.8, zorder=12))
+    ax.plot(-.13, -.12, 'o', ms=1.5, color=INK, zorder=13)
+    text(ax, -.30, -.12, r'$a_h$', 11)
+    text(ax, .50, .27, r'門扇（$\phi_0$）', 11)
+    text(ax, -.03, -.40, r'門扇（$\phi$）', 11, ha='right')
+    text(ax, .86, -.12, r'$p_{H,0}$', 11, ha='left')
+    text(ax, .14, -.91, r'$p_H(\phi)$', 11, ha='left')
+    text(ax, .50, -.99, '底盤路徑', 10.5, ha='left', color='#555555')
+    text(ax, .45, -.44, '把手圓弧', 10.5, rotation=-52)
 
 
 def drawer_panel(ax):
-    W, D, lam = 0.80, 0.42, 0.20
-    ax.add_patch(Rectangle((-.10, D + .02), W + .20, .10, ec=INK, fc=LIGHT, lw=.9, hatch='////', zorder=3))
-    ax.add_patch(Rectangle((0, 0), W, D, ec=INK, fc='white', lw=1.0, zorder=3))      # cabinet carcass
-    text(ax, W + .06, D - .10, '櫃體', 10.5, ha='left')
-    inner = (.05, .70)
-    ax.add_patch(Rectangle((inner[0], -0.00 + .01), inner[1], D - .06, ec=GRAY, fc='none', lw=.9,
-                           ls=(0, (3, 2)), zorder=4))                                    # drawer, closed
-    ax.add_patch(Rectangle((inner[0], -lam + .01), inner[1], D - .06, ec=INK, fc='#f4f4f4', lw=1.1,
-                           zorder=5))                                                    # drawer, opened
-    ax.add_patch(Rectangle((inner[0] - .02, -lam - .02), inner[1] + .04, .03, ec=INK, fc=LIGHT, lw=1.0, zorder=6))
-    pH0 = np.array([W / 2, -.06]); pH = pH0 + np.array([0, -lam])
+    # drawing frame: x = lateral (world y - centre), y = -(world x - front); a_d points to -y
+    to_fig = lambda X, Y: np.array([Y - DR_CENTRE_Y, -(X - DR_FRONT_X)])
+    W, D = 0.60, 0.375
+    ax.add_patch(Rectangle((-W / 2 - .08, D), W + .16, .10, ec=INK, fc=LIGHT, lw=.9, hatch='////', zorder=3))
+    ax.add_patch(Rectangle((-W / 2, 0), W, D, ec=INK, fc='white', lw=1.0, zorder=3))
+    text(ax, W / 2 + .05, D - .07, '櫃體', 10.5, ha='left')
+    bw, bd = 0.50, 0.30
+    ax.add_patch(Rectangle((-bw / 2, .01), bw, bd, ec=GRAY, fc='none', lw=.9, ls=(0, (3, 2)), zorder=4))
+    ax.add_patch(Rectangle((-bw / 2, .01 - DR_OPEN), bw, bd, ec=INK, fc='#f4f4f4', lw=1.1, zorder=5))
+    ax.add_patch(Rectangle((-bw / 2 - .02, -DR_OPEN - .015), bw + .04, .025, ec=INK, fc=LIGHT, lw=1.0, zorder=6))
+    hx = DR_HANDLE_Y - DR_CENTRE_Y
+    pH0, pH = np.array([hx, -.04]), np.array([hx, -.04 - DR_OPEN])
     for p, g in [(pH0, True), (pH, False)]:
-        line(ax, [p + [-.09, 0], p + [.09, 0]], lw=2.2 if not g else 1.2, color=INK if not g else GRAY, zorder=7)
+        line(ax, [p + [-.10, 0], p + [.10, 0]], lw=1.2 if g else 2.2, color=GRAY if g else INK, zorder=7)
         handle_dot(ax, p, ghost=g)
-    # slide direction and opening
-    arrow(ax, (W + .14, .05), (W + .14, -.27), lw=1.0, scale=9)
-    text(ax, W + .23, -.11, r'$a_d$', 11, ha='left')
-    xd = -.14
-    line(ax, [(xd, .01), (xd, -lam + .01)], lw=.8)
-    for y in (.01, -lam + .01):
+    arrow(ax, (W / 2 + .24, .02), (W / 2 + .24, -.30), lw=1.0, scale=9)
+    text(ax, W / 2 + .31, -.14, r'$a_d$', 11, ha='left')
+    xd = -W / 2 - .12
+    line(ax, [(xd, .01), (xd, .01 - DR_OPEN)], lw=.8)
+    for y in (.01, .01 - DR_OPEN):
         line(ax, [(xd - .03, y), (xd + .03, y)], lw=.8)
-    line(ax, [(xd + .03, .01), (inner[0], .01)], lw=.5, color=GRAY, ls=':')
-    line(ax, [(xd + .03, -lam + .01), (inner[0], -lam + .01)], lw=.5, color=GRAY, ls=':')
-    text(ax, xd - .08, -lam / 2 + .01, r'$\lambda$', 12)
-    text(ax, pH0[0] + .12, pH0[1] + .02, r'$p_{H,0}$', 11, ha='left')
-    text(ax, pH[0] + .12, pH[1] - .03, r'$p_H(\lambda)$', 11, ha='left')
-    b0, b1 = np.array([.66, -.86]), np.array([.66, -.86 - lam])
-    robot_plan(ax, b0, ghost=True); arm(ax, b0, pH0, ghost=True)
-    robot_plan(ax, b1, yaw=np.pi / 2 + .35); arm(ax, b1, pH, bend=1)
-    arrow(ax, (b0[0] + .40, b0[1] - .02), (b1[0] + .40, b1[1] - .02), lw=1.0, scale=9)
-    text(ax, b0[0] + .47, (b0[1] + b1[1]) / 2 - .01, '底盤配合移動', 10.5, ha='left')
+        line(ax, [(xd + .03, y), (-bw / 2, y)], lw=.5, color=GRAY, ls=':')
+    text(ax, xd - .09, .01 - DR_OPEN / 2, r'$\lambda$', 12)
+    text(ax, pH0[0], pH0[1] + .10, r'$p_{H,0}$', 11)
+    text(ax, pH[0] + .13, pH[1] - .03, r'$p_H(\lambda)$', 11, ha='left')
+    # world heading (cos yaw, sin yaw) in drawing axes: x_fig = sin yaw, y_fig = -cos yaw
+    base = [(to_fig(X, Y), np.arctan2(-np.cos(np.radians(yaw)), np.sin(np.radians(yaw)))) for X, Y, yaw in DR_BASE]
+    (b0, y0), (b1, y1) = base
+    ghost_base(ax, b0); arm(ax, mount(b0, y0), pH0, ghost=True)
+    robot_plan(ax, b1, yaw=y1); arm(ax, mount(b1, y1), pH, bend=1)
+    arrow(ax, (b0[0] + .40, b0[1]), (b1[0] + .40, b1[1]), lw=1.0, scale=9)
+    text(ax, b0[0] + .47, (b0[1] + b1[1]) / 2, '底盤後退', 10.5, ha='left')
 
 
 def main():
-    fig = plt.figure(figsize=(7.4, 3.6))
-    axa = fig.add_axes([.01, .11, .50, .88]); axb = fig.add_axes([.53, .11, .46, .88])
-    for ax, xl, yl in [(axa, (-.60, 2.25), (-1.60, .40)), (axb, (-.36, 1.80), (-1.40, .60))]:
+    fig = plt.figure(figsize=(7.4, 3.5))
+    axa = fig.add_axes([.0, .11, .57, .88]); axb = fig.add_axes([.59, .11, .41, .88])
+    for ax, xl, yl in [(axa, (-1.08, 1.48), (-1.32, .42)), (axb, (-.58, 1.02), (-1.32, .56))]:
         ax.set(xlim=xl, ylim=yl); ax.set_aspect('equal'); ax.set_axis_off(); ax.set_anchor('S')
     door_panel(axa); drawer_panel(axb)
-    fig.text(.26, .035, '(a) 門扇：把手繞鉸鏈轉動', fontproperties=FONT, fontsize=11.5, ha='center')
-    fig.text(.76, .035, '(b) 抽屜：把手沿滑軌平移', fontproperties=FONT, fontsize=11.5, ha='center')
+    fig.text(.285, .035, '(a) 門扇：底盤隨開門移向鉸鏈側', fontproperties=FONT, fontsize=11.5, ha='center')
+    fig.text(.795, .035, '(b) 抽屜：底盤沿滑軌後退', fontproperties=FONT, fontsize=11.5, ha='center')
     for ext in ('png', 'pdf'):
         fig.savefig(OUT / f'mechanism_operation_topview.{ext}', dpi=260, bbox_inches='tight',
                     pad_inches=.04, facecolor='white')
