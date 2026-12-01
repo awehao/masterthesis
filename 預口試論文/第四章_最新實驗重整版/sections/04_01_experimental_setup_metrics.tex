@@ -67,100 +67,7 @@ Gazebo 採未另設雜訊模型的模擬雷射。
     \endgroup
 \end{table}
 
-以第 4.5 節代表住宅案例保存的參數為例，
-底盤成本及 CBF 基準值如\cref{tab:ch4_base_cost_settings}。
-操作階段再依第三章的參考與成本配置調整底盤追蹤、末端追蹤及構型引導，
-不將基準值視為所有階段皆固定不變的權重。
-
-\begin{table}[htbp]
-    \centering
-    \caption{代表住宅案例之底盤成本與 CBF 基準參數}
-    \label{tab:ch4_base_cost_settings}
-    \begingroup
-    \small
-    \renewcommand{\arraystretch}{1.2}
-    \begin{tabular}{p{0.42\textwidth} p{0.47\textwidth}}
-        \hline
-        項目 & 基準值 \\
-        \hline
-        底盤追蹤權重 $Q_{B,i}$（$i<N$） & $\operatorname{diag}(15,15,2)$ \\
-        終端底盤權重 $Q_{B,N}$ & $\operatorname{diag}(75,75,10)$，即前者之 $5$ 倍 \\
-        輸入權重 $R$ 之底盤區塊 & $\operatorname{diag}(2,2,1)$ \\
-        差分權重 $S$ 之底盤區塊 & $\operatorname{diag}(15,15,8)$ \\
-        CBF 係數 $\alpha_h$ & $3.0$ \\
-        CBF 鬆弛基本權重 & $500$；首步另乘 $30$ \\
-        \hline
-    \end{tabular}
-    \endgroup
-\end{table}
-
-\begin{table}[htbp]
-    \centering
-    \caption{住宅任務操作階段之手臂與末端成本參數}
-    \label{tab:ch4_arm_cost_settings}
-    \begingroup
-    \small
-    \renewcommand{\arraystretch}{1.2}
-    \begin{tabular}{p{0.28\textwidth} p{0.16\textwidth} p{0.45\textwidth}}
-        \hline
-        項目 & 設定 & 使用階段 \\
-        \hline
-        末端位置權重 $w_p$
-        & $50$
-        & 一般接近、手臂展開、穿門收臂及收納盒搬移 \\
-
-        & $200$
-        & 抓持確認、開門、拉開抽屜與觀察、
-          取筆後的持筆退出與收臂、回程關門；
-          圓柱到站後於 $1$ s 內由 $50$ 平順增至 $200$ \\
-
-        末端姿態權重 $w_R$
-        & $25$
-        & 各操作階段 \\
-
-        手臂輸入權重係數 $w_a$
-        & $0.05$
-        & 各操作階段 \\
-
-        命令差分權重係數 $w_s$
-        & $0.05$
-        & 各操作階段 \\
-
-        設定點變化率上限 $\bar u_a$
-        & $1.0$ rad/s
-        & 各軸；亦為上述權重的正規化尺度 \\
-
-        設定點變化率之變化上限
-        & $19.98$ rad/s$^2$
-        & 各軸，依官方關節加速度上限
-          $1145^{\circ}$/s$^2$ 設定；
-          相當於每控制週期約 $1.0$ rad/s \\
-
-        構型引導權重 $\kappa_j$
-        & $2.0$
-        & 門把接近之分支引導、
-          圓柱接近之關節內插展開 \\
-
-        & $5.0$
-        & 穿門收臂、收納搬移、抽屜觀察、
-          回程關門前之手臂展開 \\
-
-        & 未啟用
-        & 其餘階段，包含抽屜把手接近 \\
-        \hline
-    \end{tabular}
-    \endgroup
-\end{table}
-
-手臂與末端的成本參數如\cref{tab:ch4_arm_cost_settings}所示。
-末端位置權重依任務階段調整：一般接近、手臂展開、穿門收臂及收納搬移採較小權重，
-抓持確認、機構操作及取筆後的持筆退出與收臂則提高追蹤比重。
-手臂輸入與命令差分依第三章取
-$r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
-構型引導於門把接近、關節展開、穿門收臂及收納等指定階段啟用。
-
-上述設定點變化率及其變化上限用於約束命令，
-實際關節響應仍由設定點追蹤模型描述。
+底盤、手臂與末端的成本參數列於\cref{c:appendix_params}，並依第三章的成本配置隨操作階段調整。
 
 本章由手臂模型驗證、導航比較、操作策略比較與住宅整合任務四個面向分析，
 如\cref{tab:ch4_comparison_design}所示。
@@ -181,7 +88,7 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
         \hline
         資料 & 比較條件 & 評估重點 \\
         \hline
-        手臂模型驗證 & 三構型區域，各四段獨立激勵 & 關節追蹤參數與短時預測 \\
+        手臂模型驗證 & 三構型區域，各四段獨立運動資料 & 關節追蹤參數與短時預測 \\
         導航方法比較 & 三布局、各二十條路線、四種導航方法 & 到達、碰撞、淨空與時間 \\
         導航模組比較 & 二十條共同路線的模組比較 & CBF 與參考調整的條件效果 \\
         操作策略比較 & 一般／受限空間，兩種策略與十組物件位置配置 & 完整任務與各階段時間 \\

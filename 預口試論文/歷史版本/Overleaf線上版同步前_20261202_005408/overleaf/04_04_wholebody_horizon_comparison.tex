@@ -1,0 +1,128 @@
+% 由 04_ExperimentalResults.tex 同步之分節副本（依 Overleaf 線上版，2026-12-01）；後續請先修改完整稿
+% ==================================================
+% 4.4 全身協同操作策略比較
+% ==================================================
+\section{全身協同操作策略比較}
+% 保留既有第五章對本節的相容引用鍵。
+\label{sec:wholebody_operation_strategy_comparison}
+
+本節以完整住宅流程比較兩種操作策略，
+分析同一全身控制器下，移動中操作與嚴格停車操作的時間差異。
+
+\subsection{一般與受限空間之比較設計}
+\label{subsec:wholebody_coordination_tracking}
+
+兩種操作策略使用相同住宅格局與任務順序，關閉行人，
+並設定十組不同的茶几圓柱位置。
+一般空間保留原配置；受限空間另在茶几西側、抽屜櫃前與門的臥室側，
+各放置兩個 $0.4\times0.4\times0.5$ m 方盒，配置如\cref{fig:ch4_w1_constrained_layout}所示。
+操作區域通道寬度為 $0.75$ m，
+相較約 $0.60$ m 車寬，兩側餘量各約 $0.075$ m。
+此配置經調整，使兩種策略皆有可行通路，
+因此結果僅代表此可通行的受限配置，不代表所有窄通道條件。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth,height=0.55\textheight,keepaspectratio]{figsrc/ch04/w1_constrained_layout.png}
+    \caption[操作策略比較之受限空間配置]{操作策略比較之受限空間配置。
+    相較一般空間增加六個方盒，兩種操作策略使用相同場景；
+    圖中門扇以關閉位置示意。}
+    \label{fig:ch4_w1_constrained_layout}
+\end{figure}
+
+兩種策略在一般與受限空間中，均採相同的十組物件位置配置進行配對比較，
+各組條件的執行順序交錯安排。
+每組選取一筆完整完成任務的紀錄，分析任務與各階段所需時間。
+\cref{fig:ch4_task_process_snapshots}以受限空間中一筆移動中操作的完成紀錄為例，
+呈現開門、圓柱夾取、抽屜開啟與取筆、關抽屜及回程關門等主要階段；
+取得的圓柱與筆狀代理物依序放入車尾收納盒。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figsrc/ch04/task_process_snapshots.png}
+    \caption[受限空間中移動中操作之完整任務過程示例]{受限空間中移動中操作之完整任務過程示例。
+    影像依實驗紀錄的機器人與物件狀態於 Isaac Sim 重新算圖，
+    (c)--(f) 的收納盒中可見已取得的物件。}
+    \label{fig:ch4_task_process_snapshots}
+\end{figure}
+
+\subsection{完整任務時間與分段節省}
+\label{subsec:moving_parked_drawer_strategy}
+
+\cref{tab:ch4_moving_parked_drawer_results}顯示，
+一般空間中，移動中操作與停車操作的平均任務時間分別為 $319.2$ 與 $375.6$ s，
+成對平均差為 $-56.3$ s，相對縮短約 $15.0\%$。
+受限空間的平均時間分別為 $327.6$ 與 $380.1$ s，
+成對平均差為 $-52.5$ s，相對縮短約 $13.8\%$。
+兩空間皆為十對移動中操作較快，Wilcoxon 檢定皆約 $p=0.002$。
+
+\begin{table}[htbp]
+    \centering
+    \caption{成功任務之操作策略比較（每空間十對）}
+    \label{tab:ch4_moving_parked_drawer_results}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        空間 & 移動中操作（s） & 停車操作（s） & \shortstack{成對平均差（s）\\移動中操作\\減停車操作} & 縮短比例 \\
+        \hline
+        一般 & $319.2\pm1.3$ & $375.6\pm1.0$ & $-56.3$ & $15.0\%$ \\
+        受限 & $327.6\pm2.0$ & $380.1\pm1.3$ & $-52.5$ & $13.8\%$ \\
+        \hline
+    \end{tabular}
+    \par\smallskip
+    \footnotesize 數值為平均 $\pm$ 樣本標準差；差值由未四捨五入的成對資料計算。
+    \endgroup
+\end{table}
+
+為辨識時間差來源，將操作流程依事件分為開門、圓柱取放收納、
+開抽屜取筆收納、關抽屜及回程開關門五段。
+分段包含其間導航及等待，五段合計不含關門後返回起點的剩餘時間。
+\cref{tab:ch4_w1_stage_times}顯示，
+主要時間差出現在抽屜取筆及圓柱取放，
+因這些階段包含多次接近、展臂、放置與收臂，
+移動中操作可將其中部分動作與底盤行進重疊。
+
+\begin{table}[htbp]
+    \centering
+    \caption{兩種操作策略各階段之平均時間（s）}
+    \label{tab:ch4_w1_stage_times}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        階段 & \shortstack{一般空間\\移動中操作} & \shortstack{一般空間\\停車操作} & \shortstack{受限空間\\移動中操作} & \shortstack{受限空間\\停車操作} \\
+        \hline
+        開門 & $27.5$ & $35.2$ & $27.4$ & $35.6$ \\
+        圓柱取放收納 & $58.6$ & $73.0$ & $63.8$ & $75.9$ \\
+        開抽屜取筆收納 & $77.9$ & $101.7$ & $80.5$ & $101.9$ \\
+        關抽屜 & $21.1$ & $24.7$ & $20.9$ & $24.7$ \\
+        回程開關門 & $109.1$ & $115.1$ & $110.0$ & $116.1$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+
+一般空間抽屜段平均節省約 $23.8$ s，圓柱段約 $14.4$ s；
+受限空間分別約為 $21.4$ 與 $12.1$ s。
+受限空間對移動中操作的圓柱段增加約 $5.2$ s，對停車操作增加約 $2.9$ s，
+顯示家具附近通路改變會影響移動中接近所能利用的運動重疊。
+結果支持此配置下的任務效率收益，並未單獨證明追蹤誤差、
+平順度或所有可達構型同時改善。
+
+\subsection{策略比較之解讀範圍}
+\label{subsec:wholebody_strategy_scope}
+
+本節的兩種策略共用全身控制方法，因此其時間差主要反映任務運動安排，
+不能用來判定預測控制優於其他全身控制器。
+嚴格停車亦包含額外的停穩與收臂等待，
+這些等待是所定義策略的一部分，需與「固定底盤直接完成局部操作」區分。
+
+本節結果限於完成任務案例的效率比較。
+外部控制配置與代表案例的操作終態，於下一節另行分析。
+
