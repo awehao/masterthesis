@@ -22,12 +22,12 @@
 兩種格局與行人路線如\cref{fig:ch4_residential_scene_layout}所示。
 
 \begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.90\textwidth]{figsrc/ch04/e0_layouts.png}
-    \caption[兩種住宅格局與行人路線]{兩種住宅格局與行人路線。
-    行人路線僅於有行人條件啟用，無行人時保留其餘場景物件；
-    藍色箭頭表示抽屜拉開方向，門扇以關閉位置示意。}
-    \label{fig:ch4_residential_scene_layout}
+ \centering
+ \includegraphics[width=0.90\textwidth]{figsrc/ch04/e0_layouts.png}
+ \caption[兩種住宅格局與行人路線]{兩種住宅格局與行人路線。
+ 行人路線僅於有行人條件啟用，無行人時保留其餘場景物件；
+ 藍色箭頭表示抽屜拉開方向，門扇以關閉位置示意。}
+ \label{fig:ch4_residential_scene_layout}
 \end{figure}
 
 格局二未用於控制參數調整，但其初版在試跑後調整過一次客廳開口位置，
@@ -52,76 +52,76 @@
 \subsection{成功任務之時間比較}
 \label{subsec:residential_task_completion}
 
-各格局與行人條件均設定十組圓柱位置，時間比較僅使用完成任務的紀錄。
+各格局與行人條件均設定 $10$ 組圓柱位置，時間比較僅使用完成任務的紀錄。
 格局二有行人的反應式控制包含八個可用完成樣本，
 與其他策略比較時，僅使用相同情境下雙方皆完成任務的紀錄。
 各條件的成功時間列於\cref{tab:ch4_residential_strategy_times}，
 其分布如\cref{fig:ch4_residential_strategy_comparison}所示。
 
 \begin{table}[htbp]
-    \centering
-    \caption{住宅整合任務各條件之成功時間（s）}
-    \label{tab:ch4_residential_strategy_times}
-    \begingroup
-    \small
-    \setlength{\tabcolsep}{3pt}
-    \renewcommand{\arraystretch}{1.2}
-    \begin{tabular}{l c c c c}
-        \hline
-        條件 & \shortstack{移動中\\操作} & \shortstack{停車\\操作} & \shortstack{反應式\\控制} & \shortstack{反應式控制\\樣本數} \\
-        \hline
-        格局一無行人 & $319.2\pm1.3$ & $375.6\pm1.0$ & $320.8\pm1.8$ & $10$ \\
-        格局一有行人 & $355.8\pm13.6$ & $379.4\pm2.5$ & $358.8\pm17.7$ & $10$ \\
-        格局二無行人 & $338.1\pm1.4$ & $391.4\pm1.4$ & $338.4\pm2.0$ & $10$ \\
-        格局二有行人 & $344.2\pm2.6$ & $410.0\pm9.3$ & $346.7\pm11.8$ & $8$ \\
-        \hline
-    \end{tabular}
-    \par\smallskip
-    \footnotesize 數值為平均 $\pm$ 樣本標準差；移動中操作、停車操作每列各十筆完成紀錄。
-    \endgroup
+ \centering
+ \caption{住宅整合任務各條件之成功時間（s）}
+ \label{tab:ch4_residential_strategy_times}
+ \begingroup
+ \small
+ \setlength{\tabcolsep}{3pt}
+ \renewcommand{\arraystretch}{1.2}
+ \begin{tabular}{l c c c c}
+ \hline
+ 條件 & \shortstack{移動中\\操作} & \shortstack{停車\\操作} & \shortstack{反應式\\控制} & \shortstack{反應式控制\\樣本數} \\
+ \hline
+ 格局一無行人 & $319.2\pm1.3$ & $375.6\pm1.0$ & $320.8\pm1.8$ & $10$ \\
+ 格局一有行人 & $355.8\pm13.6$ & $379.4\pm2.5$ & $358.8\pm17.7$ & $10$ \\
+ 格局二無行人 & $338.1\pm1.4$ & $391.4\pm1.4$ & $338.4\pm2.0$ & $10$ \\
+ 格局二有行人 & $344.2\pm2.6$ & $410.0\pm9.3$ & $346.7\pm11.8$ & $8$ \\
+ \hline
+ \end{tabular}
+ \par\smallskip
+ \footnotesize 數值為平均 $\pm$ 樣本標準差；移動中操作、停車操作每列各 $10$ 筆完成紀錄。
+ \endgroup
 \end{table}
 
 \cref{tab:ch4_residential_paired_time}列出成對差值。
 移動中操作相較停車操作，在四條件的平均時間差為 $-23.6$ 至 $-65.8$ s。
-三種條件皆為十對移動中操作較快；格局一有行人則為九對較快、一對慢 $2.4$ s。
+三種條件皆為 $10$ 對移動中操作較快；格局一有行人則為 $9$ 對較快、$1$ 對慢 $2.4$ s。
 其中較慢的案例顯示，任務較早推進亦會改變與行人的交會時機，
 移動中操作的時間收益不是每一個有行人案例皆成立。
 
 \begin{table}[htbp]
-    \centering
-    \caption{住宅整合任務成功紀錄之成對時間差}
-    \label{tab:ch4_residential_paired_time}
-    \begingroup
-    \small
-    \setlength{\tabcolsep}{3pt}
-    \renewcommand{\arraystretch}{1.2}
-    \begin{tabular}{l c c c c c}
-        \hline
-        條件 & \shortstack{移動中操作\\減停車操作（s）} & $p$ & \shortstack{反應式控制\\減移動中操作（s）} & $p$ & \shortstack{反應式控制\\配對數} \\
-        \hline
-        格局一無行人 & $-56.3$ & $0.002$ & $1.6$ & $0.084$ & $10$ \\
-        格局一有行人 & $-23.6$ & $0.006$ & $3.0$ & $0.922$ & $10$ \\
-        格局二無行人 & $-53.3$ & $0.002$ & $0.3$ & $0.492$ & $10$ \\
-        格局二有行人 & $-65.8$ & $0.002$ & $2.1$ & $0.844$ & $8$ \\
-        \hline
-    \end{tabular}
-    \par\smallskip
-    \begin{minipage}{0.94\textwidth}
-        \footnotesize
-        差值為相同情境下配對完成案例的平均差；$p$ 採 Wilcoxon 檢定。
-        格局二有行人的反應式控制減移動中操作僅使用八組配對完成案例，
-        不等於前表兩組不同集合平均數之差。
-    \end{minipage}
-    \endgroup
+ \centering
+ \caption{住宅整合任務成功紀錄之成對時間差}
+ \label{tab:ch4_residential_paired_time}
+ \begingroup
+ \small
+ \setlength{\tabcolsep}{3pt}
+ \renewcommand{\arraystretch}{1.2}
+ \begin{tabular}{l c c c c c}
+ \hline
+ 條件 & \shortstack{移動中操作\\減停車操作（s）} & $p$ & \shortstack{反應式控制\\減移動中操作（s）} & $p$ & \shortstack{反應式控制\\配對數} \\
+ \hline
+ 格局一無行人 & $-56.3$ & $0.002$ & $1.6$ & $0.084$ & $10$ \\
+ 格局一有行人 & $-23.6$ & $0.006$ & $3.0$ & $0.922$ & $10$ \\
+ 格局二無行人 & $-53.3$ & $0.002$ & $0.3$ & $0.492$ & $10$ \\
+ 格局二有行人 & $-65.8$ & $0.002$ & $2.1$ & $0.844$ & $8$ \\
+ \hline
+ \end{tabular}
+ \par\smallskip
+ \begin{minipage}{0.94\textwidth}
+ \footnotesize
+ 差值為相同情境下配對完成案例的平均差；$p$ 採 Wilcoxon 檢定。
+ 格局二有行人的反應式控制減移動中操作僅使用八組配對完成案例，
+ 不等於前表兩組不同集合平均數之差。
+ \end{minipage}
+ \endgroup
 \end{table}
 
 \begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch04/e0_successful_mission_time.png}
-    \caption[住宅整合任務之成功時間分布]{住宅整合任務之成功時間分布。
-    每點為一筆完成任務的紀錄，短橫線為該組平均；
-    格局二有行人的反應式控制包含八個樣本。}
-    \label{fig:ch4_residential_strategy_comparison}
+ \centering
+ \includegraphics[width=0.98\textwidth]{figsrc/ch04/e0_successful_mission_time.png}
+ \caption[住宅整合任務之成功時間分布]{住宅整合任務之成功時間分布。
+ 每點為一筆完成任務的紀錄，短橫線為該組平均；
+ 格局二有行人的反應式控制包含八個樣本。}
+ \label{fig:ch4_residential_strategy_comparison}
 \end{figure}
 
 反應式控制相對移動中操作的四條件成功時間均未達顯著差異，
@@ -147,14 +147,14 @@
 此案例的任務銜接因此不要求每次手臂動作皆先完整停止底盤。
 
 \begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.98\textwidth,height=0.68\textheight,keepaspectratio]{figsrc/ch04/e0_representative_motion.png}
-    \caption[住宅整合任務代表案例之全身運動]{住宅整合任務代表案例之全身運動：
-    (a) 底盤軌跡疊合於格局一平面圖，粗線為操作階段；
-    (b) 由位姿量測差分並以 $1$ s 移動平均平滑的平移速度，點線為參考速度，斜向行進時合成速度可高於此值；
-    (c) 由量測關節角經正運動學求得之手臂末端至手臂基座的水平距離。
-    色帶標示各操作自開始接近至手臂收妥的區間。}
-    \label{fig:ch4_residential_mission_timeline}
+ \centering
+ \includegraphics[width=0.98\textwidth,height=0.68\textheight,keepaspectratio]{figsrc/ch04/e0_representative_motion.png}
+ \caption[住宅整合任務代表案例之全身運動]{住宅整合任務代表案例之全身運動：
+ (a) 底盤軌跡疊合於格局一平面圖，粗線為操作階段；
+ (b) 由位姿量測差分並以 $1$ s 移動平均平滑的平移速度，點線為參考速度，斜向行進時合成速度可高於此值；
+ (c) 由量測關節角經正運動學求得之手臂末端至手臂基座的水平距離。
+ 色帶標示各操作自開始接近至手臂收妥的區間。}
+ \label{fig:ch4_residential_mission_timeline}
 \end{figure}
 
 同次紀錄中，兩個物件在解除固定連接後皆落入收納盒，底盤返回偏差約 $0.260$ m，門角約 $2.10^\circ$，

@@ -27,20 +27,20 @@
 依式\eqref{eq:ch3_arm_parameter_identification}，僅以各區訓練段求出每軸的 $\alpha_j$ 與偏置。
 為便於理解，$\alpha_j$ 可換算為等效時間常數
 \begin{equation}
-    \tau_j=-\frac{\Delta t_p}{\ln(1-\hat\alpha_j)},
-    \label{eq:ch4_arm_equivalent_time_constant}
+ \tau_j=-\frac{\Delta t_p}{\ln(1-\hat\alpha_j)},
+ \label{eq:ch4_arm_equivalent_time_constant}
 \end{equation}
 約為關節縮小設定點差距 $63\%$ 所需的時間。
 如\cref{fig:ch4_m0_parameters}(a)，三區六軸的 $\tau_j$ 皆在 $99.6$--$101.4$ ms 之間，
 $\alpha_j$ 與共用值 $0.09501$ 相差不到 $1.2\%$，因此後續各區共用同一個 $\alpha_j$。
 
 \begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch04/m0_parameters.png}
-    \caption[不同構型區域之手臂辨識結果]{不同構型區域之手臂辨識結果：
-    (a) 各區域辨識係數換算之等效時間常數，長條為六軸平均，誤差線與數字為六軸範圍；
-    (b) 固定 $\alpha_j$ 後，由各區訓練段求得的第二關節每步偏置。}
-    \label{fig:ch4_m0_parameters}
+ \centering
+ \includegraphics[width=0.98\textwidth]{figsrc/ch04/m0_parameters.png}
+ \caption[不同構型區域之手臂辨識結果]{不同構型區域之手臂辨識結果：
+ (a) 各區域辨識係數換算之等效時間常數，長條為六軸平均，誤差線與數字為六軸範圍；
+ (b) 固定 $\alpha_j$ 後，由各區訓練段求得的第二關節每步偏置。}
+ \label{fig:ch4_m0_parameters}
 \end{figure}
 
 \subsection{預測誤差比較}
@@ -54,34 +54,34 @@ $\alpha_j$ 與共用值 $0.09501$ 相差不到 $1.2\%$，因此後續各區共�
 再與量測值比較；預測期間的設定點由起始值依命令推算，不使用之後的量測設定點。
 由於命令取自紀錄，此結果屬已知命令下的離線預測，不等同閉迴路任務中的誤差。
 
-\cref{tab:ch4_arm_prediction_rmse}列出各區兩段測試、六個關節共十二個 RMSE 的平均與最大值。
+\cref{tab:ch4_arm_prediction_rmse}列出各區兩段測試、六個關節共 $12$ 個 RMSE 的平均與最大值。
 直接積分的平均誤差為 $5.36$--$6.45$ mrad，
 設定點模型加入區域偏置後降至 $0.19$--$0.28$ mrad。
 
 \begin{table}[htbp]
-    \centering
-    \caption{獨立測試段之 $50$ ms 關節預測 RMSE（mrad）}
-    \label{tab:ch4_arm_prediction_rmse}
-    \begingroup
-    \small
-    \setlength{\tabcolsep}{5pt}
-    \renewcommand{\arraystretch}{1.2}
-    \begin{tabular}{l c c c}
-        \hline
-        模型 & 收合 & 中間 & 伸展 \\
-        \hline
-        直接積分 & $5.89/7.22$ & $5.36/6.53$ & $6.45/7.64$ \\
-        設定點模型，偏置為零 & $1.08/3.60$ & $1.13/3.68$ & $2.37/10.17$ \\
-        設定點模型，區域偏置 & $0.28/0.91$ & $0.19/0.60$ & $0.25/0.86$ \\
-        \hline
-    \end{tabular}
-    \par\smallskip
-    \begin{minipage}{0.92\textwidth}
-        \footnotesize
-        每格為平均／最差逐軸 RMSE；後兩模型皆固定 $\alpha_j=0.09501$。
-        區域偏置僅由訓練段求得，測試段不重新估計。
-    \end{minipage}
-    \endgroup
+ \centering
+ \caption{獨立測試段之 $50$ ms 關節預測 RMSE（mrad）}
+ \label{tab:ch4_arm_prediction_rmse}
+ \begingroup
+ \small
+ \setlength{\tabcolsep}{5pt}
+ \renewcommand{\arraystretch}{1.2}
+ \begin{tabular}{l c c c}
+ \hline
+ 模型 & 收合 & 中間 & 伸展 \\
+ \hline
+ 直接積分 & $5.89/7.22$ & $5.36/6.53$ & $6.45/7.64$ \\
+ 設定點模型，偏置為零 & $1.08/3.60$ & $1.13/3.68$ & $2.37/10.17$ \\
+ 設定點模型，區域偏置 & $0.28/0.91$ & $0.19/0.60$ & $0.25/0.86$ \\
+ \hline
+ \end{tabular}
+ \par\smallskip
+ \begin{minipage}{0.92\textwidth}
+ \footnotesize
+ 每格為平均／最差逐軸 RMSE；後兩模型皆固定 $\alpha_j=0.09501$。
+ 區域偏置僅由訓練段求得，測試段不重新估計。
+ \end{minipage}
+ \endgroup
 \end{table}
 
 \subsection{偏置的影響與使用範圍}
