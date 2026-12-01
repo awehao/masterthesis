@@ -90,7 +90,7 @@ def plan_rows():
                   else sum(1 for r in x if r['method'] == meth and r['run_key'] in done))
             cells.append(dict(id=f'{m}:{meth}', module=m, method=METH.get(meth, meth), done=dd, total=n))
     OVR = dict(W1='M／S 40/40 完成；H 不跑（Howard 11/30「把 e0 補完即可」）', W2='已停（Howard 11/29「直接不要跑 w2」）',
-               E0='完成：M／S 80/80、H 38/40（格局 B 有行人種子 3、9 跑滿 6 次未成功）；H 成功時與 M 時間無顯著差、每次嘗試成功率 51%（M 78%、S 98%）', S1='完成：10/10，比完整方法慢 1.1 s（p=0.012）；σ_min 約減半', H1='12/01 Howard「做一下 n 的實驗」開跑：N＝5／10（規劃鍵）＋N＝1 重跑，N＝20 沿用 W1', K1='完成：第一次嘗試 0/10（開門首拍外殼擦把手橫桿）')   # 狀態說明：不是單純 done<total
+               E0='完成：M／S 80/80、H 38/40（格局 B 有行人種子 3、9 跑滿 6 次未成功）；H 成功時與 M 時間無顯著差、每次嘗試成功率 51%（M 78%、S 98%）', S1='完成：10/10，比完整方法慢 1.1 s（p=0.012）；σ_min 約減半', H1='完成（12/01）：N＝1／5／10 各 10 格 0 成功、N＝20 10/10；N＝1 停門把插入、N＝5／10 停抽屜放手退開（接觸力中位 36.5／25.4 vs 5.8 N）；規劃鍵只在成功時計數故 0/40', K1='完成：第一次嘗試 0/10（開門首拍外殼擦把手橫桿）')   # 狀態說明：不是單純 done<total
     for e in exps:
         if e['id'] in OVR and e['done'] < e['total']:
             e['status'] = OVR[e['id']]

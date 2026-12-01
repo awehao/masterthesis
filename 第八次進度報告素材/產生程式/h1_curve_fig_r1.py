@@ -59,7 +59,7 @@ def main():
         left = 0
         for k, lab, col in CAT:
             if cnt[k]:
-                a1.barh(i, cnt[k], left=left, color=col, edgecolor='white', linewidth=1.2, height=0.62, label=lab if lab not in a1.get_legend_handles_labels()[1] else None)
+                a1.barh(i, cnt[k], left=left, color=col, edgecolor='white', linewidth=1.2, height=0.62)
                 a1.text(left + cnt[k] / 2, i, str(cnt[k]), ha='center', va='center', fontsize=9, color='white')
                 left += cnt[k]
         ns_ = sum(1 for q in C[str(n)]['per_run'] if q['run'] in sysrun)
@@ -68,7 +68,8 @@ def main():
     a1.invert_yaxis()
     a1.set_xlabel('嘗試次數')
     a1.set_title('每次嘗試的結果（失敗位置）', color=INK)
-    a1.legend(loc='lower right', fontsize=8.5, frameon=True)
+    from matplotlib.patches import Patch
+    a1.legend(handles=[Patch(facecolor=col, label=lab) for _, lab, col in CAT], loc='upper center', bbox_to_anchor=(0.5, -0.13), ncol=2, fontsize=8.5, frameon=False)
     a1.set_xlim(0, max(len(C[str(n)]['per_run']) for n in NS) + 6)
     for s_ in ('top', 'right'):
         a1.spines[s_].set_visible(False)
@@ -86,8 +87,10 @@ def main():
         a2.annotate(f'{p95[-1]:.0f}', (xs[-1], p95[-1]), textcoords='offset points', xytext=(6, 0), fontsize=8.5, color=INK, va='center')
         a2.annotate(f'{p50[-1]:.0f}', (xs[-1], p50[-1]), textcoords='offset points', xytext=(6, 0), fontsize=8.5, color=INK, va='center')
     a2.axhline(50, color=MUTED, lw=1, ls=':')
-    a2.text(1.2, 51, '50 ms＝控制週期（20 Hz）', fontsize=8.5, color=MUTED, va='bottom')
-    a2.set_xticks(NS, [str(n) for n in NS])
+    a2.text(3.3, 51, '50 ms＝控制週期（20 Hz）', fontsize=8.5, color=MUTED, va='bottom')
+    a2.set_xticks([5, 10, 20], ['5', '10', '20（現行）'])
+    a2.set_xlim(3, 23)
+    a2.text(3.3, 2, 'N＝1 在門把插入就停下，沒有開門／取物資料', fontsize=8.5, color=MUTED)
     a2.set_xlabel('預測步數 N（每步 0.05 s）')
     a2.set_ylabel('每拍計算時間 (ms)')
     a2.set_title('已完成段的每拍計算時間', color=INK)
