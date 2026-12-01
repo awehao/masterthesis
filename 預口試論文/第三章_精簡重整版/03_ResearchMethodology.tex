@@ -193,11 +193,11 @@ $s_a^j$ 是作用於第 $j$ 至 $j+1$ 步的設定點。
     \end{aligned}
     \label{eq:ch3_control_step_arm_model}
 \end{equation}
-令 $\beta_i=1-\alpha_i$，
-則 $A_q=\operatorname{diag}(\beta_i^m)$、$A_s=I_6-A_q$，
+令 $\bar\alpha_i=1-\alpha_i$，
+則 $A_q=\operatorname{diag}(\bar\alpha_i^m)$、$A_s=I_6-A_q$，
 $B_a$ 的第 $i$ 個對角元素為
-$\alpha_i\Delta t_p\sum_{\ell=0}^{m-1}\ell\beta_i^{m-1-\ell}$，
-且 $(c_a)_i=(b_a)_i(1-\beta_i^m)/\alpha_i$。
+$\alpha_i\Delta t_p\sum_{\ell=0}^{m-1}\ell\bar\alpha_i^{m-1-\ell}$，
+且 $(c_a)_i=(b_a)_i(1-\bar\alpha_i^m)/\alpha_i$。
 
 結合底盤誤差，定義增廣狀態與控制輸入為
 \[
@@ -572,8 +572,8 @@ $\Delta\tau$ 為追蹤更新間隔，$w_g,n_g$ 為雜訊。
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch03/kalman_tracking_redrawn.png}
     \caption[障礙追蹤之卡爾曼預測與量測更新循環]{障礙追蹤之卡爾曼預測與量測更新循環；
-    $F$、$H$ 為\cref{eq:ch3_obstacle_tracking_model}的狀態轉移與量測矩陣，
-    $Q$ 為過程雜訊共變異，$K$ 為卡爾曼增益。}
+    $F_g$、$H_g$ 為\cref{eq:ch3_obstacle_tracking_model}的狀態轉移與量測矩陣，
+    $P_g$ 為估計共變異，$Q_g$ 為過程雜訊共變異，$K_g$ 為卡爾曼增益，$r_g$ 為量測殘差。}
     \label{fig:ref_kalman_predict_update}
 \end{figure}
 
@@ -668,7 +668,7 @@ $h_\ell=\|p_B-o_\ell\|^2-\rho_\ell^2$。
     \qquad \varepsilon_{c(\ell),i|k}\geq0 .
     \label{eq:ch3_cbf_affine_constraint}
 \end{equation}
-$\alpha_h>0$，$c(\ell)$ 為限制群組；同群組同預測步依配置共用鬆弛，
+$\alpha_h>0$ 為 CBF 衰減係數，$c(\ell)$ 為限制群組；同群組同預測步依配置共用鬆弛，
 並以加權平方成本懲罰。速度使用完整命令 $\xi_r+\delta\xi$。
 局部幾何、離散更新與鬆弛均限制其保證範圍，仍須核對間距與實際軌跡。
 
@@ -897,15 +897,16 @@ $b_{r,i}$ 為同時刻的底盤參考，$\operatorname{FK}_{\mathrm{WB}}$ 依
 \end{equation}
 開門先生成閉鏈相容參考，再依量測門角調節追蹤進度；
 門角為參考生成的機構座標，不是全身 QP 的新增控制輸入。
-對鉸鏈點 $h$ 與正門角軸 $a_h$，把手圓弧為
+對鉸鏈點 $p_h$ 與正門角軸 $a_h$，把手圓弧為
 \begin{equation}
     \begin{aligned}
-        p_H(\phi)&=h+R_{a_h}(\phi-\phi_0)(p_{H,0}-h),\\
+        p_H(\phi)&=p_h+R_{a_h}(\phi-\phi_0)(p_{H,0}-p_h),\\
         R_H(\phi)&=R_{a_h}(\phi-\phi_0)R_{H,0}.
     \end{aligned}
     \label{eq:ch3_revolute_handle_model}
 \end{equation}
-門角參考由此轉成末端位姿。
+其中 $\phi$ 為門角，$p_{H,0}$、$R_{H,0}$ 為門角 $\phi_0$ 時的把手位置與姿態，
+$R_{a_h}(\cdot)$ 為繞 $a_h$ 的旋轉；門角參考由此轉成末端位姿。
 開門的耦合 QP 可在指定預測步加入六維位姿容許範圍：
 \begin{equation}
     -\epsilon_c\leq r_{0,i|k}-L_{i,k}\mathbf U_k\leq\epsilon_c,
@@ -931,13 +932,13 @@ $\epsilon_c$ 分別設定位置與姿態容許量，$\mathcal I_c$ 為啟用步�
     \qquad {}^BT_E^d={}^BT_{E,b}.
     \label{eq:ch3_door_corotation_reference}
 \end{equation}
-$\mathcal T_h$ 為繞鉸鏈的世界剛體變換。
+$\mathcal T_h$ 為繞鉸鏈的世界剛體變換，$\phi_r(t)$ 為關門的門角參考，下標 $b$ 表示開始關門時的量值。
 底盤配合旋轉，末端保持底盤相對位姿，時長依輪級限制設定。
 操作進度使用執行端門角回報，並檢查 TCP 至鉸鏈的半徑偏差與淨空。
 
-對沿單位滑軌方向 $a_d$ 平移的抽屜，
+對沿單位滑軌方向 $a_d$ 平移的抽屜，以開度 $\lambda$ 表示把手沿滑軌的位移，
 \begin{equation}
-    p_H(d)=p_{H,0}+d a_d,\qquad R_H(d)=R_{H,0}.
+    p_H(\lambda)=p_{H,0}+\lambda a_d,\qquad R_H(\lambda)=R_{H,0}.
     \label{eq:ch3_prismatic_handle_model}
 \end{equation}
 開關共用此模型，由 TCP 軸向位移估計進度，底盤同步調整手臂伸展程度。

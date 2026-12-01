@@ -134,21 +134,21 @@ def kalman_cycle():
     ax.set(xlim=(0, 10), ylim=(0, 3))
     ax.axis("off")
     box(ax, 2.30, 1.65, 4.0, 1.45,
-        "\n"+r"$\hat{x}_g^{-}=F\hat{x}^{+}_{g,\rm prev}$"+"\n"+
-        r"$P^{-}=FP^{+}_{\rm prev}F^{\mathsf{T}}+Q$", 11)
+        "\n"+r"$\hat{x}_g^{-}=F_g\hat{x}^{+}_{g,\rm prev}$"+"\n"+
+        r"$P_g^{-}=F_gP^{+}_{g,\rm prev}F_g^{\mathsf{T}}+Q_g$", 11)
     txt(ax, 2.30, 2.03, "狀態預測", 11, chinese=True)
     box(ax, 7.55, 1.65, 4.3, 1.45,
-        "\n"+r"$r=y_g-H\hat{x}_g^{-}$"+"\n"+
-        r"$\hat{x}_g^{+}=\hat{x}_g^{-}+Kr$", 11)
+        "\n"+r"$r_g=y_g-H_g\hat{x}_g^{-}$"+"\n"+
+        r"$\hat{x}_g^{+}=\hat{x}_g^{-}+K_gr_g$", 11)
     txt(ax, 7.55, 2.03, "量測更新", 11, chinese=True)
     arrow(ax, (4.30, 1.65), (5.40, 1.65))
-    txt(ax, 4.85, 2.05, r"$\hat{x}_g^{-},P^{-}$", 11)
+    txt(ax, 4.85, 2.05, r"$\hat{x}_g^{-},P_g^{-}$", 11)
     txt(ax, 7.30, 2.80, "群集中心量測", 11, chinese=True, ha="right")
     txt(ax, 7.40, 2.80, r"$y_g$", 11, ha="left")
     arrow(ax, (7.55, 2.58), (7.55, 2.39))
     path(ax, [(7.55, .925), (7.55, .38), (2.30, .38)])
     arrow(ax, (2.30, .38), (2.30, .925))
-    txt(ax, 4.90, .43, r"$\hat{x}_g^{+},P^{+}$",
+    txt(ax, 4.90, .43, r"$\hat{x}_g^{+},P_g^{+}$",
         11, bbox=dict(fc="white", ec="none", pad=2))
     export(fig, "kalman_tracking_redrawn",
            "Original prediction/update cycle; Kalman (1960), Welch and Bishop (2004).")

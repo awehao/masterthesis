@@ -165,14 +165,14 @@ Gazebo 採未另設雜訊模型的模擬雷射。
 \label{subsec:tracking_smoothness_task_metrics}
 
 模型預測由相同起始構型與輸入歷程計算，
-對關節位置誤差 $e_{q,r}$ 定義均方根誤差為
+對第 $r$ 軸關節位置的預測誤差定義均方根誤差為
 \begin{equation}
-    \operatorname{RMSE}_{q,r}(\tau)
-    =\sqrt{\frac{1}{K}\sum_{j=1}^{K}
-    \left[\hat q_r(t_j+\tau\mid t_j)-q_r(t_j+\tau)\right]^2}.
+    \operatorname{RMSE}_{q,r}(\Delta t_{\mathrm{pred}})
+    =\sqrt{\frac{1}{M}\sum_{j=1}^{M}
+    \left[\hat q_r(t_j+\Delta t_{\mathrm{pred}}\mid t_j)-q_r(t_j+\Delta t_{\mathrm{pred}})\right]^2}.
     \label{eq:ch4_joint_prediction_error}
 \end{equation}
-其中 $\tau$ 為預測長度，$K$ 為有效起點數。
+其中 $\Delta t_{\mathrm{pred}}$ 為預測長度，$M$ 為有效起點數，$t_j$ 為第 $j$ 個起點時刻。
 本章以 mrad 表示關節預測誤差，並分別列出各軸平均與最差軸結果。
 
 導航評估分為是否到達、是否發生幾何碰撞、每條路線最小淨空、
