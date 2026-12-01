@@ -94,6 +94,50 @@ def reached(r):
     return last
 
 
+_K = None
+
+
+def retreat_stats(run):
+    """抽屜放手後退開段（PULL 之後第一個 RETREAT）：接觸力峰（log.npz contact_n）、夾爪原始加速度峰（FK，100 Hz 二階差分）、退開時長。"""
+    import re
+    global _K
+    D = os.path.join(HERE, 'runs', f'm8house_d2_unified_{run}')
+    try:
+        W = open(os.path.join(D, 'world.log'), errors='replace').read()
+    except Exception:                                                 # noqa: BLE001
+        return None
+    ph = [(float(m.group(1)), m.group(2)) for m in re.finditer(r'\{"t": ([0-9.]+), "n": \d+, "what": "pick_phase", "ctrl_t": [0-9.]+, "phase": "([A-Z_]+)"', W)]
+    ip = [i for i, (_, p_) in enumerate(ph) if p_ == 'PULL']
+    if not ip:
+        return None
+    ir = [i for i in range(ip[0], len(ph)) if ph[i][1] == 'RETREAT']
+    if not ir:
+        return None
+    ta = ph[ir[0]][0]
+    tb = ph[ir[0] + 1][0] if ir[0] + 1 < len(ph) else ta + 4.0
+    out = dict(t_s=round(tb - ta, 2))
+    try:
+        z = np.load(os.path.join(D, 'log.npz'), allow_pickle=True)
+        c = [str(x) for x in z['cols']]; L = z['L']
+        m = (L[:, c.index('t')] >= ta) & (L[:, c.index('t')] < tb)
+        out['contact_n_max'] = float(np.abs(L[m, c.index('contact_n')]).max()) if m.any() else None
+    except Exception:                                                 # noqa: BLE001
+        pass
+    try:
+        if _K is None:
+            import door_open_exec_ctrl as XO_
+            _K = XO_.K
+        z = np.load(os.path.join(D, 'd2_d2w.npz'), allow_pickle=True)
+        c = [str(x) for x in z['cols']]; R = np.asarray(z['rows'], float)
+        m = (R[:, 0] >= ta) & (R[:, 0] < tb)
+        Q = R[m][:, [c.index(k) for k in ('x', 'y', 'th', 'q1', 'q2', 'q3', 'q4', 'q5', 'q6')]]
+        P = np.array([_K.fk(q, 'link_tcp')[:3, 3] for q in Q])
+        out['tcp_acc_max'] = float((np.linalg.norm(np.diff(P, n=2, axis=0), axis=1) / 1e-4).max()) if len(P) > 3 else None
+    except Exception:                                                 # noqa: BLE001
+        pass
+    return out
+
+
 def pct(a, q):
     return float(np.percentile(a, q)) if len(a) else None
 
@@ -146,7 +190,7 @@ def main():
             compute_mode={md: dict(n=len(v), p50=pct(v, 50), p95=pct(v, 95), p99=pct(v, 99), max=float(max(v)), over50=float(np.mean(np.asarray(v) > 50)))
                           for md, v in comp.items()},
             seeds_ok=sorted(okn),
-            per_run=[dict(run=r['run'], seed=r['seed'], ok=r['verdict'] == 'OK', why=None if r['verdict'] == 'OK' else _why(r), reached=reached(r), pen_x=pen_x(r['run']))
+            per_run=[dict(run=r['run'], seed=r['seed'], ok=r['verdict'] == 'OK', why=None if r['verdict'] == 'OK' else _why(r), reached=reached(r), pen_x=pen_x(r['run']), retreat=retreat_stats(r['run']))
                      for r in sorted(rs, key=lambda r: r['run'])])
     # 部分段比較（12/01：N＝5／10 主輪全在抽屜放手後失敗）：所有非系統失敗嘗試，各模式每拍計算時間、各類第一次閉爪誤差、退開段接觸力
     PART = {}
@@ -198,7 +242,8 @@ def main():
     print('逐趟（走到哪一段、筆位置 x）：')
     for n in NS:
         for q in S[n]['per_run']:
-            print(f"  N={n:2d} #{q['run']} 種子 {q['seed']:2d} {'成功' if q['ok'] else q['why']}｜完成到：{q['reached']}｜筆 x {q['pen_x']}")
+            rt = q['retreat'] or {}
+            print(f"  N={n:2d} #{q['run']} 種子 {q['seed']:2d} {'成功' if q['ok'] else q['why']}｜完成到：{q['reached']}｜筆 x {q['pen_x']}｜退開 接觸力 {rt.get('contact_n_max')} N 夾爪加速度 {rt.get('tcp_acc_max')}")
     for n, p in P.items():
         print(f"N={n} − N=20 整趟：{p['mission']}")
 
