@@ -151,7 +151,7 @@ def main():
     # 部分段比較（12/01：N＝5／10 主輪全在抽屜放手後失敗）：所有非系統失敗嘗試，各模式每拍計算時間、各類第一次閉爪誤差、退開段接觸力
     PART = {}
     for n in NS:
-        rs = [r for r in rows if r['N'] == n and not any(x in str(r['verdict']) for x in W2S.SYS_FAIL)]
+        rs = [r for r in rows if r['N'] == n and not H1S.is_sys(r)]
         comp = collections.defaultdict(list)
         cl = collections.defaultdict(lambda: dict(ep=[], er=[]))
         for r in rs:
