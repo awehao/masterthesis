@@ -90,7 +90,7 @@ def plan_rows():
                   else sum(1 for r in x if r['method'] == meth and r['run_key'] in done))
             cells.append(dict(id=f'{m}:{meth}', module=m, method=METH.get(meth, meth), done=dd, total=n))
     OVR = dict(W1='M／S 40/40 完成；H 不跑（Howard 11/30「把 e0 補完即可」）', W2='已停（Howard 11/29「直接不要跑 w2」）',
-               E0='完成：M／S 80/80、H 38/40（格局 B 有行人種子 3、9 跑滿 6 次未成功）；H 成功時與 M 時間無顯著差、每次嘗試成功率 51%（M 78%、S 98%）', S1='完成：10/10，比完整方法慢 1.1 s（p=0.012）；σ_min 約減半', H1='不跑（建立在已停的 W2）', K1='完成：第一次嘗試 0/10（開門首拍外殼擦把手橫桿）')   # 狀態說明：不是單純 done<total
+               E0='完成：M／S 80/80、H 38/40（格局 B 有行人種子 3、9 跑滿 6 次未成功）；H 成功時與 M 時間無顯著差、每次嘗試成功率 51%（M 78%、S 98%）', S1='完成：10/10，比完整方法慢 1.1 s（p=0.012）；σ_min 約減半', H1='12/01 Howard「做一下 n 的實驗」開跑：N＝5／10（規劃鍵）＋N＝1 重跑，N＝20 沿用 W1', K1='完成：第一次嘗試 0/10（開門首拍外殼擦把手橫桿）')   # 狀態說明：不是單純 done<total
     for e in exps:
         if e['id'] in OVR and e['done'] < e['total']:
             e['status'] = OVR[e['id']]
@@ -198,6 +198,26 @@ def e0_row():
     return row, rec
 
 
+def h1_row():
+    """H1：預測步數曲線 N ∈ {1, 5, 10} × 10 種子（N＝20 沿用 W1 M×一般空間）；每格要一趟完整成功，失敗補跑（上限 3）。"""
+    import subprocess
+    import h1_summary as H1S
+    rows = H1S.load_h1()
+    ok = {(r['N'], r['seed']) for r in rows if r['verdict'] == 'OK'}
+    tried = {(r['N'], r['seed']) for r in rows}
+    lg = os.path.join(HERE, 'results', 'h1', 'h1.log')
+    last = [l_.strip() for l_ in open(lg) if l_.strip()][-1] if os.path.exists(lg) else ''
+    running = subprocess.run(['pgrep', '-f', 'run_h1[.]sh'], capture_output=True).returncode == 0
+    per = '、'.join(f"N＝{n} 成功 {sum(1 for c in ok if c[0] == n)}／試過 {sum(1 for c in tried if c[0] == n)} 格" for n in (1, 5, 10))
+    row = dict(id='h1', name='H1 預測步數曲線：N＝1／5／10 × 10 種子（N＝20 現行沿用 W1；全部全身求解器同步改步數）',
+               design='Isaac 住宅完整任務（M 移動中操作、一般空間、無行人）；看完成率、閉爪誤差、命令變化、每拍計算時間隨 N 的變化',
+               done=len(tried), total=30, skips=len(rows) - len(tried), caps=0, running=running,
+               status='完成' if (len(tried) >= 30 and not running) else ('進行中' if running else '暫停'), last=last, stats_note=per)
+    rec = [dict(id=f"h1-{r['run']}", time=f"#{r['run']}", case=f"H1・種子 {r['seed']}", method=f"預測 {r['N']} 步", attempt=1,
+                result='完整成功' if r['verdict'] == 'OK' else f"未完成（{str(r['verdict'])[5:45]}）") for r in sorted(rows, key=lambda r: -r['run'])[:10]]
+    return row, rec
+
+
 def w2_row():
     """W2：B–F 五配置 × 10 種子整趟消融（A 沿用 W1）；有效趟＝非系統失敗。"""
     import subprocess
@@ -270,6 +290,9 @@ def main():
         dvb = open(dv).read().strip()
         if dvb == 'e0':                                                # 11/29：E0 住宅完整任務（格局 A 無行人沿用 W1）
             row2, rec2 = e0_row()
+            extra.append(row2); precent = rec2 + precent
+        elif dvb == 'h1':                                                # 12/01：H1 預測步數曲線（Isaac 整趟）
+            row2, rec2 = h1_row()
             extra.append(row2); precent = rec2 + precent
         elif dvb == 'w2':                                                # 11/29：W2 全身控制消融（Isaac 整趟消融）
             row2, rec2 = w2_row()

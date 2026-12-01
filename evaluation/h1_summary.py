@@ -34,7 +34,30 @@ def missing(ns):
     return out
 
 
+def registry():
+    """N＝5／10 成功格寫入 plan1127/registry.csv；鍵同規劃清單（每趟整任務同時含圓柱與抽屜兩案例）。"""
+    import time
+    reg = os.path.join(HERE, 'results', 'plan1127', 'registry.csv')
+    have = {r['run_key'] for r in csv.DictReader(open(reg))}
+    meth = {5: 'wb_other_multistep_horizon_1', 10: 'wb_other_multistep_horizon_2'}
+    new = []
+    for r in sorted(load_h1(), key=lambda r: r['run']):
+        if r['verdict'] != 'OK' or r['N'] not in meth:
+            continue
+        for task in ('cylinder_pick_store', 'drawer_open_close'):
+            key = f"H1/W/{task}/nominal/seed{r['seed']:02d}/{meth[r['N']]}"
+            if key not in have:
+                have.add(key)
+                new.append([key, 'done', 'h1', os.path.join('evaluation', 'runs', f"m8house_d2_unified_{r['run']}", 'result.json'), time.strftime('%F_%T')])
+    with open(reg, 'a', newline='') as f:
+        csv.writer(f).writerows(new)
+    print('H1 registry 新增', len(new))
+
+
 if __name__ == '__main__':
+    if '--registry' in sys.argv:
+        registry()
+        sys.exit(0)
     if '--missing' in sys.argv:
         i = sys.argv.index('--missing')
         ns = [int(x) for x in (sys.argv[i + 1] if len(sys.argv) > i + 1 else '1 5 10').split()]
