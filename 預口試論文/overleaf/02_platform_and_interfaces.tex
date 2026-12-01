@@ -1,46 +1,9 @@
-% !TeX program = xelatex
-% 第二章 2.1、2.2。接在 \chapter{研究系統介紹} 之後。
-% 規格區分官方硬體數值與本研究模擬設定，不推定實機感測器型號。
+% 依 Overleaf 線上版同步（2026-12-01）：本檔含 \chapter{研究系統介紹}、2.1 與 2.2。
+\chapter{研究系統介紹}
+\label{chap:research_system}
 
-% ==================================================
-% 2.1 移動機械臂平台
-% ==================================================
 \section{移動機械臂平台}
-\label{sec:mobile_manipulator_platform}
-
-本研究平台由四輪全向底盤、六軸 Lite 6 手臂、平行夾爪、二維雷射掃描與手腕 RGB-D 相機組成。底盤提供平面內兩方向平移與旋轉自由度，手臂提供末端位置及姿態調整，兩者共同形成九自由度的運動描述。平台幾何及命令設定整理於\cref{tab:platform_specifications}；Lite 6 硬體規格依官方資料列示\cite{ufactorylite6specs}，輪系與模擬感測參數依本研究模型及執行設定列示。
-
-\begin{table}[htbp]
-    \centering
-    \caption{移動機械臂平台與模擬感測設定}
-    \label{tab:platform_specifications}
-    \begingroup
-    \small
-    \renewcommand{\arraystretch}{1.25}
-    \begin{tabular}{|p{0.18\textwidth}|p{0.50\textwidth}|p{0.22\textwidth}|}
-        \hline
-        項目 & 規格或設定 & 資料性質 \\
-        \hline
-        全向輪配置 & 四輪十字配置，輪心位於底盤前、左、後、右側 & 本研究模型 \\
-        \hline
-        輪徑與輪距 & 輪徑 $0.10$ m；車心至輪心距離 $L=0.245$ m & URDF 與輪系參數 \\
-        \hline
-        底盤尺寸與輪速 & 底盤外半徑 $0.30$ m；單輪角速度上限 $5.55$ rad/s & 模型與控制限制 \\
-        \hline
-        Lite 6 手臂 & 六軸；工作半徑 $440$ mm；額定負載 $600$ g & 官方硬體規格 \\
-        \hline
-        平行夾爪 & Lite Gripper；官方開合行程 $16$ mm、夾持力 $5$ N；模擬開度與接觸力依實驗另列 & 官方規格／模擬設定分列 \\
-        \hline
-        二維雷射掃描 & $360$ 束、全周掃描、$10$ Hz；模擬量測範圍 $0.12$--$10$ m & 模擬參數，非實機型號規格 \\
-        \hline
-        手腕 RGB-D 相機 & D435 外形模型；$640\times480$、水平視角 $69^{\circ}$；住宅實驗名目取樣頻率 $5$ Hz & 模型與模擬設定 \\
-        \hline
-    \end{tabular}
-    \endgroup
-\end{table}
-% 幾何：evaluation/models/omni_bot_wholebody_expanded.urdf。
-% 雷射：src/my_omnibot_description/urdf/lidar.xacro、evaluation/isaac_m8_house_d2.py。
-% 第 97 趟相機與增益：evaluation/runs/m8house_d2_unified_97/result.json readback。
+\label{sec:robot_platform}
 
 % ==================================================
 % 2.1.1 全向移動底盤
@@ -48,7 +11,9 @@
 \subsection{全向移動底盤}
 \label{subsec:omnidirectional_mobile_base}
 
-四個全向輪沿底盤中心以 $90^{\circ}$ 間隔配置，各輪沿切向提供驅動速度，輪緣滾子則允許側向運動。底盤控制輸入為本體座標中的 $v_x$、$v_y$ 與偏航角速度 $\omega$。平移與旋轉同時發生時，各輪的速度需求具有耦合關係，控制器及執行端因此同時考量輪速及輪速變化限制；其數學關係於第三章說明。
+底盤採用四輪十字配置，四個全向輪以底盤中心為基準，沿前、左、後、右方向排列，相鄰輪之間相隔 $90^{\circ}$。各輪沿切向提供驅動速度，輪緣滾子允許側向運動，使底盤能夠在維持航向的情況下進行平面移動。
+
+底盤控制輸入包含本體座標中的縱向速度 $v_x$、橫向速度 $v_y$ 與偏航角速度 $\omega$。由於平移與旋轉會共同影響各輪速度，底盤可執行的運動受到輪速及輪速變化限制。相關運動學關係與限制條件將於第三章說明。
 
 % ==================================================
 % 2.1.2 六軸機械臂與夾爪
@@ -56,24 +21,22 @@
 \subsection{六軸機械臂與夾爪}
 \label{subsec:lite6_arm_gripper}
 
-Lite 6 安裝於底盤中心前方 $0.11$ m，其基座相對底盤 \texttt{base\_link} 的平移為 $(0.11,0,0.28)$ m。底盤平面基準座標 $\mathcal F_B$ 對應 \texttt{base\_footprint}，而 \texttt{base\_link} 位於其上方 $0.05$ m，因此手臂基座相對平面基準的平移為 $(0.11,0,0.33)$ m，與第三章的固定變換定義一致。夾爪工具中心點（Tool Center Point, TCP）作為操作追蹤之末端座標；手腕相機透過固定外參連結至手臂末端。整機座標配置如\cref{fig:robot_coordinate_frames}所示，以 $x_B$ 指向前方、$y_B$ 指向左方、$z_B$ 指向上方。手臂基座、TCP、相機及光達之座標轉換由模型中的固定與轉動關節共同決定。
+本研究採用 UFACTORY Lite 6 六軸機械臂\cite{ufactorylite6specs}，並於末端配置平行夾爪，以執行物件抓取、門把操作及抽屜開關等任務。機械臂基座安裝於底盤中心前方 $0.11$ m，其相對底盤 \texttt{base\_link} 的平移為 $(0.11,0,0.28)$ m。
+
+本研究以 \texttt{base\_footprint} 作為底盤平面基準座標，而 \texttt{base\_link} 位於其上方 $0.05$ m，因此手臂基座相對平面基準的平移為 $(0.11,0,0.33)$ m。底盤座標之 $x_B$ 指向前方、$y_B$ 指向左方、$z_B$ 指向上方。
+
+夾爪工具中心點（Tool Center Point, TCP）作為末端操作追蹤之基準，手腕相機則透過固定外參連結至機械臂末端。底盤、手臂基座、TCP、相機與雷射掃描器之配置如\cref{fig:robot_coordinate_frames}所示，各座標之間的轉換由機器人模型與關節狀態共同決定。
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch02/robot_coordinate_frames.pdf}
-    \caption{移動機械臂之座標配置與四輪十字排列；手臂基座相對底盤中心前移 $0.11$ m}
+    \includegraphics[width=0.98\textwidth]
+        {figsrc/ch02/robot_coordinate_frames.png}
+    \caption{移動機械臂之座標配置與四輪十字排列，含手腕與機身相機光學座標}
     \label{fig:robot_coordinate_frames}
 \end{figure}
-
-% ==================================================
-% 2.2 感測設備與命令介面
-% ==================================================
 \section{感測設備與命令介面}
 \label{sec:sensors_command_interfaces}
 
-% ==================================================
-% 2.2.1 雷射掃描與深度相機
-% ==================================================
 \subsection{雷射掃描與深度相機}
 \label{subsec:lidar_depth_camera}
 
@@ -91,9 +54,6 @@ Gazebo 的雷射亦未另設雜訊模型。這些條件與實體雷射的反射�
 再由分割遮罩選取深度點並估計操作目標。
 影像與深度均來自模擬渲染，尚未以實體相機的標定誤差及量測特性驗證。
 
-% ==================================================
-% 2.2.2 底盤里程與關節狀態回授
-% ==================================================
 \subsection{底盤里程與關節狀態回授}
 \label{subsec:odometry_joint_feedback}
 
@@ -119,13 +79,27 @@ Isaac 的全身操作控制則直接使用執行端回報的物理底盤及關�
 \subsection{底盤速度與手臂位置命令介面}
 \label{subsec:base_arm_command_interfaces}
 
-命令處理關係如\cref{fig:command_execution_chains}所示。底盤速度依序通過命令平滑、原始雷射防護及輪級限制，最終放行值才是執行端實際採用的速度。控制器使用此值更新後續預測及命令差分，使防護修正能回到閉迴路。
+本研究的底盤與機械臂採用不同的命令介面，其執行關係如\cref{fig:command_execution_chains}所示。底盤接收平面速度命令，機械臂則透過關節位置設定點驅動，因此控制器需分別描述兩者的命令處理與追蹤特性。
 
-手臂最佳化輸出為關節位置設定點的變化率，經離散積分形成位置設定點，再由模擬中的關節 PD 追蹤。第 97 趟六軸增益讀回皆為 $k_p=600$、$k_d=60$，其概念形式為 $\tau_a=k_p(s_a-q_a)-k_d\dot q_a$。這些數值為 Isaac 致動設定，實際運動仍受物理求解、限幅及負載影響；第三章以等效設定點追蹤模型建立預測，並分別處理命令延遲與模型偏置。
+底盤速度命令依序經過命令平滑、原始雷射防護及輪級限制。命令平滑用以調整速度變化，雷射防護依近距離障礙資訊修正運動，輪級限制則使各輪速度符合可執行範圍。經上述處理後的實際放行速度回傳至控制端，作為後續預測與命令變化計算的依據。
+
+機械臂控制器輸出各關節位置設定點的變化率，經離散積分形成位置設定點，再由關節位置控制器追蹤。在本研究的 Isaac Sim 模擬設定中，六軸關節採用比例微分控制，其增益設定為 $k_p=600$、$k_d=60$，概念形式可表示為
+\[
+    \boldsymbol{\tau}
+    =
+    k_p(\mathbf{s}-\mathbf{q})
+    -
+    k_d\dot{\mathbf{q}},
+\]
+其中，$\mathbf{s}$ 為關節位置設定點，$\mathbf{q}$ 與 $\dot{\mathbf{q}}$ 分別為實際關節位置與速度。上述增益為模擬致動設定，實際關節運動仍受到負載、限幅與物理求解等因素影響。
+
+因此，位置設定點的變化率與實際關節速度之間存在追蹤動態。本研究於第三章建立對應的增廣預測模型，並將命令延遲與實際放行輸入納入控制，以描述預測與執行之間的關係。
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch02/command_execution_chains.pdf}
-    \caption{底盤速度與手臂位置設定點之命令執行鏈；PD 增益為 Isaac 模擬設定}
+    \includegraphics[width=0.98\textwidth]
+        {figsrc/ch02/command_execution_chains.png}
+    \caption{底盤速度與手臂位置設定點之命令執行鏈}
     \label{fig:command_execution_chains}
 \end{figure}
+

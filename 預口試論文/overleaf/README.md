@@ -1,5 +1,12 @@
 # Overleaf 現行檔案與編輯方式
 
+**2026-12-01 晚：以 Overleaf 線上版為準（線上提交 bda5c19）同步本機。** 線上檔名為 `00_abstract.tex`、`01_Introduction.tex`、`02_ExpermentalSystem.tex`、`03_ResearchMethodology.tex`、`04_ExperimentResults.tex`、`05_FutureWork.tex`、`thesis.bib`；本機分節稿依下表切分，同一章各檔依序相接與線上原檔逐字相同。同步前舊檔留存於 [歷史版本/Overleaf線上版同步前_20261201_165510](../歷史版本/Overleaf線上版同步前_20261201_165510)。
+
+- 新增 `01_03_literature_review.tex`（1.3.1–1.3.4）與 `02_problem_definition.tex`（2.5），第一、二章現已完整。
+- 未同步：`nthuvars.tex` 保留佔位（線上版含個人資料，不放入 repo）；`thesis_references.bib` 保留本機版，因其比線上 `thesis.bib` 多 Nav2、KLD-AMCL、Mask R-CNN 三筆 DOI 及 Du 等人較新的出版資訊。
+- 上層 `00_摘要.md`、`01_緒論.md` 等 Markdown 為較早草稿，未依線上版更新。
+- 第五章另有三處建議修改（成果數字改阿拉伯數字、適用範圍補理想里程與無雜訊雷射）保留在 [修正包](../第二章與實驗條件_修正包/05_Conclusions.tex)，線上版尚未採用。
+
 2026-12-01：第二章感測與回授、住宅分割模型及第四章實際位姿來源已修正，見 [替換片段與核對方式](../第二章與實驗條件_修正包/README_替換方式.md)。
 
 2026-12-01：第四章改採最新手臂模型驗證、導航比較、操作策略比較與住宅整合結果，含 6 節、15 表、11 圖。正文與圖表統一使用中文名稱。[完整稿](04_ExperimentalResults.tex)、[替換及核對方式](../第四章_最新實驗重整版/README_替換方式.md)、[Overleaf 替換包](../第四章_最新實驗重整版_Overleaf.zip)。`04_01` 至 `04_06` 已同步，但不與完整稿同時載入。第五章已依本版第四章更新成果與未來工作，見 [第五章替換說明](../第五章_結論重整版/README_替換方式.md)。
@@ -20,12 +27,13 @@
 
 | 檔案 | 用途 |
 |---|---|
-| `abstract_zh.tex`、`abstract_en.tex` | 現行中英文摘要，含住宅整合任務 |
+| `abstract_zh.tex`、`abstract_en.tex` | 現行中英文摘要（各一頁版，取自線上 `00_abstract.tex`） |
 | `nthuvars.tex`、`nthuthesis.cls`、`preamble.tex` | 封面變數、學姐範本及字型／排版設定 |
-| `第一章_前言與動機_含圖.tex`、`第一章_本文架構.tex` | 第一章 1.1–1.2、1.4；1.3.5 比較表另見 01_03_05_research_comparison.tex |
-| `02_platform_and_interfaces.tex` | 2.1–2.2；平台規格、座標配置與命令鏈 |
+| `第一章_前言與動機_含圖.tex`、`01_03_literature_review.tex`、`01_03_05_research_comparison.tex`、`第一章_本文架構.tex` | 第一章：含 chapter 與 1.1–1.2；1.3.1–1.3.4；1.3.5 比較表；1.4 |
+| `02_platform_and_interfaces.tex` | 含 chapter 與 2.1–2.2；平台規格、座標配置、感測與回授、命令鏈 |
 | `02_software_and_integration.tex` | 2.3–2.4；含 Smac 2D、AMCL + EKF、Mask R-CNN 資料與示例 |
-| `02_workflow_and_recording.tex` | 2.6–2.7；住宅任務與記錄方式 |
+| `02_problem_definition.tex` | 2.5；問題定義與基本假設 |
+| `02_workflow_and_recording.tex` | 2.6–2.7；住宅任務、研究範圍與記錄方式 |
 | `../第三章_精簡重整版/03_ResearchMethodology.tex` | 第三章現行來源，精簡文字並核對現行程式 |
 | `03_01_kinematics.tex` 至 `03_07_execution_compensation.tex` | 較早第三章分節來源，現行稿不由這些檔案重建 |
 | `第三章_3.1至3.4完整稿.tex`、`第三章_3.4至3.7完整稿.tex` | 較早自動整併稿；含重疊 3.4，不與現行稿同時載入 |
@@ -51,7 +59,7 @@
 
 `python3 預口試論文/overleaf/build_manuscript_materials.py` 只更新較早分節合併稿及目錄，不會更新現行 `第三章_精簡重整版/03_ResearchMethodology.tex`。
 
-2.1、2.2 與 1.3.5 已補入；2.5 完整 LaTeX 及第一章 1.3.1–1.3.4 未在本資料夾收錄。本資料夾尚不是完整五章的可直接編譯論文。現行第三章僅引用精簡稿內的 PNG，舊 PDF 圖源不代表本次正文的用圖清單。
+第一至五章正文已依線上版收齊（2026-12-01 晚）；本機 `thesis.tex` 仍只編譯摘要，整本請於 Overleaf 編譯。現行第三章僅引用精簡稿內的 PNG，舊 PDF 圖源不代表本次正文的用圖清單。
 
 本次檢查範圍與證據見 [20261124_內容修訂說明.md](20261124_內容修訂說明.md)。舊分章書目及舊 Markdown 已留存上層歷史版本。本機無 XeLaTeX/BibTeX，本次未產生新版摘要或整份論文 PDF。
 

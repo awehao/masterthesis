@@ -1,4 +1,4 @@
-% 由 04_ExperimentalResults.tex 同步之分節副本（2026-12-01）；後續請先修改完整稿。
+% 由 04_ExperimentalResults.tex 同步之分節副本（依 Overleaf 線上版，2026-12-01）；後續請先修改完整稿
 % ==================================================
 % 4.5 住宅場景整合任務與控制配置比較
 % ==================================================
@@ -18,13 +18,15 @@
 兩格局各包含有、無行人情形；無行人時仍保留未知物。
 有行人條件使用四位不主動讓路的腳本行人，
 速度為住宅預設腳本的 $0.75$ 倍。
+兩種格局與行人路線如\cref{fig:ch4_residential_scene_layout}所示。
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch04/e0_layouts.png}
     \caption{兩種住宅格局與行人路線。
     格局二使用正式實驗的修訂後開口；
-    行人路線僅於有行人條件啟用，無行人時保留其餘場景物件。}
+    行人路線僅於有行人條件啟用，無行人時保留其餘場景物件；
+    藍色箭頭表示抽屜拉開方向，門扇以關閉位置示意。}
     \label{fig:ch4_residential_scene_layout}
 \end{figure}
 
@@ -53,6 +55,8 @@
 各格局與行人條件均設定十組圓柱位置，時間比較僅使用完成任務的紀錄。
 格局二有行人的反應式控制包含八個可用完成樣本，
 與其他策略比較時，僅使用相同情境下雙方皆完成任務的紀錄。
+各條件的成功時間列於\cref{tab:ch4_residential_strategy_times}，
+其分布如\cref{fig:ch4_residential_strategy_comparison}所示。
 
 \begin{table}[htbp]
     \centering
@@ -135,7 +139,7 @@
 以格局一有行人條件下的一筆移動中操作紀錄為代表案例，
 完整任務時間為 $343.8$ s。
 \cref{fig:ch4_residential_mission_timeline}呈現底盤軌跡、
-平移速度與六軸關節角；操作事件在時間圖上以虛線標記。
+平移速度與六軸關節角；操作事件以相同編號標於軌跡及時間圖。
 機器人依序開門穿過、取放圓柱、開抽屜取筆收納、關抽屜，
 最後回程操作門扇並返回起點。
 底盤速度與手臂構型在多個階段同時改變，
@@ -145,9 +149,10 @@
     \centering
     \includegraphics[width=0.98\textwidth,height=0.62\textheight,keepaspectratio]{figsrc/ch04/e0_representative_motion.png}
     \caption{住宅整合任務代表案例之全身運動：
-    (a) 底盤世界座標軌跡；(b) 由位姿量測差分取得的平移速度；
+    (a) 底盤軌跡疊合於格局一平面圖；
+    (b) 由位姿量測差分取得的平移速度，點線為名目參考速度，斜向行進時合成速度可高於此值；
     (c) 六軸關節角。
-    虛線依序標記開門完成、兩次收納、關抽屜與回程關門事件。}
+    編號 1 至 5 依序為開門完成、圓柱收納、筆收納、關抽屜與回程關門。}
     \label{fig:ch4_residential_mission_timeline}
 \end{figure}
 
@@ -183,3 +188,4 @@
 不等同對物件完整外形、盒內堆疊或摩擦抓持的驗證。
 視覺觀測支援操作目標生成，但門角進度與部分機構狀態仍使用執行端回授，
 亦不將此案例稱為完全未知機構下的純視覺操作。
+

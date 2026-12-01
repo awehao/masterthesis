@@ -1,0 +1,189 @@
+% 由 04_ExperimentalResults.tex 同步之分節副本（2026-12-01）；後續請先修改完整稿。
+% ==================================================
+% 4.3 動態導航與避障比較
+% ==================================================
+\section{動態導航與避障比較}
+\label{sec:dynamic_navigation_comparison}
+
+本節先比較四種導航方法，再以共同路線檢查 CBF 與參考調整的作用。
+各方法共用場景、路線及外層掃描防護，因此結果反映完整導航控制鏈的表現。
+
+\subsection{場景、基線與評估條件}
+\label{subsec:dynamic_navigation_scenarios}
+
+導航比較包含多房間、辦公室走廊與倉儲貨架三種布局，
+各設定二十組不同的起終點與障礙配置，共六十條路線。
+場景配置十位行人，其速度為 $0.10$--$0.25$ m/s，
+包含穿越名目路線與對向交會，並在起終點 $2.5$ m 內排除行人。
+另加入轉角、路線附近及其他未知靜態障礙。
+行人維持腳本運動且不主動讓路；其模型未啟用碰撞體，
+碰撞以事後真值幾何判定，不將模擬接觸反力作為避碰證據。
+
+
+\cref{fig:ch4_navigation_layouts}呈現三種布局的配置示例。
+多房間布局以分隔牆與開口形成跨區通行，
+辦公室走廊包含主走廊與兩側房間，倉儲貨架則以平行貨架形成狹長通道，
+分別呈現跨房間轉向、走廊交會及貨架間通行的避障需求。
+各圖顯示一組配置，起終點、未知障礙與行人路段依比較情境改變。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth,height=0.70\textheight,keepaspectratio]{figsrc/ch04/navigation_layouts.png}
+    \caption{三種導航布局與配置示例：
+    （一）多房間；（二）辦公室走廊；（三）倉儲貨架。
+    深灰色為已知牆體與靜態障礙，紅色斜線為未知靜態障礙，
+    藍色虛線為名目導航路線；箭頭表示行人往返路段，圓點與星號分別表示起點與終點。}
+    \label{fig:ch4_navigation_layouts}
+\end{figure}
+
+比較方法為本研究 GMPC 導航配置、MPPI、DWB 與 RPP，
+後三者使用 Nav2 實作\cite{macenski2020nav2,nav2mppijazzy,macenski2023rpp}。
+四者共用 $0.26$ m/s 合成平移速限、原始掃描防護與輪級限制，
+每條路線的時間上限為 $200$ s；
+本研究配置使用與住宅任務相同的導航與參考調整方法。
+基線依 Nav2 對應設定加上共同速度限制，未逐一針對本場景充分調參。
+
+正式彙整採用四方法皆具有效結果的六十條路線，共 $240$ 筆。
+其中十五條為第一輪 GMPC 未到達後調整障礙難度、四方法共同重跑的情境；
+其起終點與名目路線保留，降低路線上的未知障礙與交會行人數，
+其餘四十五條沿用第一輪結果。
+這項選擇依第一輪結果發生，故本節結論限於此經調整情境集合，
+不將其視為原始六十條情境的獨立盲測結果。
+原始情境與第一輪紀錄均保留，供核對情境修訂的影響。
+
+\subsection{不同導航方法之性能比較}
+\label{subsec:navigation_method_performance}
+
+\cref{tab:ch4_navigation_method_results}列出到達與碰撞結果。
+GMPC 到達 $58/60$ 條，無碰撞到達 $52/60$ 條；
+MPPI、DWB 與 RPP 的到達數分別為 $41$、$44$ 與 $50$，
+無碰撞到達數則為 $31$、$34$ 與 $29$。
+GMPC 仍有七條路線記錄碰撞，因此結果不代表完全無碰撞。
+
+\begin{table}[htbp]
+    \centering
+    \caption{四種導航方法之到達與碰撞結果（各六十條路線）}
+    \label{tab:ch4_navigation_method_results}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c}
+        \hline
+        方法 & 到達數 & 無碰撞到達數 & 曾碰撞路線數 \\
+        \hline
+        GMPC & $58$ & $52$ & $7$ \\
+        MPPI & $41$ & $31$ & $19$ \\
+        DWB & $44$ & $34$ & $20$ \\
+        RPP & $50$ & $29$ & $27$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+GMPC 的到達率為 $96.7\%$，Wilson $95\%$ 區間約為 $88.6$--$99.1\%$。
+在六十組共同路線的 McNemar 精確比較中，
+GMPC 相對三個基線的無碰撞到達差異均有 $p<0.001$；
+到達比較相對 MPPI、DWB 亦有 $p<0.001$，相對 RPP 則為 $p=0.039$。
+這些檢定描述本集合中的配對差異，其推論仍受前述情境調整限制。
+
+\begin{table}[htbp]
+    \centering
+    \caption{導航方法之間距、防護介入與時間表現}
+    \label{tab:ch4_navigation_clearance_time}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        方法 & \shortstack{平均最小\\淨空（m）}
+        & \shortstack{平均防護\\介入比例}
+        & \shortstack{平均到達\\時間（s）}
+        & \shortstack{繞路比\\中位數} \\
+        \hline
+        GMPC & $0.096$ & $0.348$ & $98.8$ & $1.36$ \\
+        MPPI & $-0.004$ & $0.699$ & $108.5$ & $1.52$ \\
+        DWB & $-0.008$ & $0.453$ & $82.3$ & $1.17$ \\
+        RPP & $-0.038$ & $0.535$ & $87.9$ & $1.14$ \\
+        \hline
+    \end{tabular}
+    \par\smallskip
+    \footnotesize 到達時間與繞路比僅統計到達路線；淨空與防護介入比例統計全部路線。
+    \endgroup
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/n1_navigation_comparison.png}
+    \caption{導航方法比較：
+    (a) 無碰撞到達、到達但曾碰撞及未到達的路線數；
+    (b) 每條路線最小淨空的經驗累積分布，虛線為零淨空。}
+    \label{fig:ch4_navigation_method_comparison}
+\end{figure}
+
+\cref{tab:ch4_navigation_clearance_time}與
+\cref{fig:ch4_navigation_method_comparison}(b)顯示，
+GMPC 保有較大的平均最小淨空，且平均防護介入比例較低。
+但四種配置皆包含相同外層防護，故這些結果屬共用防護條件下的比較，
+不等同移除防護後各控制器的獨立安全保證。
+
+GMPC 相對 DWB、RPP 的時間代價，在兩方法皆到達的共同子集合中亦存在：
+DWB 於四十四對中快約 $9.4$ s，RPP 於四十八對中快約 $10.5$ s，
+兩者成對中位差皆有 $p<0.001$。
+相對 MPPI 的四十對時間差未達顯著，$p=0.089$。
+因此 GMPC 在此集合的優勢主要表現在到達與間距，
+而非所有條件下取得最短路程或最短時間。
+
+\subsection{控制屏障與參考調整之消融比較}
+\label{subsec:cbf_scan_shield_ablation}
+
+模組比較選取多房間與辦公室各十條路線，與前述方法比較的最終情境相同。
+本節聚焦完整配置、移除 CBF、移除參考調整及僅保留速度調整四種情形，
+各二十條共同路線；原始掃描防護與輪級限制持續啟用。
+完整配置沿用方法比較的對應路線，並非另外重跑二十次。
+
+\begin{table}[htbp]
+    \centering
+    \caption{控制屏障與參考調整比較（各二十條路線）}
+    \label{tab:ch4_navigation_ablation}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        配置 & 到達 & \shortstack{無碰撞\\到達}
+        & \shortstack{平均最小\\淨空（m）}
+        & \shortstack{平均防護\\介入比例} \\
+        \hline
+        完整方法 & $20$ & $18$ & $0.122$ & $0.318$ \\
+        移除 CBF & $19$ & $14$ & $0.024$ & $0.396$ \\
+        移除參考調整 & $19$ & $15$ & $0.064$ & $0.383$ \\
+        僅速度調整 & $18$ & $17$ & $0.119$ & $0.333$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+移除 CBF 後，每條路線最小淨空的成對中位差為 $-0.061$ m，
+$p=0.014$；防護介入比例增加約 $6.2$ 個百分點，$p=0.003$。
+這表示在共用防護下，QP 內的 CBF 有助於減少較晚才由執行防護修正命令的情形。
+移除參考調整後，行人 $0.5$ m 內停留時間的成對中位增量約 $4.6$ s，
+$p=0.014$，防護介入比例亦增加約 $4.2$ 個百分點，$p=0.002$。
+其效果反映交會時機與接近行人過程的改變。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/n2_navigation_ablation.png}
+    \caption{導航模組比較：
+    (a) 各路線最小淨空的平均；(b) 原始掃描防護介入比例的平均。
+    各配置使用相同二十條路線，外層防護皆啟用。}
+    \label{fig:ch4_navigation_ablation}
+\end{figure}
+
+僅保留速度調整與完整配置之間，未觀察到顯著差異；
+本資料不足以主張側移帶來獨立改善。
+各配置的到達與無碰撞到達二元結果，配對檢定亦未達顯著，
+表示二十條路線及有限事件數對此類差異的鑑別力不足。
+本節結論限於 CBF 與參考調整在所測路線、共用防護下的效果，
+不將障礙速度估測或每一個候選設計皆解讀為已獨立驗證有效。
