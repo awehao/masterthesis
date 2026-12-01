@@ -1,11 +1,11 @@
 # Overleaf 現行檔案與編輯方式
 
-**2026-12-01 晚：以 Overleaf 線上版為準（線上提交 bda5c19）同步本機。** 線上檔名為 `00_abstract.tex`、`01_Introduction.tex`、`02_ExpermentalSystem.tex`、`03_ResearchMethodology.tex`、`04_ExperimentResults.tex`、`05_FutureWork.tex`、`thesis.bib`；本機分節稿依下表切分，同一章各檔依序相接與線上原檔逐字相同。同步前舊檔留存於 [歷史版本/Overleaf線上版同步前_20261201_165510](../歷史版本/Overleaf線上版同步前_20261201_165510)。
+**2026-12-01 晚：以 Overleaf 線上版為準（線上提交 23eeffa）同步本機。** 線上檔名為 `00_abstract.tex`、`01_Introduction.tex`、`02_ExpermentalSystem.tex`、`03_ResearchMethodology.tex`、`04_ExperimentResults.tex`、`05_FutureWork.tex`、`thesis.bib`；本機分節稿依下表切分，同一章各檔依序相接與線上原檔逐字相同。同步前舊檔留存於 [歷史版本/Overleaf線上版同步前_20261201_165510](../歷史版本/Overleaf線上版同步前_20261201_165510)。
 
 - 新增 `01_03_literature_review.tex`（1.3.1–1.3.4）與 `02_problem_definition.tex`（2.5），第一、二章現已完整。
 - 未同步：`nthuvars.tex` 保留佔位（線上版含個人資料，不放入 repo）；`thesis_references.bib` 保留本機版，因其比線上 `thesis.bib` 多 Nav2、KLD-AMCL、Mask R-CNN 三筆 DOI 及 Du 等人較新的出版資訊。
 - 上層 `00_摘要.md`、`01_緒論.md` 等 Markdown 為較早草稿，未依線上版更新。
-- 第五章另有三處建議修改（成果數字改阿拉伯數字、適用範圍補理想里程與無雜訊雷射）保留在 [修正包](../第二章與實驗條件_修正包/05_Conclusions.tex)，線上版尚未採用。
+- 第五章（線上 23eeffa）已改用阿拉伯數字並列出導航方法、補分割測試集 IoU 0.7642、未來工作補輪式里程與雷射雜訊；適用範圍未加「理想里程與無雜訊雷射」（作者決定）。
 
 2026-12-01：第二章感測與回授、住宅分割模型及第四章實際位姿來源已修正，見 [替換片段與核對方式](../第二章與實驗條件_修正包/README_替換方式.md)。
 
