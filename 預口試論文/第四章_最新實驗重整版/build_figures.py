@@ -78,11 +78,11 @@ save(fig,'n1_navigation_comparison')
 
 codes=['A','C','D','E'];nl=['完整','移除\nCBF','移除\n參考調整','僅速度\n調整']
 fig,axes=plt.subplots(1,2,figsize=(7.4,3.8),layout='constrained')
-for ax,field,scale,ylabel,title in [(axes[0],'min_clr_mean',1000,'平均最小淨空（mm）','(a) 障礙間距'),(axes[1],'shield_ratio_mean',100,'平均防護介入比例（%）','(b) 原始掃描防護介入')]:
+for ax,field,scale,ylabel,title in [(axes[0],'min_clr_mean',1,'平均最小淨空（m）','(a) 障礙間距'),(axes[1],'shield_ratio_mean',1,'平均防護介入比例','(b) 原始掃描防護介入')]:
     v=[D['n2']['summary']['all|'+c][field]*scale for c in codes]
     ax.bar(nl,v,color=[C['M'],'#a94935','#b27926','#7a8e83'],width=.62)
     ax.set(ylabel=ylabel,title=title,ylim=(0,max(v)*1.27));tidy(ax)
-    for i,x in enumerate(v):ax.text(i,x+max(v)*.035,f'{x:.1f}',ha='center',fontsize=12)
+    for i,x in enumerate(v):ax.text(i,x+max(v)*.035,f'{x:.3f}',ha='center',fontsize=12)
 save(fig,'n2_navigation_ablation')
 
 wrows=D['w1']['runs'];wok={}
@@ -124,22 +124,6 @@ ax.legend(loc='upper left',ncols=3,frameon=False,fontsize=11)
 ax.annotate('反應式控制：8 筆完成紀錄',xy=(3,347),xytext=(2.05,316),arrowprops={'arrowstyle':'-','color':'.3'},fontsize=11)
 save(fig,'e0_successful_mission_time')
 
-r=D['representative'];t=np.array(r['time']);q=np.array(r['q_a']);xy=np.array(r['base_xy'])
-start=next(e['t'] for e in r['events'] if e['what']=='d2_takeover')
-use=t>=start;t=t[use]-start;q=q[use];xy=xy[use]
-fig=plt.figure(figsize=(7.4,5.4),layout='constrained');gs=fig.add_gridspec(2,2,width_ratios=[1,1.25])
-ax=fig.add_subplot(gs[:,0]);ax.plot(xy[:,0],xy[:,1],color=C['M'],lw=1.15)
-ax.scatter(xy[0,0],xy[0,1],marker='o',color=C['M'],label='起點');ax.scatter(xy[-1,0],xy[-1,1],marker='x',color=C['H'],label='終點')
-ax.set(xlabel='世界座標 x（m）',ylabel='世界座標 y（m）',title='(a) 底盤軌跡');ax.axis('equal');ax.legend(frameon=False,fontsize=11)
-av=fig.add_subplot(gs[0,1]);speed=np.linalg.norm(np.gradient(xy,t,axis=0),axis=1)
-av.plot(t,speed,color=C['M'],lw=1);av.set(ylabel='底盤速度（m/s）',title='(b) 平移速度');tidy(av)
-aq=fig.add_subplot(gs[1,1],sharex=av)
-for i in range(6):aq.plot(t,np.degrees(q[:,i]),lw=.9,label=f'q{i+1}')
-aq.set(xlabel='任務時間（s）',ylabel='關節角（度）',title='(c) 手臂構型');tidy(aq)
-aq.legend(ncols=3,fontsize=10,loc='upper center',bbox_to_anchor=(.5,-.23),frameon=False)
-for e in r['events']:
-    if e['what'] in ['pass_start','pick_binned','pick_dr_closed','pick_door_closed']:
-        for a in [av,aq]:a.axvline(e['t']-start,color='.65',lw=.7,ls='--')
-save(fig,'e0_representative_motion')
+# e0_representative_motion：改由 build_scene_figures.py 疊合格局一平面圖繪製（與平面圖同方向）。
 (HERE/'figure_manifest.json').write_text(json.dumps({'generated_from':'data/experiment_snapshot.json','figures':manifest,'font':family,'printed_width_cm':14.7,'note':'標準繪圖工具依既有紀錄繪製；未重跑模擬。'},ensure_ascii=False,indent=2)+'\n')
 print('Generated',len(manifest),'figures')

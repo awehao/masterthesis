@@ -44,11 +44,17 @@ def coord_frames():
     for jointname in ('joint_eef','camera_link_joint','camera_color_joint','camera_color_optical_joint'):
         tc=tc@origin(URDF.find(f"joint[@name='{jointname}']"))
     te=ts['link_tcp']
+    import xml.etree.ElementTree as _ET
+    _manip=_ET.parse(REPO/'evaluation/models/omni_bot_manip.urdf').getroot()   # Isaac 實驗用 URDF（含機身相機鏈）
+    tcb=ts['base_link'].copy()
+    for jointname in ('base_camera_joint','base_camera_link_joint','base_camera_color_joint','base_camera_color_optical_joint'):
+        tcb=tcb@origin(_manip.find(f"joint[@name='{jointname}']"))
     tmesh=ts['link6'];sc.faces(mesh_for('link_eef')@tmesh[:3,:3].T+tmesh[:3,3],.55)
     sc.draw(ax,margin=.16)
     tb=np.eye(4)
     targets=[(tb,'底盤平面基準 {B}',(.15,.10)),(ts['link_base'],'手臂基座 {A}',(.12,.86)),
-             (tl,'光達 {L}',(.85,.12)),(te,'TCP {E}',(.86,.91)),(tc,'相機光學座標 {C}',(.86,.73))]
+             (tl,'光達 {L}',(.85,.12)),(te,'TCP {E}',(.86,.91)),(tc,'手腕相機光學座標 {C}',(.86,.73)),
+             (tcb,'機身相機光學座標 {C$_b$}',(.90,.33))]
     for t,label,pos in targets:
         xy=sc.p(t[:3,3]);ax.plot(*xy,'ko',ms=3,zorder=16)
         for k,sty in enumerate(('-','--',':')):
@@ -61,6 +67,7 @@ def coord_frames():
     arrow(top,(0,0),(.42,0),scale=8);text(top,.44,.05,'$x_B$',11)
     arrow(top,(0,0),(0,.35),scale=8);text(top,-.055,.37,'$y_B$',11)
     text(top,-.09,-.05,'{B, L}',10);text(top,.17,-.055,'{A}',11)
+    top.plot(tcb[0,3],tcb[1,3],'ks',ms=4,zorder=20);top.annotate('',xy=(tcb[0,3],tcb[1,3]),xytext=(.17,.13),arrowprops=dict(arrowstyle='-',lw=.7),zorder=19);text(top,.14,.155,'{C$_b$}',10)
     line(top,[(0,-.06),(0,-.40)],ls=':',lw=.7);line(top,[(.11,-.06),(.11,-.40)],ls=':',lw=.7)
     top.set_ylim(-.49,.43)
     top.annotate('',xy=(0,-.37),xytext=(.11,-.37),arrowprops=dict(arrowstyle='<->',lw=.8))
@@ -71,7 +78,7 @@ def coord_frames():
     text(a,.5,.62,r'${}^{B}p_A=(0.11,\;0,\;0.33)$ m',12)
     text(a,.5,.34,'base_link 離平面基準 0.05 m',10.5)
     text(a,.5,.06,'光達與車心同軸；高度不同',10.5)
-    save(fig,'ch02','robot_coordinate_frames','expanded URDF; lidar.xacro; camera optical fixed-joint chain')
+    save(fig,'ch02','robot_coordinate_frames','expanded URDF; lidar.xacro; wrist and base camera optical fixed-joint chains (base camera from omni_bot_manip.urdf)')
 
 def command_chains():
     fig=plt.figure(figsize=(9,4.7));ax=plain(fig,[.02,.02,.96,.96],(0,16),(0,8))
@@ -186,33 +193,36 @@ def vision_pipeline():
     save(fig,'ch03','mask_rcnn_target_pipeline','house_seg.py and Isaac online geometry detectors; handle ROI exception included')
 
 def approach_profile():
-    es=events(101);packet=next(e for e in es if e['what']=='pick_app')['app']['flow']
-    assert any(e['what']=='pick_jblend_start' for e in es)
+    # 正式實驗設定（W1／E0 共用 task.env）：第 241 趟圓柱接近封包；手臂展開於 PICK_FLOW_D0=1.2 m 起、PICK_JB_D1=0.50 m 完成
+    RUN,D_OUT,D_IN=241,1.2,0.50
+    es=events(RUN);packet=next(e for e in es if e['what']=='pick_app')['app']['flow']
+    assert any(e['what']=='pick_jblend_start' for e in es) and abs(packet['v_cap']-.10)<1e-9
     end=next(e for e in es if e['what']=='pick_phase' and e.get('phase')=='CLOSE')
-    assert abs(end['ep_mm']-1.27)<1e-6
     d=np.linspace(0,1.7,500);smooth=lambda x:x*x*(3-2*x)
-    p=np.clip((1.2-d)/(.9),0,1);beta=p**3*(10-15*p+6*p*p)
+    p=np.clip((D_OUT-d)/(D_OUT-D_IN),0,1);beta=p**3*(10-15*p+6*p*p)
     x=np.clip((d-packet['r_in'])/(packet['r_turn']-packet['r_in']),0,1)
     vc=packet['v_cap']+(.26-packet['v_cap'])*smooth(x)
     fig,axes=plt.subplots(2,1,figsize=(8.2,5.5),sharex=True);fig.subplots_adjust(left=.13,right=.95,top=.92,bottom=.18,hspace=.35)
     axes[0].plot(d,vc,'k',lw=1.8);axes[0].set_ylim(0,.30)
     axes[0].set_ylabel('速度上限（m/s）',fontproperties=FONT,fontsize=11)
     axes[0].set_title('(a)',fontproperties=FONT,fontsize=13)
-    axes[0].annotate('近段 0.06 m/s',xy=(.2,.06),xytext=(.72,.19),
+    axes[0].annotate(f"近段 {packet['v_cap']:.2f} m/s",xy=(.2,packet['v_cap']),xytext=(.72,.21),
         fontproperties=FONT,fontsize=11,arrowprops=dict(arrowstyle='->',lw=.8))
     axes[1].plot(d,beta,'k',lw=1.8);axes[1].axhline(.55,ls='--',color='.5',lw=.9)
     axes[1].text(1.5,.78,r'$\beta_0=0.55$：開始後段併線',fontproperties=FONT,fontsize=11)
     axes[1].set_title('(b)',fontproperties=FONT,fontsize=13)
     axes[1].set_ylabel(r'距離進度 $\beta_{\mathrm{dist}}$',fontproperties=FONT,fontsize=11)
     axes[1].set_xlabel('底盤至操作位置的剩餘距離（m）',fontproperties=FONT,fontsize=11)
-    for ax in axes:ax.set_xlim(1.7,0);ax.set_xticks([0,.4,.8,1.2,1.6]);ax.grid(color='.87',lw=.6);ax.tick_params(labelsize=10)
+    for ax in axes:ax.set_xlim(1.7,0);ax.set_xticks([0,.4,.8,1.2,1.6]);ax.grid(color='.87',lw=.6)
     axes[0].set_yticks([0,.1,.2,.3]);axes[1].set_yticks([0,.5,1])
-    (HERE/'ch03/approach_profile_evidence.json').write_text(json.dumps(dict(run='m8house_d2_unified_101',
+    for ax in axes:
+        for lab in ax.get_xticklabels()+ax.get_yticklabels():lab.set_fontproperties(FONT);lab.set_fontsize(10)
+    (HERE/'ch03/approach_profile_evidence.json').write_text(json.dumps(dict(run=f'm8house_d2_unified_{RUN}',
         branch_event=next(e for e in es if e['what']=='pick_jblend_start'),close_event=end,
-        flow=packet,distance_progress=dict(outer_m=1.2,inner_m=.3,beta_merge=.55),
-        curve='design envelope, not measured velocity or a reconstruction of logged beta',
-        scope='cylinder segment completed; full run failed on return door perception'),ensure_ascii=False,indent=2)+'\n')
-    save(fig,'ch03','mobile_approach_distance_profile','run101 flow packet + door_pick_ctrl.py distance and speed envelope; design curve')
+        flow=packet,distance_progress=dict(outer_m=D_OUT,inner_m=D_IN,beta_merge=.55),
+        config='task.env：PICK_FLOW_V_CYL=0.10、PICK_JB_D1=0.50（抽屜把手近段 0.06 m/s）',
+        curve='design envelope, not measured velocity or a reconstruction of logged beta'),ensure_ascii=False,indent=2)+'\n')
+    save(fig,'ch03','mobile_approach_distance_profile','run241 (W1) cylinder flow packet + task.env distance and speed envelope; design curve')
 
 def main():
     manifest_path=HERE/'chapter_additions_manifest.json'
