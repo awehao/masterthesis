@@ -148,11 +148,33 @@ def main():
             seeds_ok=sorted(okn),
             per_run=[dict(run=r['run'], seed=r['seed'], ok=r['verdict'] == 'OK', why=None if r['verdict'] == 'OK' else _why(r), reached=reached(r), pen_x=pen_x(r['run']))
                      for r in sorted(rs, key=lambda r: r['run'])])
+    # 部分段比較（12/01：N＝5／10 主輪全在抽屜放手後失敗）：所有非系統失敗嘗試，各模式每拍計算時間、各類第一次閉爪誤差、退開段接觸力
+    PART = {}
+    for n in NS:
+        rs = [r for r in rows if r['N'] == n and not any(x in str(r['verdict']) for x in W2S.SYS_FAIL)]
+        comp = collections.defaultdict(list)
+        cl = collections.defaultdict(lambda: dict(ep=[], er=[]))
+        for r in rs:
+            ms_ = motion_stats(r['run']) or {}
+            for md, v in (ms_.get('compute') or {}).items():
+                comp[md] += v
+            for kd, e in W2S.close_errs(r['run']).items():
+                if 'ep_mm' in e:
+                    cl[kd]['ep'].append(e['ep_mm']); cl[kd]['er'].append(e['er_deg'])
+        PART[n] = dict(runs=[r['run'] for r in rs],
+                       compute_mode={md: dict(n=len(v), p50=pct(v, 50), p95=pct(v, 95), p99=pct(v, 99), max=float(max(v)), over50=float(np.mean(np.asarray(v) > 50)))
+                                     for md, v in comp.items()},
+                       close={kd: dict(n=len(v['ep']), ep=float(np.mean(v['ep'])), er=float(np.mean(v['er']))) for kd, v in cl.items()})
+    print('部分段（所有非系統失敗嘗試）：')
+    for n in NS:
+        q = PART[n]
+        print(f"  N={n:2d} 趟 {len(q['runs'])}：" + '｜'.join(f"{md} p50 {v['p50']:.1f} p95 {v['p95']:.1f} max {v['max']:.0f} >50 {100*v['over50']:.1f}%" for md, v in sorted(q['compute_mode'].items()) if v['n'] >= 100))
+        print('        閉爪：' + '｜'.join(f"{W2S.KNAME.get(kd, kd)} {v["ep"]:.1f} mm/{v['er']:.2f}°(n={v['n']})" for kd, v in q['close'].items()))
     P = {}
     for n in (1, 5, 10):
         both = [k for k in range(1, 11) if (n, k) in ok and (20, k) in ok]
         P[n] = dict(seeds=both, mission=wil([ok[(n, k)]['mission_s'] for k in both], [ok[(20, k)]['mission_s'] for k in both]))
-    out = dict(cells=S, paired_vs_20=P)
+    out = dict(cells=S, paired_vs_20=P, partial=PART)
     if '--json' in sys.argv:
         json.dump(out, open(sys.argv[sys.argv.index('--json') + 1], 'w'), ensure_ascii=False, indent=1)
     for n in NS:
