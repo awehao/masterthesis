@@ -1,0 +1,925 @@
+% ==================================================
+% 第四章　實驗方法與結果分析
+% 2026-12-01：依手臂模型驗證、導航方法比較/導航模組比較、操作策略比較與住宅整合任務正式資料重整。
+% ==================================================
+\chapter{實驗方法與結果分析}
+\label{c:experiments}
+
+本章以手臂預測模型、動態導航及完整住宅任務，
+驗證第三章所提出之全身模型預測控制方法。
+實驗先檢查位置命令介面的預測誤差，再比較導航方法與避障模組，
+最後分析移動中操作、停車後操作及反應式全身控制配置的任務表現。
+各項結果依實際使用的場景、資料集合與控制條件分別呈現，
+著重完成任務案例的時間表現、操作終態與幾何限制。
+
+% ==================================================
+% 4.1 實驗環境與評估指標
+% ==================================================
+\section{實驗環境與評估指標}
+\label{sec:experimental_setup_metrics}
+
+\subsection{實驗平台與資料配置}
+\label{subsec:experimental_platform_scenarios}
+
+實驗平台由四輪十字配置之全向底盤、Lite 6 六軸手臂與平行夾爪構成，
+配置二維雷射、機身相機與手腕相機。
+軟體以 ROS 2 Jazzy 交換感測、規劃與控制資訊\cite{macenski2022ros2}。
+導航比較使用 Gazebo Harmonic；手臂辨識與住宅操作使用
+Isaac Sim 6.0.1\cite{nvidiaisaacsim}。
+兩種模擬平台的結果分別分析，不將跨平台耗時直接合併。
+
+主要控制設定如\cref{tab:ch4_execution_settings}。
+手臂設定點於每個物理更新步積分，再由位置驅動追蹤；
+底盤與手臂的參考採共同時間基準。
+本章的操作時間採模擬時鐘，計算耗時採主機時鐘，兩者分別報告。
+
+\begin{table}[htbp]
+    \centering
+    \caption{手臂辨識與住宅任務之主要設定}
+    \label{tab:ch4_execution_settings}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.33\textwidth} p{0.57\textwidth}}
+        \hline
+        項目 & 設定 \\
+        \hline
+        機器人 & 四輪全向底盤、Lite 6 與平行夾爪 \\
+        物理步長 $\Delta t_p$ & $0.01$ s \\
+        控制週期 $\Delta t$ & $0.05$ s \\
+        住宅全身預測時域 & $20$ 步，對應 $1.0$ s \\
+        命令延遲模型 & $8$ 個物理步，對應 $0.08$ s \\
+        手臂位置驅動增益 & 各軸 $k_p=600$、$k_d=60$ \\
+        相機影像解析度 & $640\times480$ 像素 \\
+        操作目標定位 & 實例分割、深度與機構幾何估測 \\
+        住宅持物模型 & 抓持成立後採固定連接，放置時解除連接 \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+以第 4.5 節代表住宅案例保存的參數為例，
+底盤成本及 CBF 基準值如\cref{tab:ch4_base_cost_settings}。
+操作階段再依第三章的參考與成本配置調整底盤追蹤、末端追蹤及構型引導，
+不將基準值視為所有階段皆固定不變的權重。
+
+\begin{table}[htbp]
+    \centering
+    \caption{代表住宅案例之底盤成本與 CBF 基準參數}
+    \label{tab:ch4_base_cost_settings}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.42\textwidth} p{0.47\textwidth}}
+        \hline
+        項目 & 基準值 \\
+        \hline
+        底盤追蹤權重 $Q_B$ & $\operatorname{diag}(15,15,2)$ \\
+        終端底盤權重 $Q_{B,N}$ & $5Q_B$ \\
+        輸入權重 $R$ 之底盤區塊 & $\operatorname{diag}(2,2,1)$ \\
+        差分權重 $S$ 之底盤區塊 & $\operatorname{diag}(15,15,8)$ \\
+        CBF 係數 $\alpha_h$ & $3.0$ \\
+        CBF 鬆弛基本權重 & $500$；首步另乘 $30$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+本章由手臂模型驗證、導航比較、操作策略比較與住宅整合任務四個面向分析，
+如\cref{tab:ch4_comparison_design}所示。
+導航實驗分別比較不同方法與避障模組；操作策略比較固定住宅格局，
+檢查一般及受限空間下的任務表現；住宅整合任務再加入另一格局、行人與反應式控制。
+各組資料具有不同問題設定，樣本數不跨組累加。
+住宅整合任務中，格局一無行人的移動中操作與停車操作，
+沿用操作策略比較的一般空間資料，並非新增的獨立重複實驗。
+
+\begin{table}[htbp]
+    \centering
+    \caption{本章實驗資料與比較目的}
+    \label{tab:ch4_comparison_design}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.18\textwidth} p{0.40\textwidth} p{0.30\textwidth}}
+        \hline
+        資料 & 比較條件 & 評估重點 \\
+        \hline
+        手臂模型驗證 & 三構型區域，各四段獨立激勵 & 關節追蹤參數與短時預測 \\
+        導航方法比較 & 三布局、各二十條路線、四種導航方法 & 到達、碰撞、淨空與時間 \\
+        導航模組比較 & 二十條共同路線的模組比較 & CBF 與參考調整的條件效果 \\
+        操作策略比較 & 一般／受限空間，兩種策略與十組物件位置配置 & 完整任務與各階段時間 \\
+        住宅整合任務 & 兩格局、有／無行人、三種控制配置 & 任務完成情形與配置差異 \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+\subsection{比較策略與共同控制條件}
+\label{subsec:baseline_methods_control_conditions}
+
+住宅比較使用下列三種配置。
+移動中操作採本研究之全身模型預測控制，允許底盤接近與手臂展開、
+離開與收臂等動作重疊。
+停車操作使用相同控制器，但在非接觸手臂動作前先使底盤停穩，
+收臂完成且手臂停穩後再恢復行進。
+門扇與抽屜的接觸操作仍允許必要的底盤與手臂協同，
+此停車操作策略用於住宅任務，並非將所有機構操作的底盤完全固定。
+
+反應式控制為依 Haviland 等人之 Holistic 反應式全身 QP\cite{haviland2022holistic}
+與移動中操作架構\cite{burgess2023motm}建立的移植配置。
+其感知、導航、選位與任務流程與移動中操作共用，
+低層依當下誤差與微分運動學求解底盤、手臂速度。
+為接入相同位置命令介面，反應式控制亦使用本研究的設定點模型進行命令換算，
+並加入共同底盤參考追蹤及任務階段切換所需的處理。
+反應式控制的具體差異與適用範圍於第 4.5 節說明。
+
+移動中操作與停車操作的差異用於分析運動安排；移動中操作與反應式控制的差異則涵蓋控制形式、
+參考追蹤與幾何限制等完整配置。
+本章不將兩種控制配置的比較視為僅改變預測時域的單因素消融。
+
+\subsection{評估指標與資料統計方式}
+\label{subsec:tracking_smoothness_task_metrics}
+
+模型預測由相同起始構型與輸入歷程計算，
+對關節位置誤差 $e_{q,r}$ 定義均方根誤差為
+\begin{equation}
+    \operatorname{RMSE}_{q,r}(\tau)
+    =\sqrt{\frac{1}{K}\sum_{j=1}^{K}
+    \left[\hat q_r(t_j+\tau\mid t_j)-q_r(t_j+\tau)\right]^2}.
+    \label{eq:ch4_joint_prediction_error}
+\end{equation}
+其中 $\tau$ 為預測長度，$K$ 為有效起點數。
+本章以 mrad 表示關節預測誤差，並分別列出各軸平均與最差軸結果。
+
+導航評估分為是否到達、是否發生幾何碰撞、每條路線最小淨空、
+到達時間與原始掃描防護介入比例。
+「無碰撞到達」須同時到達目標且未記錄碰撞；
+未到達與曾碰撞是不同事件，可能在同一條路線同時出現。
+淨空由模擬真值與評估外形計算，負值表示幾何重疊。
+防護介入比例先對每條路線計算，再在路線間取平均，
+用於觀察共用執行防護對最終命令的影響。
+
+住宅任務完成以開門、兩次收納、關抽屜、回程關門及返回事件核對，
+並要求底盤終點距起點小於 $0.60$ m。
+代表案例另檢查物件終態、門角與抽屜開度，
+避免以任務事件取代所有幾何品質指標。
+完整任務時間由全身任務接手起算，至任務結束事件為止；
+分段時間則由相鄰操作事件計算，包含該段必要的導航與等待。
+
+操作策略與住宅整合任務的時間比較，以完整完成任務的紀錄為樣本。
+在相同空間或格局、行人條件及物件位置配置下，
+各策略選取一筆完成紀錄建立配對，並以 Wilcoxon 符號秩檢定分析時間差。
+導航到達與無碰撞到達另使用 McNemar 精確檢定。
+本章呈現的多項檢定未進行多重比較校正，
+故 $p$ 值作為各組指定比較的證據，並配合差值與樣本數解讀。
+未達顯著差異不視為已證明兩方法等效。
+操作策略的相對時間縮短定義為
+\begin{equation}
+    \eta_T=\frac{\bar T_{\text{停車}}-\bar T_{\text{移動}}}{\bar T_{\text{停車}}}\times100\% .
+    \label{eq:ch4_task_time_comparison}
+\end{equation}
+其中 $\bar T_{\text{移動}}$、$\bar T_{\text{停車}}$ 為相同情境下配對完成案例的平均任務時間。
+此指標描述完成任務案例的時間差，不用於推估整體任務可靠性。
+
+% ==================================================
+% 4.2 執行動態模型之辨識與預測驗證
+% ==================================================
+\section{執行動態模型之辨識與預測驗證}
+\label{sec:execution_model_validation}
+
+本節使用專用激勵資料，檢查第三章設定點追蹤模型在不同構型下的表現。
+相較從單次操作紀錄切分資料，此配置以獨立激勵段區分訓練、驗證與測試，
+並在收合、中間及伸展區域比較追蹤係數與偏置。
+
+\subsection{激勵資料與參數辨識}
+\label{subsec:arm_tracking_parameter_identification}
+
+三個區域分別取穿門收臂構型、操作準備構型與茶几抓取附近構型作為中心。
+中間區域鄰近第三關節下限，激勵中心先向可行範圍內移，
+使辨識運動符合關節限制。
+每區四段、每段 $60$ s，合計十二段；
+其中一段訓練、一段驗證、兩段測試，各段使用不同的激勵訊號。
+
+六軸參考由每軸六個頻率組成的多正弦訊號建立，
+頻率範圍為 $0.07$--$1.3$ Hz，總振幅限制於 $\pm0.20$ rad，
+設定點速率不超過 $0.6$ rad/s，並包含保持區間。
+底盤命令固定為零，十二段皆完成，量測底盤漂移不超過 $9$ mm。
+手指保持張開且未持物，因此本節驗證範圍為此工具與無負載配置。
+
+依式\eqref{eq:ch3_arm_parameter_identification}，
+僅以訓練段估計逐軸追蹤係數與偏置。
+各區域獨立估計的追蹤係數約為 $0.094$--$0.096$，
+等效時間常數可由
+\begin{equation}
+    \tau_r=-\frac{\Delta t_p}{\ln(1-\hat\alpha_r)}
+    \label{eq:ch4_arm_equivalent_time_constant}
+\end{equation}
+換算，結果約為 $0.100$ s。
+\cref{fig:ch4_m0_parameters}(a)顯示三區域的係數接近，
+支持在所測範圍內共用 $\alpha_r=0.09501$ 的簡化。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/m0_parameters.png}
+    \caption{不同構型區域之手臂辨識結果：
+    (a) 三區域獨立估計的各軸追蹤係數，虛線為共用值 $0.09501$；
+    (b) 固定追蹤係數後，由各區訓練段估計的第二關節每步偏置。}
+    \label{fig:ch4_m0_parameters}
+\end{figure}
+
+\subsection{直接積分與設定點模型之比較}
+\label{subsec:direct_augmented_model_comparison}
+
+三種模型使用相同測試起點、實際關節位置與作用命令歷程：
+直接積分將設定點變化率視為關節速度；
+第二種保留設定點與追蹤動態，但令偏置為零；
+第三種使用相同追蹤係數，另加入對應區域訓練段估得的偏置。
+各次預測由起始設定點自行遞推，未逐步代入未來量測設定點。
+評估仍以實錄作用命令作為共同輸入，屬已知輸入歷程下的離線預測，
+並不直接代表未知未來命令或閉迴路任務的誤差。
+
+預測長度固定為一個控制週期，即 $50$ ms。
+\cref{tab:ch4_arm_prediction_rmse}彙整每區兩段測試、六個關節的結果；
+平均值取十二個逐段逐軸 RMSE 的平均，最差值取其中最大者。
+直接積分的平均誤差為 $5.36$--$6.45$ mrad，
+加入設定點動態及區域偏置後為 $0.19$--$0.28$ mrad。
+
+\begin{table}[htbp]
+    \centering
+    \caption{獨立測試段之 $50$ ms 關節預測 RMSE（mrad）}
+    \label{tab:ch4_arm_prediction_rmse}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{5pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c}
+        \hline
+        模型 & 收合 & 中間 & 伸展 \\
+        \hline
+        直接積分 & $5.89/7.22$ & $5.36/6.53$ & $6.45/7.64$ \\
+        設定點模型，偏置為零 & $1.08/3.60$ & $1.13/3.68$ & $2.37/10.17$ \\
+        設定點模型，區域偏置 & $0.28/0.91$ & $0.19/0.60$ & $0.25/0.86$ \\
+        \hline
+    \end{tabular}
+    \par\smallskip
+    \begin{minipage}{0.92\textwidth}
+        \footnotesize
+        每格為平均／最差逐軸 RMSE；後兩模型皆固定 $\alpha_r=0.09501$。
+        區域偏置僅由訓練段估計，測試段不重新擬合。
+    \end{minipage}
+    \endgroup
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/m0_prediction_comparison.png}
+    \caption{三種手臂模型之短時預測比較：
+    (a) 各段各軸 RMSE 平均；(b) 最差軸 RMSE。
+    縱軸使用對數尺度，三區域均使用未參與訓練的測試資料。}
+    \label{fig:ch4_arm_prediction_validation}
+\end{figure}
+
+\subsection{構型偏置與控制補償之關係}
+\label{subsec:delay_bias_prediction_effect}
+
+追蹤係數接近不代表各構型的固定偏移相同。
+固定 $\alpha_r$ 後，第二關節的每步偏置由收合區約 $-0.67$ mrad，
+變為中間區約 $0.77$ mrad，伸展區約 $2.31$ mrad，方向與大小均有差異。
+偏置為零時，伸展區最差軸誤差達 $10.17$ mrad，
+高於直接積分在該區的最差值，顯示僅加入一階動態仍不足以處理所有偏差。
+
+區域偏置模型用於確認「偏置估計正確時」的模型能力，
+並非線上控制器查表切換的參數。
+住宅控制於門把接近時由當下量測更新偏置，閉爪後凍結；
+出門後重新錨定，再由後續階段承接。
+這與每個區域均預先取得對應訓練偏置的離線條件有所不同。
+第三章的有界 TCP 積分則修正操作目標，與狀態模型偏置具有不同作用位置。
+
+因此，手臂模型驗證支持設定點追蹤建模與構型相關偏置處理的必要性；
+兩種補償對完整任務的獨立效益，仍需相同控制配置的閉迴路消融驗證。
+本章不以此離線誤差改善倍數，推論相同比例的抓取精度或任務成功率改善。
+
+% ==================================================
+% 4.3 動態導航與避障比較
+% ==================================================
+\section{動態導航與避障比較}
+\label{sec:dynamic_navigation_comparison}
+
+本節先比較四種導航方法，再以共同路線檢查 CBF 與參考調整的作用。
+各方法共用場景、路線及外層掃描防護，因此結果反映完整導航控制鏈的表現。
+
+\subsection{場景、基線與評估條件}
+\label{subsec:dynamic_navigation_scenarios}
+
+導航比較包含多房間、辦公室走廊與倉儲貨架三種布局，
+各設定二十組不同的起終點與障礙配置，共六十條路線。
+場景配置十位行人，其速度為 $0.10$--$0.25$ m/s，
+包含穿越名目路線與對向交會，並在起終點 $2.5$ m 內排除行人。
+另加入轉角、路線附近及其他未知靜態障礙。
+行人維持腳本運動且不主動讓路；其模型未啟用碰撞體，
+碰撞以事後真值幾何判定，不將模擬接觸反力作為避碰證據。
+
+比較方法為本研究 GMPC 導航配置、MPPI、DWB 與 RPP，
+後三者使用 Nav2 實作\cite{macenski2020nav2,nav2mppijazzy,macenski2023rpp}。
+四者共用 $0.26$ m/s 合成平移速限、原始掃描防護與輪級限制，
+每條路線的時間上限為 $200$ s；
+本研究配置使用與住宅任務相同的導航與參考調整方法。
+基線依 Nav2 對應設定加上共同速度限制，未逐一針對本場景充分調參。
+
+正式彙整採用四方法皆具有效結果的六十條路線，共 $240$ 筆。
+其中十五條為第一輪 GMPC 未到達後調整障礙難度、四方法共同重跑的情境；
+其起終點與名目路線保留，降低路線上的未知障礙與交會行人數，
+其餘四十五條沿用第一輪結果。
+這項選擇依第一輪結果發生，故本節結論限於此經調整情境集合，
+不將其視為原始六十條情境的獨立盲測結果。
+原始情境與第一輪紀錄均保留，供核對情境修訂的影響。
+
+\subsection{不同導航方法之性能比較}
+\label{subsec:navigation_method_performance}
+
+\cref{tab:ch4_navigation_method_results}列出到達與碰撞結果。
+GMPC 到達 $58/60$ 條，無碰撞到達 $52/60$ 條；
+MPPI、DWB 與 RPP 的到達數分別為 $41$、$44$ 與 $50$，
+無碰撞到達數則為 $31$、$34$ 與 $29$。
+GMPC 仍有七條路線記錄碰撞，因此結果不代表完全無碰撞。
+
+\begin{table}[htbp]
+    \centering
+    \caption{四種導航方法之到達與碰撞結果（各六十條路線）}
+    \label{tab:ch4_navigation_method_results}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c}
+        \hline
+        方法 & 到達數 & 無碰撞到達數 & 曾碰撞路線數 \\
+        \hline
+        GMPC & $58$ & $52$ & $7$ \\
+        MPPI & $41$ & $31$ & $19$ \\
+        DWB & $44$ & $34$ & $20$ \\
+        RPP & $50$ & $29$ & $27$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+GMPC 的到達率為 $96.7\%$，Wilson $95\%$ 區間約為 $88.6$--$99.1\%$。
+在六十組共同路線的 McNemar 精確比較中，
+GMPC 相對三個基線的無碰撞到達差異均有 $p<0.001$；
+到達比較相對 MPPI、DWB 亦有 $p<0.001$，相對 RPP 則為 $p=0.039$。
+這些檢定描述本集合中的配對差異，其推論仍受前述情境調整限制。
+
+\begin{table}[htbp]
+    \centering
+    \caption{導航方法之間距、防護介入與時間表現}
+    \label{tab:ch4_navigation_clearance_time}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        方法 & \shortstack{平均最小\\淨空（m）}
+        & \shortstack{平均防護\\介入比例}
+        & \shortstack{平均到達\\時間（s）}
+        & \shortstack{繞路比\\中位數} \\
+        \hline
+        GMPC & $0.096$ & $0.348$ & $98.8$ & $1.36$ \\
+        MPPI & $-0.004$ & $0.699$ & $108.5$ & $1.52$ \\
+        DWB & $-0.008$ & $0.453$ & $82.3$ & $1.17$ \\
+        RPP & $-0.038$ & $0.535$ & $87.9$ & $1.14$ \\
+        \hline
+    \end{tabular}
+    \par\smallskip
+    \footnotesize 到達時間與繞路比僅統計到達路線；淨空與防護介入比例統計全部路線。
+    \endgroup
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/n1_navigation_comparison.png}
+    \caption{導航方法比較：
+    (a) 無碰撞到達、到達但曾碰撞及未到達的路線數；
+    (b) 每條路線最小淨空的經驗累積分布，虛線為零淨空。}
+    \label{fig:ch4_navigation_method_comparison}
+\end{figure}
+
+\cref{tab:ch4_navigation_clearance_time}與
+\cref{fig:ch4_navigation_method_comparison}(b)顯示，
+GMPC 保有較大的平均最小淨空，且平均防護介入比例較低。
+但四種配置皆包含相同外層防護，故這些結果屬共用防護條件下的比較，
+不等同移除防護後各控制器的獨立安全保證。
+
+GMPC 相對 DWB、RPP 的時間代價，在兩方法皆到達的共同子集合中亦存在：
+DWB 於四十四對中快約 $9.4$ s，RPP 於四十八對中快約 $10.5$ s，
+兩者成對中位差皆有 $p<0.001$。
+相對 MPPI 的四十對時間差未達顯著，$p=0.089$。
+因此 GMPC 在此集合的優勢主要表現在到達與間距，
+而非所有條件下取得最短路程或最短時間。
+
+\subsection{控制屏障與參考調整之消融比較}
+\label{subsec:cbf_scan_shield_ablation}
+
+模組比較選取多房間與辦公室各十條路線，與前述方法比較的最終情境相同。
+本節聚焦完整配置、移除 CBF、移除參考調整及僅保留速度調整四種情形，
+各二十條共同路線；原始掃描防護與輪級限制持續啟用。
+完整配置沿用方法比較的對應路線，並非另外重跑二十次。
+
+\begin{table}[htbp]
+    \centering
+    \caption{控制屏障與參考調整比較（各二十條路線）}
+    \label{tab:ch4_navigation_ablation}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        配置 & 到達 & \shortstack{無碰撞\\到達}
+        & \shortstack{平均最小\\淨空（m）}
+        & \shortstack{平均防護\\介入比例} \\
+        \hline
+        完整方法 & $20$ & $18$ & $0.122$ & $0.318$ \\
+        移除 CBF & $19$ & $14$ & $0.024$ & $0.396$ \\
+        移除參考調整 & $19$ & $15$ & $0.064$ & $0.383$ \\
+        僅速度調整 & $18$ & $17$ & $0.119$ & $0.333$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+移除 CBF 後，每條路線最小淨空的成對中位差為 $-0.061$ m，
+$p=0.014$；防護介入比例增加約 $6.2$ 個百分點，$p=0.003$。
+這表示在共用防護下，QP 內的 CBF 有助於減少較晚才由執行防護修正命令的情形。
+移除參考調整後，行人 $0.5$ m 內停留時間的成對中位增量約 $4.6$ s，
+$p=0.014$，防護介入比例亦增加約 $4.2$ 個百分點，$p=0.002$。
+其效果反映交會時機與接近行人過程的改變。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/n2_navigation_ablation.png}
+    \caption{導航模組比較：
+    (a) 各路線最小淨空的平均；(b) 原始掃描防護介入比例的平均。
+    各配置使用相同二十條路線，外層防護皆啟用。}
+    \label{fig:ch4_navigation_ablation}
+\end{figure}
+
+僅保留速度調整與完整配置之間，未觀察到顯著差異；
+本資料不足以主張側移帶來獨立改善。
+各配置的到達與無碰撞到達二元結果，配對檢定亦未達顯著，
+表示二十條路線及有限事件數對此類差異的鑑別力不足。
+本節結論限於 CBF 與參考調整在所測路線、共用防護下的效果，
+不將障礙速度估測或每一個候選設計皆解讀為已獨立驗證有效。
+
+% ==================================================
+% 4.4 全身協同操作策略比較
+% ==================================================
+\section{全身協同操作策略比較}
+% 保留既有第五章對本節的相容引用鍵。
+\label{sec:wholebody_horizon_comparison}
+\label{sec:wholebody_operation_strategy_comparison}
+
+本節以完整住宅流程比較兩種操作策略，
+分析同一全身控制器下，移動中操作與嚴格停車操作的時間差異。
+
+\subsection{一般與受限空間之比較設計}
+\label{subsec:wholebody_coordination_tracking}
+
+兩種操作策略使用相同住宅格局與任務順序，關閉行人，
+並設定十組不同的茶几圓柱位置。
+一般空間保留原配置；受限空間另在茶几西側、抽屜櫃前與門的臥室側，
+各放置兩個 $0.4\times0.4\times0.5$ m 方盒。
+操作區域通道寬度為 $0.75$ m，
+相較約 $0.60$ m 車寬，兩側名目餘量各約 $0.075$ m。
+此配置在正式比較前由開發測試調整至兩策略皆有可行通路，
+因此用於比較此可通行的受限配置，不代表所有窄通道條件。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth,height=0.55\textheight,keepaspectratio]{figsrc/ch04/w1_constrained_layout.png}
+    \caption{操作策略比較之受限空間配置。
+    相較一般空間增加六個方盒，兩種操作策略使用相同場景；
+    圖中門扇以關閉位置示意。}
+    \label{fig:ch4_w1_constrained_layout}
+\end{figure}
+
+兩種策略在一般與受限空間中，均採相同的十組物件位置配置進行配對比較，
+各組條件的執行順序交錯安排。
+每組選取一筆完整完成任務的紀錄，分析任務與各階段所需時間。
+
+\subsection{完整任務時間與分段節省}
+\label{subsec:moving_parked_drawer_strategy}
+
+\cref{tab:ch4_moving_parked_drawer_results}顯示，
+一般空間中，移動中操作與停車操作的平均任務時間分別為 $319.2$ 與 $375.6$ s，
+成對平均差為 $-56.3$ s，相對縮短約 $15.0\%$。
+受限空間的平均時間分別為 $327.6$ 與 $380.1$ s，
+成對平均差為 $-52.5$ s，相對縮短約 $13.8\%$。
+兩空間皆為十對移動中操作較快，Wilcoxon 檢定皆約 $p=0.002$。
+
+\begin{table}[htbp]
+    \centering
+    \caption{成功任務之操作策略比較（每空間十對）}
+    \label{tab:ch4_moving_parked_drawer_results}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        空間 & 移動中操作（s） & 停車操作（s） & \shortstack{成對平均差（s）\\移動中操作\\減停車操作} & 縮短比例 \\
+        \hline
+        一般 & $319.2\pm1.3$ & $375.6\pm1.0$ & $-56.3$ & $15.0\%$ \\
+        受限 & $327.6\pm2.0$ & $380.1\pm1.3$ & $-52.5$ & $13.8\%$ \\
+        \hline
+    \end{tabular}
+    \par\smallskip
+    \footnotesize 數值為平均 $\pm$ 樣本標準差；差值由未四捨五入的成對資料計算。
+    \endgroup
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figsrc/ch04/w1_paired_mission_time.png}
+    \caption{兩種操作策略之完整任務時間。
+    每點為一筆完成任務的紀錄，灰線連接相同空間與物件配置下的兩種操作策略；
+    各空間均包含十組配對。}
+    \label{fig:ch4_moving_parked_drawer_comparison}
+\end{figure}
+
+為辨識時間差來源，將操作流程依事件分為開門、圓柱取放收納、
+開抽屜取筆收納、關抽屜及回程開關門五段。
+分段包含其間導航及等待，五段合計不含關門後返回起點的剩餘時間。
+\cref{tab:ch4_w1_stage_times}與
+\cref{fig:ch4_w1_stage_savings}顯示，
+主要時間差出現在抽屜取筆及圓柱取放，
+因這些階段包含多次接近、展臂、放置與收臂，
+移動中操作可將其中部分動作與底盤行進重疊。
+
+\begin{table}[htbp]
+    \centering
+    \caption{兩種操作策略各階段之平均時間（s）}
+    \label{tab:ch4_w1_stage_times}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        階段 & \shortstack{一般空間\\移動中操作} & \shortstack{一般空間\\停車操作} & \shortstack{受限空間\\移動中操作} & \shortstack{受限空間\\停車操作} \\
+        \hline
+        開門 & $27.5$ & $35.2$ & $27.4$ & $35.6$ \\
+        圓柱取放收納 & $58.6$ & $73.0$ & $63.8$ & $75.9$ \\
+        開抽屜取筆收納 & $77.9$ & $101.7$ & $80.5$ & $101.9$ \\
+        關抽屜 & $21.1$ & $24.7$ & $20.9$ & $24.7$ \\
+        回程開關門 & $109.1$ & $115.1$ & $110.0$ & $116.1$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/w1_stage_time_savings.png}
+    \caption{各操作階段由停車操作改用移動中操作的平均節省時間。
+    正值表示移動中操作較快；差值由相同情境的成對時間計算。}
+    \label{fig:ch4_w1_stage_savings}
+\end{figure}
+
+一般空間抽屜段平均節省約 $23.8$ s，圓柱段約 $14.4$ s；
+受限空間分別約為 $21.4$ 與 $12.1$ s。
+受限空間對移動中操作的圓柱段增加約 $5.2$ s，對停車操作增加約 $2.9$ s，
+顯示家具附近通路改變會影響移動中接近所能利用的運動重疊。
+結果支持此配置下的任務效率收益，並未單獨證明追蹤誤差、
+平順度或所有可達構型同時改善。
+
+\subsection{策略比較之解讀範圍}
+\label{subsec:wholebody_strategy_scope}
+
+本節的兩種策略共用全身控制方法，因此其時間差主要反映任務運動安排，
+不能用來判定預測控制優於其他全身控制器。
+嚴格停車亦包含額外的停穩與收臂等待，
+這些等待是所定義策略的一部分，需與「固定底盤直接完成局部操作」區分。
+
+本節結果限於完成任務案例的效率比較。
+外部控制配置與代表案例的操作終態，於下一節另行分析。
+
+% ==================================================
+% 4.5 住宅場景整合任務與控制配置比較
+% ==================================================
+\section{住宅場景整合任務與控制配置比較}
+\label{sec:residential_integrated_task}
+
+本節將相同任務擴展至兩種住宅格局與有、無行人條件，
+比較移動中操作、停車操作與反應式控制。
+本節先說明場景及基線差異，再討論完成任務的時間與代表案例終態。
+
+\subsection{格局、行人與外部基線配置}
+\label{subsec:residential_visual_door_passage}
+
+格局一為原住宅配置；格局二保留外殼與門資產，
+但重新安排起點、茶几位置與接近側、抽屜櫃位置與朝向、
+客廳開口、五個未知物及四條行人路線。
+兩格局各包含有、無行人情形；無行人時仍保留未知物。
+有行人條件使用四位不主動讓路的腳本行人，
+速度為住宅預設腳本的 $0.75$ 倍。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/e0_layouts.png}
+    \caption{兩種住宅格局與行人路線。
+    格局二使用正式實驗的修訂後開口；
+    行人路線僅於有行人條件啟用，無行人時保留其餘場景物件。}
+    \label{fig:ch4_residential_scene_layout}
+\end{figure}
+
+格局二未用於控制參數調整，但其初版在試跑後調整過一次客廳開口位置，
+以改善抽屜接近通路；初版資料不納入正式統計。
+因此本節將其解讀為另一經試跑確認的格局，
+不宣稱是完全未觀察過場景的盲測泛化結果。
+
+反應式控制的 QP 以當下末端誤差、全身雅可比、關節限制與速度界求解，
+無與移動中操作相同的多步狀態預測。
+為使用共同任務流程，其非接觸接近段伺服至參考序列約 $0.2$ s 的近處位姿，
+底盤追蹤共同導航參考；關節定義的收納、收臂段則使用關節參考伺服。
+實驗使用的伺服增益為 $4$，到達門檻為 $1$ mm 與 $0.5^\circ$，
+這些均為本框架的移植設定。
+
+反應式控制借用本研究辨識的設定點追蹤模型，並共用導航防護及執行前幾何檢查；
+但其全身 QP 未加入與移動中操作相同的家具、連桿避碰及接觸位姿限制。
+接近目標時降低可操作度與底盤朝向等零空間項的作用，接觸階段則停用這些項；
+階段銜接所需的後續序列由共同參考產生，不是反應式控制求得的多步最佳化預測。
+這些差異使比較屬於「相同任務框架下的兩套控制配置」，
+而非原作平台性能的重現或預測時域的單獨比較。
+
+\subsection{成功任務之時間比較}
+\label{subsec:residential_task_completion}
+
+各格局與行人條件均設定十組圓柱位置，時間比較僅使用完成任務的紀錄。
+格局二有行人的反應式控制包含八個可用完成樣本，
+與其他策略比較時，僅使用相同情境下雙方皆完成任務的紀錄。
+
+\begin{table}[htbp]
+    \centering
+    \caption{住宅整合任務各條件之成功時間（s）}
+    \label{tab:ch4_residential_strategy_times}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        條件 & \shortstack{移動中\\操作} & \shortstack{停車\\操作} & \shortstack{反應式\\控制} & \shortstack{反應式控制\\樣本數} \\
+        \hline
+        格局一無行人 & $319.2\pm1.3$ & $375.6\pm1.0$ & $320.8\pm1.8$ & $10$ \\
+        格局一有行人 & $355.8\pm13.6$ & $379.4\pm2.5$ & $358.8\pm17.7$ & $10$ \\
+        格局二無行人 & $338.1\pm1.4$ & $391.4\pm1.4$ & $338.4\pm2.0$ & $10$ \\
+        格局二有行人 & $344.2\pm2.6$ & $410.0\pm9.3$ & $346.7\pm11.8$ & $8$ \\
+        \hline
+    \end{tabular}
+    \par\smallskip
+    \footnotesize 數值為平均 $\pm$ 樣本標準差；移動中操作、停車操作每列各十筆完成紀錄。
+    \endgroup
+\end{table}
+
+\cref{tab:ch4_residential_paired_time}列出成對差值。
+移動中操作相較停車操作，在四條件的平均時間差為 $-23.6$ 至 $-65.8$ s。
+三種條件皆為十對移動中操作較快；格局一有行人則為九對較快、一對慢 $2.4$ s。
+其中較慢的案例顯示，任務較早推進亦會改變與行人的交會時機，
+移動中操作的時間收益不是每一個有行人案例皆成立。
+
+\begin{table}[htbp]
+    \centering
+    \caption{住宅整合任務成功紀錄之成對時間差}
+    \label{tab:ch4_residential_paired_time}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c c}
+        \hline
+        條件 & \shortstack{移動中操作\\減停車操作（s）} & $p$ & \shortstack{反應式控制\\減移動中操作（s）} & $p$ & \shortstack{反應式控制\\配對數} \\
+        \hline
+        格局一無行人 & $-56.3$ & $0.002$ & $1.6$ & $0.084$ & $10$ \\
+        格局一有行人 & $-23.6$ & $0.006$ & $3.0$ & $0.922$ & $10$ \\
+        格局二無行人 & $-53.3$ & $0.002$ & $0.3$ & $0.492$ & $10$ \\
+        格局二有行人 & $-65.8$ & $0.002$ & $2.1$ & $0.844$ & $8$ \\
+        \hline
+    \end{tabular}
+    \par\smallskip
+    \begin{minipage}{0.94\textwidth}
+        \footnotesize
+        差值為相同情境下配對完成案例的平均差；$p$ 採 Wilcoxon 檢定。
+        格局二有行人的反應式控制減移動中操作僅使用八組配對完成案例，
+        不等於前表兩組不同集合平均數之差。
+    \end{minipage}
+    \endgroup
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figsrc/ch04/e0_successful_mission_time.png}
+    \caption{住宅整合任務之成功時間分布。
+    每點為一筆完成任務的紀錄，短橫線為該組平均；
+    格局二有行人的反應式控制包含八個樣本。}
+    \label{fig:ch4_residential_strategy_comparison}
+\end{figure}
+
+反應式控制相對移動中操作的四條件成功時間均未達顯著差異，
+故本資料沒有支持移動中操作在成功任務時間上優於此移植配置的結論。
+本研究方法與反應式控制都允許底盤及手臂運動重疊，成功時間亦皆較停車操作短，
+與前節所觀察之運動重疊可縮短任務時間的結果一致。
+上述結果限於完成任務案例的時間比較，不能據此推論整體可靠性。
+控制配置與任務幾何條件的關係於第 4.6 節討論。
+
+\subsection{代表案例之任務銜接與終態}
+\label{subsec:residential_mobile_cylinder_storage}
+\label{subsec:residential_drawer_marker_storage}
+\label{subsec:residential_return_door_closing}
+
+以格局一有行人條件下的一筆移動中操作紀錄為代表案例，
+完整任務時間為 $343.8$ s。
+\cref{fig:ch4_residential_mission_timeline}呈現底盤軌跡、
+平移速度與六軸關節角；操作事件在時間圖上以虛線標記。
+機器人依序開門穿過、取放圓柱、開抽屜取筆收納、關抽屜，
+最後回程操作門扇並返回起點。
+底盤速度與手臂構型在多個階段同時改變，
+說明此案例的任務銜接不要求每次手臂動作皆先完整停止底盤。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth,height=0.62\textheight,keepaspectratio]{figsrc/ch04/e0_representative_motion.png}
+    \caption{住宅整合任務代表案例之全身運動：
+    (a) 底盤世界座標軌跡；(b) 由位姿量測差分取得的平移速度；
+    (c) 六軸關節角。
+    虛線依序標記開門完成、兩次收納、關抽屜與回程關門事件。}
+    \label{fig:ch4_residential_mission_timeline}
+\end{figure}
+
+\cref{tab:ch4_residential_terminal_states}核對同次紀錄的終態。
+兩個物件在解除固定連接後落入收納盒，
+其終態以盒體所屬 \texttt{base\_link} 座標表示。
+底盤返回偏差約 $0.260$ m，門角約 $2.10^\circ$，
+抽屜剩餘開度約 $3.06$ mm。
+這些數值描述單一案例的幾何品質，不能取代全部樣本的誤差分布。
+
+\begin{table}[htbp]
+    \centering
+    \caption{住宅整合任務代表案例之任務終態}
+    \label{tab:ch4_residential_terminal_states}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.22\textwidth} p{0.40\textwidth} p{0.25\textwidth}}
+        \hline
+        項目 & 量測結果 & 判讀 \\
+        \hline
+        圓柱中心 & $(-0.128,\ 0.023,\ 0.301)$ m & 位於收納範圍 \\
+        筆狀物中心 & $(-0.221,\ 0.031,\ 0.299)$ m & 位於收納範圍 \\
+        抽屜剩餘開度 & $3.06$ mm & 接近關閉位置 \\
+        門扇角度 & $2.10^\circ$ & 接近關門參考 \\
+        返回位置偏差 & $0.260$ m & 小於 $0.60$ m \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+收納判定使用物件中心與盒體範圍，
+不等同對物件完整外形、盒內堆疊或摩擦抓持的驗證。
+視覺觀測支援操作目標生成，但門角進度與部分機構狀態仍使用執行端回授，
+亦不將此案例稱為完全未知機構下的純視覺操作。
+
+% ==================================================
+% 4.6 計算效能、失敗案例與研究限制
+% ==================================================
+\section{計算效能、失敗案例與研究限制}
+\label{sec:performance_failures_limits}
+
+本節由控制更新耗時、未完成原因與驗證範圍，
+說明前述模型與任務結果可支持的結論。
+
+\subsection{控制更新耗時與實機移轉}
+\label{subsec:solver_timing_deadline_analysis}
+
+住宅任務同時執行物理模擬、感知、規劃與控制。
+以第 4.5 節代表案例的門把接近與開門階段為例，
+由狀態送入至控制結果取得的耗時如\cref{tab:ch4_control_runtime}。
+此量測包含模型與參考處理、求解及幾何核對，
+範圍大於單一次 QP 求解，兩者不混稱。
+
+\begin{table}[htbp]
+    \centering
+    \caption{住宅整合任務代表案例之控制更新耗時（ms）}
+    \label{tab:ch4_control_runtime}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        階段 & 更新次數 & 中位數 & 第 $95$ 百分位數 & 最大值 \\
+        \hline
+        門把接近 & $366$ & $13.3$ & $29.2$ & $33.4$ \\
+        開門 & $189$ & $41.0$ & $54.9$ & $59.2$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+開門的第 $95$ 百分位耗時超過 $50$ ms 控制週期，
+表示此案例仍有較高的計算負擔。
+整次模擬的模擬時間／主機時間比約為 $0.599$，
+且執行時使用分階段配速，故本章不主張已達成一倍速實機閉迴路控制。
+後續需於實際處理器、感測與致動介面下，
+同時驗證計算耗時、命令延遲與實際追蹤，而非僅提高模擬播放速度。
+
+\subsection{任務失敗與配置差異}
+\label{subsec:error_sources_failure_analysis}
+
+移動中操作的受限情形包含關抽屜夾持偏離、筆的可達性不足、
+行人接觸，以及開門求解與幾何檢查未通過等。
+這些案例反映底盤與手臂同時運動時，仍須兼顧接近時機與幾何餘量。
+
+反應式控制亦出現家具旁淨空不足、停於安全層邊界及抓持條件不成立等情形，
+如\cref{tab:ch4_residential_failure_categories}所示。
+末端位姿追蹤與共同底盤參考，未必能同時滿足所有下游幾何條件。
+
+\begin{table}[htbp]
+    \centering
+    \caption{反應式控制之操作受限情形與幾何原因}
+    \label{tab:ch4_residential_failure_categories}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.32\textwidth} p{0.57\textwidth}}
+        \hline
+        觀察情形 & 幾何條件與影響 \\
+        \hline
+        茶几與門旁淨空不足
+        & 預測停止位置未滿足 $100$ mm 底盤淨空，無法通過接近檢查 \\
+        停於安全層邊界
+        & 防護限制與目標接近需求不相容，無法繼續推進 \\
+        回程門把夾持偏離
+        & 手指掃動門把，未建立操作所需的夾持狀態 \\
+        運送持物條件不成立
+        & 未持續滿足持物狀態判定，影響後續收納 \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+反應式控制的全身 QP 未包含與移動中操作相同的家具避障與接觸限制，
+因此其末端追蹤仍須與任務幾何條件共同檢查。
+前述情形描述的是本研究移植配置與共用幾何檢查之間的關係，
+不將防護拒絕的案例直接視為已發生碰撞。
+本資料亦無法分離預測時域、避障列、參考追蹤與命令換算的個別貢獻，
+不據此推論 Holistic 原作在其他平台上的表現。
+
+\subsection{方法適用範圍與研究限制}
+\label{subsec:method_scope_limitations}
+
+\cref{tab:ch4_evidence_scope_limits}彙整本章證據範圍。
+手臂模型的低預測誤差支持位置介面的追蹤建模，
+導航比較支持所測配置的到達與間距表現；
+操作策略與住宅整合任務的比較則顯示移動中操作在成功任務中的時間收益，
+並說明操作受限情形與計算成本。
+
+\begin{table}[htbp]
+    \centering
+    \caption{本章實驗證據與主要限制}
+    \label{tab:ch4_evidence_scope_limits}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.17\textwidth} p{0.34\textwidth} p{0.38\textwidth}}
+        \hline
+        項目 & 已驗證內容 & 適用範圍與限制 \\
+        \hline
+        手臂模型 & 三構型區域之短時離線預測
+        & 無負載與固定驅動增益；區域偏置不等同線上估測精度 \\
+        動態導航 & 四方法共同情境與模組比較
+        & 部分情境依第一輪結果調整；行人為腳本幾何模型 \\
+        操作效率 & 一般／受限空間與兩格局的成功時間
+        & 僅分析完成任務案例，不據此推估整體可靠性 \\
+        反應式控制 & 共用任務框架下的移植配置
+        & 借用設定點模型，限制列與原作及本研究配置均有差異 \\
+        感知與抓持 & 模擬影像導引與固定連接下的操作
+        & 未驗證實體影像域差異、摩擦抓持與滑移可靠性 \\
+        控制實現 & 狀態回授、模型預測與幾何檢查的整合
+        & 分階段模擬配速，未完成一倍速實機控制驗證 \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+本章未以尚未完成完整配對彙整的個別設計消融資料，
+主張偏置觀測、TCP 積分或多步時域各自改善完整任務表現。
+同樣地，住宅整合任務只有兩個格局，額外格局又經一次通路調整，
+仍不足以代表任意住宅、任意物件位置或人機互動情境。
+實機移轉需重新辨識位置伺服與延遲，
+補入相機標定、定位漂移、量測雜訊及接觸不確定性，
+再以固定比較條件檢查控制精度、完成情形與實際計算能力。
+
+本章據此將成果界定為：
+在已說明的模擬配置與資料集合下，完成設定點動態建模、
+動態導航及住宅全身操作的整合驗證，
+並辨識時間效率、幾何可行性與任務完成之間的取捨。
