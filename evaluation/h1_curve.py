@@ -218,7 +218,7 @@ def main():
     for n in (1, 5, 10):
         both = [k for k in range(1, 11) if (n, k) in ok and (20, k) in ok]
         P[n] = dict(seeds=both, mission=wil([ok[(n, k)]['mission_s'] for k in both], [ok[(20, k)]['mission_s'] for k in both]))
-    out = dict(cells=S, paired_vs_20=P, partial=PART)
+    out = dict(cells=S, paired_vs_20=P, partial=PART, sys_runs=[r['run'] for r in rows if H1S.is_sys(r)])
     if '--json' in sys.argv:
         json.dump(out, open(sys.argv[sys.argv.index('--json') + 1], 'w'), ensure_ascii=False, indent=1)
     for n in NS:
