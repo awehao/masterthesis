@@ -1035,10 +1035,13 @@ QP、在途前推及停止檢查使用一致模型。
 \subsection{整體控制流程與演算法}
 \label{subsec:overall_control_algorithm}
 
-閉迴路如\cref{fig:ch3_wholebody_control_workflow}：
-任務層更新參考與限制，共用模型建立預測，
-底盤與手臂執行通過檢查的命令，並回授實際輸入與狀態。
-演算法\ref{alg:wholebody_predictive_control}整理控制更新的主要步驟。
+整體控制流程如\cref{fig:ch3_wholebody_control_workflow}所示。
+控制器根據目前狀態、觀測與命令歷程建立預測起點，
+更新同步參考及障礙預測，再求解全身最佳化問題。
+命令與預測軌跡通過限制及幾何檢查後執行；
+未通過時，依檢查通過的停止軌跡減速。
+實際輸入、位置設定點與量測狀態回授至下一控制週期。
+演算法\ref{alg:wholebody_predictive_control}整理上述主要步驟。
 
 % Keep the workflow and its pseudocode in one float.
 \newsavebox{\chThreeWorkflowAlgorithmBox}
@@ -1051,7 +1054,7 @@ QP、在途前推及停止檢查使用一致模型。
     \small
     \setstretch{1.0}
     \includegraphics[width=0.82\linewidth,height=0.38\textheight,keepaspectratio]{figsrc/ch03/wholebody_control_workflow.png}
-    \caption{全身預測控制之計算、命令核對與執行回授流程。}
+    \caption{全身模型預測控制之狀態更新、最佳化求解與執行回授流程。}
     \label{fig:ch3_wholebody_control_workflow}
 
     \vspace{0.5\baselineskip}
