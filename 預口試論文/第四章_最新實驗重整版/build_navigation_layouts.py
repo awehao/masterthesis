@@ -124,7 +124,7 @@ key.text(.02, .96, '圖例', fontsize=18, va='top', transform=key.transAxes)
 handles = [
     Patch(fc=COL['known'], label='已知牆體與靜態障礙'),
     Patch(fc='#f6dfd9', ec=COL['unknown'], hatch='////', label='未知靜態障礙'),
-    Line2D([], [], color=COL['route'], ls='--', lw=1.5, label='名目導航路線'),
+    Line2D([], [], color=COL['route'], ls='--', lw=1.5, label='預定導航路線'),
     Line2D([], [], color=COL['encounter'], marker='<', markevery=[0], lw=1.5,
            label='交會行人路段'),
     Line2D([], [], color=COL['background'], marker='<', markevery=[0], lw=1.2,

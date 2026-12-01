@@ -133,7 +133,7 @@ for ax in (av, aq):
         ax.text(tm, top, str(i), ha='center', va='bottom', fontsize=7.5, color='white',
                 bbox=dict(boxstyle='circle,pad=0.15', fc=MARK, ec='none'), clip_on=False)
 fig.legend(handles=[Line2D([], [], color=TRACK, lw=1.3, label='底盤軌跡'),
-                    Line2D([], [], color='.45', lw=.8, ls=':', label='名目參考速度 0.26 m/s')]
+                    Line2D([], [], color='.45', lw=.8, ls=':', label='參考速度 0.26 m/s')]
            + aq.get_legend_handles_labels()[0], loc='lower center', ncol=4, frameon=False,
            fontsize=9.5, bbox_to_anchor=(.5, 0), columnspacing=1.2, handlelength=1.6)
 for suffix in ['png', 'pdf', 'svg']:
@@ -142,6 +142,6 @@ for suffix in ['png', 'pdf', 'svg']:
 plt.close(fig)
 (HERE / 'figsrc/ch04/e0_representative_motion_來源.json').write_text(json.dumps(dict(
     run=r['run'], layout='A', events=EVENTS, marks_s=[round(x, 2) for x in marks],
-    speed='位姿差分（0.1 s 取樣）；名目參考 0.26 m/s，逐軸上限 0.2775 m/s，斜向合成可高於名目值',
+    speed='位姿差分（0.1 s 取樣）；參考速度 0.26 m/s，逐軸上限 0.2775 m/s，斜向合成可高於參考速度',
     orientation='平面圖座標：橫軸 y、縱軸 −x（與格局圖相同）'), ensure_ascii=False, indent=1) + '\n')
 print('Scene maps and representative trajectory regenerated in thesis style.')
