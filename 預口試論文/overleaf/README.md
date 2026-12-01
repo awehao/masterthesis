@@ -1,6 +1,6 @@
 # Overleaf 現行檔案與編輯方式
 
-**2026-12-01 晚：以 Overleaf 線上版為準（線上提交 4f7a789）同步本機；其後線上提交 4e6e1d3（刪四張圖、分割示例改實驗模型、第四章任務過程圖）已推送；線上提交 f76e101（第一章研究貢獻四點條列）已推送；線上提交 07f4970（第四章成本表、第三章流程圖與 3.7.4）已推送；本機提交（第三章小結精簡）待推送線上。** 線上檔名為 `00_abstract.tex`、`01_Introduction.tex`、`02_ExpermentalSystem.tex`、`03_ResearchMethodology.tex`、`04_ExperimentResults.tex`、`05_FutureWork.tex`、`thesis.bib`；本機分節稿依下表切分，同一章各檔依序相接與線上原檔逐字相同。同步前舊檔留存於 [歷史版本/Overleaf線上版同步前_20261201_185132](../歷史版本/Overleaf線上版同步前_20261201_185132)。
+**2026-12-01 晚：以 Overleaf 線上版為準（線上提交 4f7a789）同步本機；其後線上提交 4e6e1d3（刪四張圖、分割示例改實驗模型、第四章任務過程圖）已推送；線上提交 f76e101（第一章研究貢獻四點條列）已推送；線上提交 07f4970（第四章成本表、第三章流程圖與 3.7.4）已推送；本機提交（第三章小結精簡、門扇與抽屜合併俯視圖）待推送線上。** 線上檔名為 `00_abstract.tex`、`01_Introduction.tex`、`02_ExpermentalSystem.tex`、`03_ResearchMethodology.tex`、`04_ExperimentResults.tex`、`05_FutureWork.tex`、`thesis.bib`；本機分節稿依下表切分，同一章各檔依序相接與線上原檔逐字相同。同步前舊檔留存於 [歷史版本/Overleaf線上版同步前_20261201_185712](../歷史版本/Overleaf線上版同步前_20261201_185712)。
 
 - 新增 `01_03_literature_review.tex`（1.3.1–1.3.4）與 `02_problem_definition.tex`（2.5），第一、二章現已完整。
 - 未同步：`nthuvars.tex` 保留佔位（線上版含個人資料，不放入 repo）；`thesis_references.bib` 保留本機版，因其比線上 `thesis.bib` 多 Nav2、KLD-AMCL、Mask R-CNN 三筆 DOI 及 Du 等人較新的出版資訊。

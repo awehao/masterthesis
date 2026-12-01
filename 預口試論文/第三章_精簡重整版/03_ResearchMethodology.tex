@@ -883,14 +883,16 @@ $R_{a_h}(\cdot)$ 為繞 $a_h$ 的旋轉；門角參考由此轉成末端位姿�
 \end{equation}
 $\epsilon_c$ 分別設定位置與姿態容許量，$\mathcal I_c$ 為啟用步集合。
 此限制在開門配置中使用，不視為所有操作階段的共同硬限制。
-底盤與手臂配合把手運動的構型如\cref{fig:ch3_door_operation_sequence}。
+把手沿圓弧移動時，底盤配合移動以維持手臂可達，如\cref{fig:ch3_mechanism_operation_topview}(a)。
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch03/door_operation_sequence.png}
-    \caption{門扇操作之全身構型：
-    (a) 操作起始門角；(b) 門扇開啟後，底盤與手臂配合把手運動。}
-    \label{fig:ch3_door_operation_sequence}
+    \includegraphics[width=0.95\textwidth]{figsrc/ch03/mechanism_operation_topview.png}
+    \caption{門扇與抽屜操作之俯視示意：
+    (a) 把手繞鉸鏈 $p_h$ 沿圓弧由 $p_{H,0}$ 移至 $p_H(\phi)$；
+    (b) 把手沿滑軌方向 $a_d$ 平移開度 $\lambda$。
+    虛線底盤為操作起始位置，實線為操作中位置；尺寸為示意。}
+    \label{fig:ch3_mechanism_operation_topview}
 \end{figure}
 
 回程先由視覺重估門角與把手目標，關門採繞鉸鏈的共轉參考：
@@ -910,15 +912,7 @@ $\mathcal T_h$ 為繞鉸鏈的世界剛體變換，$\phi_r(t)$ 為關門的門�
     \label{eq:ch3_prismatic_handle_model}
 \end{equation}
 開關共用此模型，由 TCP 軸向位移估計進度，底盤同步調整手臂伸展程度。
-重新觀測把手後建立推回參考並保留行程餘量，構型如\cref{fig:ch3_drawer_operation_sequence}。
-
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch03/drawer_operation_sequence.png}
-    \caption{抽屜操作之全身構型：
-    (a) 抽屜初始位置；(b) 沿滑軌拉出後，底盤與手臂配合調整。}
-    \label{fig:ch3_drawer_operation_sequence}
-\end{figure}
+重新觀測把手後建立推回參考並保留行程餘量，如\cref{fig:ch3_mechanism_operation_topview}(b)。
 
 % ==================================================
 % 3.6.3 持物運送與收納之運動參考
