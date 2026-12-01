@@ -134,18 +134,21 @@ def kalman_cycle():
     ax.set(xlim=(0, 10), ylim=(0, 3))
     ax.axis("off")
     box(ax, 2.30, 1.65, 4.0, 1.45,
-        "Prediction\n"+r"$\hat{x}^{-}=F_o\hat{x}^{+}_{\rm prev}$"+"\n"+
-        r"$P^{-}=F_oP^{+}_{\rm prev}F_o^{\mathsf{T}}+Q$", 11)
+        "\n"+r"$\hat{x}_g^{-}=F\hat{x}^{+}_{g,\rm prev}$"+"\n"+
+        r"$P^{-}=FP^{+}_{\rm prev}F^{\mathsf{T}}+Q$", 11)
+    txt(ax, 2.30, 2.03, "狀態預測", 11, chinese=True)
     box(ax, 7.55, 1.65, 4.3, 1.45,
-        "Measurement update\n"+r"$r=y-H_o\hat{x}^{-}$"+"\n"+
-        r"$\hat{x}^{+}=\hat{x}^{-}+Kr$", 11)
+        "\n"+r"$r=y_g-H\hat{x}_g^{-}$"+"\n"+
+        r"$\hat{x}_g^{+}=\hat{x}_g^{-}+Kr$", 11)
+    txt(ax, 7.55, 2.03, "量測更新", 11, chinese=True)
     arrow(ax, (4.30, 1.65), (5.40, 1.65))
-    txt(ax, 4.85, 2.05, r"$\hat{x}^{-},P^{-}$", 11)
-    txt(ax, 7.55, 2.80, r"Measurement $y$", 11)
+    txt(ax, 4.85, 2.05, r"$\hat{x}_g^{-},P^{-}$", 11)
+    txt(ax, 7.30, 2.80, "群集中心量測", 11, chinese=True, ha="right")
+    txt(ax, 7.40, 2.80, r"$y_g$", 11, ha="left")
     arrow(ax, (7.55, 2.58), (7.55, 2.39))
     path(ax, [(7.55, .925), (7.55, .38), (2.30, .38)])
     arrow(ax, (2.30, .38), (2.30, .925))
-    txt(ax, 4.90, .43, r"$\hat{x}^{+},P^{+}$",
+    txt(ax, 4.90, .43, r"$\hat{x}_g^{+},P^{+}$",
         11, bbox=dict(fc="white", ec="none", pad=2))
     export(fig, "kalman_tracking_redrawn",
            "Original prediction/update cycle; Kalman (1960), Welch and Bishop (2004).")
@@ -263,7 +266,7 @@ def mask_architecture():
     arrow(ax, (2.00, 7.02), (2.00, 7.34))
     # Distinct inputs keep proposal coordinates separate from feature tensors.
     txt(ax, .30, 6.55, "(b)", 11, ha="left")
-    box(ax, 1.25, 5.93, 2.0, .80, "P2--P6\nfeatures", 11, fill=LIGHT)
+    box(ax, 1.25, 5.93, 2.0, .80, "P2–P6\nfeatures", 11, fill=LIGHT)
     box(ax, 4.00, 5.93, 2.9, .80, "RPN\n"+r"$2\times(3\times3)$ Conv", 10.7)
     box(ax, 7.48, 5.93, 3.15, .80, r"$1\times1$ Conv"+"\nObjectness / box", 10.7)
     box(ax, 10.65, 5.93, 2.05, .80, "NMS\nProposals", 11)
@@ -272,7 +275,7 @@ def mask_architecture():
     arrow(ax, (9.055, 5.93), (9.625, 5.93))
     # Detection branch. The v2 head has four Conv-BN-ReLU blocks and one FC.
     txt(ax, .30, 4.96, "(c)", 11, ha="left")
-    box(ax, 1.20, 4.13, 1.95, 1.05, "P2--P5\nfeatures", 11, fill=LIGHT)
+    box(ax, 1.20, 4.13, 1.95, 1.05, "P2–P5\nfeatures", 11, fill=LIGHT)
     box(ax, 3.73, 4.13, 2.45, 1.05, "RoIAlign\n"+r"$256\times7\times7$", 10.7)
     box(ax, 6.58, 4.13, 2.55, 1.05, r"$4\times$ Conv"+"\nFC 1024", 11)
     box(ax, 10.05, 4.13, 3.42, 1.05, "Class scores: 7\nBox offsets: "+r"$7\times4$", 10.7)
@@ -284,7 +287,7 @@ def mask_architecture():
     arrow(ax, (3.73, 5.14), (3.73, 4.655))
     # Mask branch uses detection boxes at inference, not raw proposal boxes.
     txt(ax, .30, 3.16, "(d)", 11, ha="left")
-    box(ax, 1.20, 2.28, 1.95, 1.05, "P2--P5\nfeatures", 11, fill=LIGHT)
+    box(ax, 1.20, 2.28, 1.95, 1.05, "P2–P5\nfeatures", 11, fill=LIGHT)
     box(ax, 3.73, 2.28, 2.45, 1.05, "RoIAlign\n"+r"$256\times14\times14$", 10.7)
     box(ax, 6.58, 2.28, 2.55, 1.05, r"$4\times$ Conv"+"\n"+r"$2\times2$ deconv", 10.7)
     box(ax, 10.05, 2.28, 3.42, 1.05, r"$1\times1$ Conv"+"\n"+r"$7\times28\times28$", 10.7)
