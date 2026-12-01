@@ -1,0 +1,178 @@
+{
+  "date": "2026-12-01",
+  "backup": "預口試論文/歷史版本/感測與視覺模型條件修正前_20261201_150543",
+  "scope": "依現有模型、資料索引、感測及回授程式修正論文條件，未執行模型推論、訓練或模擬。",
+  "model": {
+    "checkpoint": "evaluation/house_seg_ckpt/run3/best.pth",
+    "dataset_counts": {
+      "train": 8282,
+      "dev": 323,
+      "test": 1123
+    },
+    "class_frames_train": {
+      "door_handle": 2854,
+      "door_leaf": 4433,
+      "cylinder": 1016,
+      "drawer_handle": 1220,
+      "drawer_front": 1558,
+      "pen": 177
+    },
+    "validation": {
+      "iou": {
+        "door_handle": [
+          0.7074,
+          64
+        ],
+        "door_leaf": [
+          0.8188,
+          112
+        ],
+        "cylinder": [
+          0.8223,
+          70
+        ],
+        "drawer_handle": [
+          0.6532,
+          76
+        ],
+        "pen": [
+          0.8521,
+          13
+        ],
+        "drawer_front": [
+          0.8501,
+          105
+        ]
+      },
+      "fp_rate": {
+        "door_handle": 0.0734,
+        "door_leaf": 0.0474,
+        "cylinder": 0.0079,
+        "drawer_handle": 0.004,
+        "pen": 0.0065,
+        "drawer_front": 0.0229
+      },
+      "mean_iou": 0.784,
+      "it": 14000
+    },
+    "independent_test_evaluation_found": false,
+    "older_run1_validation_mean": 0.7541,
+    "illustration_checkpoint": "evaluation/house_seg_ckpt/run2/best.pth"
+  },
+  "pose_and_sensing": {
+    "raw_odometry": "simulator pose, without wheel-encoder drift model",
+    "navigation_pose": "AMCL/EKF map transform composed with simulator-derived odometry",
+    "isaac_wholebody_state": "physical base and joint configuration from execution state",
+    "laser_beams": 360,
+    "laser_hz": 10,
+    "range_m": [
+      0.12,
+      10
+    ],
+    "added_laser_noise": false
+  },
+  "checks": {
+    "tex_structure": true,
+    "table_columns": true,
+    "references_and_citations": true,
+    "figure_files": true,
+    "placeholder_scan": true,
+    "two_sensor_subsections_have_body": true,
+    "dataset_counts_from_indexes": true,
+    "per_class_validation_values": true,
+    "task_weight_and_batch_override_check": true,
+    "old_illustration_disclosed": true,
+    "existing_experimental_tables_unchanged": true,
+    "chapter3_current_source_unchanged": true
+  },
+  "manuscripts": {
+    "02_platform_and_interfaces.tex": {
+      "references": 3,
+      "figures": 2,
+      "sha256": "a549e0b006531d7d15ea97e1bfee6ec39e105892add1265ba436ad30b5288600"
+    },
+    "02_software_and_integration.tex": {
+      "references": 4,
+      "figures": 2,
+      "sha256": "82b582d9ce4e9e2c504856121d95da09474911ddee8a4713d249a8ac399d567b"
+    },
+    "02_workflow_and_recording.tex": {
+      "references": 2,
+      "figures": 2,
+      "sha256": "c00b1c300d3d5085eb8f0a0ca00d3fdb67a5de19d83ed9e95e774a7201c3f36f"
+    },
+    "04_ExperimentalResults.tex": {
+      "references": 21,
+      "figures": 11,
+      "sha256": "39d0253afbfd13bd64df934e907b1c5985310f0b58e2b144ad715f8778538724"
+    },
+    "05_Conclusions.tex": {
+      "references": 7,
+      "figures": 0,
+      "sha256": "dc01b40f920f222fed1530edc45a510f579cfa5203a62be1bbb114ac44959ffd"
+    }
+  },
+  "sources": [
+    {
+      "path": "evaluation/house_seg_ckpt/run3/meta.json",
+      "sha256": "81b153b92517a7a7aa28e4fe097c1f072914de38e970eff3e0e0c2e81c0683ee"
+    },
+    {
+      "path": "evaluation/house_seg_ckpt/run3/best_dev.json",
+      "sha256": "b42114fc547886ace5418ed39cbf6c236bc6afbc956a5ad9647e3dfec84a05dc"
+    },
+    {
+      "path": "evaluation/house_seg_ckpt/run1/best_dev.json",
+      "sha256": "cc64404ed95b9d0ded71d9b1f383e4d229e77663a13a5d9773e8cd2e478a1604"
+    },
+    {
+      "path": "mission/config/task.env",
+      "sha256": "4516b5f3e1776071f11102a7adf14a0c9c7525d1c2b769648835c8b26a252425"
+    },
+    {
+      "path": "mission/launch/run_isaac.sh",
+      "sha256": "c49cc351770e2117df0491211505c0105ca959fde9f42aa528e22920ea07289d"
+    },
+    {
+      "path": "evaluation/run_w1.sh",
+      "sha256": "1c672ecc3c97f70fb96d08a00589135168a31b1bfc4825f6052943f0ddf01138"
+    },
+    {
+      "path": "evaluation/run_e0.sh",
+      "sha256": "246d2e3ff48bc8e4649a9119d9967c61a5ec767ea33c85b6d1f861b445fa2bbd"
+    },
+    {
+      "path": "evaluation/isaac_m8_house_d2.py",
+      "sha256": "43c3e07e10f19d4833b5effcede76aaa01983ebbfe3b8e7485009862813d1155"
+    },
+    {
+      "path": "evaluation/motm_dry/world_d2_node.py",
+      "sha256": "6d927b4a87284e9add7f069721fe25c64ea7ca3f43ac614e7b16c6966e838421"
+    },
+    {
+      "path": "src/my_omnibot_description/launch/omni_bot_dynamic.launch.py",
+      "sha256": "e54c24c2b093153820fa66ec4369447d84b3615d7f2e756377c8c6ef533855e2"
+    },
+    {
+      "path": "src/my_omnibot_description/urdf/lidar.xacro",
+      "sha256": "86a14d60147272fcba678e258429b7ad4a005187f5ae3acf8230cf4d6e265841"
+    },
+    {
+      "path": "src/my_omnibot_description/urdf/omni_bot.urdf.xacro",
+      "sha256": "87a540decff9d13cb1dddfafc7b68967f3db27de1c56b93f7729914b834800e3"
+    },
+    {
+      "path": "預口試論文/overleaf/figsrc/ch02/mask_examples_evidence.json",
+      "sha256": "72730eff412e0ee7cd613edf63ac1eb9ecb7165984c062d2772c2dbeb5646379"
+    }
+  ],
+  "gpu_inference_executed": false,
+  "pending": "現用模型獨立測試集評估；依使用者要求待 H1 完成後另行處理。",
+  "tex_compilers": {
+    "xelatex": null,
+    "latexmk": null,
+    "tectonic": null,
+    "pdflatex": null
+  },
+  "tex_compilation": "not run: no TeX engine available"
+}

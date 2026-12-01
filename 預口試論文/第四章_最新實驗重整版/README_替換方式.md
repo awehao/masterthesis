@@ -22,7 +22,7 @@
 1. 以本版完整稿取代原第四章。不要同時載入 `sections/` 的分節副本，以免重複計數與標籤。
 2. 上傳 `figsrc/ch04/`。正文引用 11 張 PNG，另附 PDF、SVG 圖源。保留此相對路徑。
 3. 將 [第四章_參考文獻_完整.bib](第四章_參考文獻_完整.bib) 的七筆引用依鍵名去重併入專案書目。此工作區已更新唯一主檔 `overleaf/thesis_references.bib`，不要在同一編譯中重複載入兩份條目。
-4. 使用既有 XeLaTeX 論文主檔與導言。第四章沿用 `graphicx`、`amsmath`、`cleveref` 等既有設定，並引用第三章的 `eq:ch3_arm_parameter_identification`；本包不是獨立完整論文專案。
+4. 使用既有 XeLaTeX 論文主檔與導言。第四章沿用 `graphicx`、`amsmath`、`cleveref` 等既有設定，並引用第二章的 `tab:mask_dataset_split`、`tab:mask_class_iou`，以及第三章的 `eq:ch3_arm_parameter_identification`；本包不是獨立完整論文專案。
 
 新加入的文獻鍵為 `haviland2022holistic`，出版資訊已對照 [作者專頁](https://jhavl.github.io/holistic/) 與 [論文頁](https://arxiv.org/abs/2109.04749)。其餘六筆原已存在於全論文書目。
 
@@ -68,3 +68,5 @@ python3 預口試論文/第四章_最新實驗重整版/build_figures.py
 本版以物件位置配置與相同情境的配對案例說明比較條件，正文及圖表省略情境生成的內部設定與編號。
 
 三種導航布局圖以 `build_navigation_layouts.py` 讀取正式場景的牆體、障礙及行人路段重繪；圖檔為 `figsrc/ch04/navigation_layouts.png`，另附 PDF、SVG。來源檔案與雜湊見 `navigation_layouts_sources.json`。
+
+位姿與感測修訂：4.1.1 已區分導航 AMCL/EKF 與 Isaac 全身控制的物理狀態回授，並明寫理想里程及無雜訊雷射。住宅分割模型依任務設定與保存紀錄核對，資料為 8282／323／1123 張、驗證平均 IoU 0.7840；獨立測試集結果尚待補充。詳見 `sensor_model_conditions.json`。
