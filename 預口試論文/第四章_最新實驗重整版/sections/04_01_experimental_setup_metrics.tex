@@ -96,6 +96,37 @@ Gazebo 採未另設雜訊模型的模擬雷射。
     \endgroup
 \end{table}
 
+手臂與末端的成本參數如\cref{tab:ch4_arm_cost_settings}。
+末端位置權重於接近與搬移段取較小值，於抓持確認與機構操作段提高；
+手臂輸入與命令差分依第三章取 $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$，
+構型引導僅於指定階段啟用。
+
+\begin{table}[htbp]
+    \centering
+    \caption{住宅任務操作階段之手臂與末端成本參數}
+    \label{tab:ch4_arm_cost_settings}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.28\textwidth} p{0.16\textwidth} p{0.45\textwidth}}
+        \hline
+        項目 & 設定 & 使用階段 \\
+        \hline
+        末端位置權重 $w_p$ & $50$ & 接近與手臂展開、穿門收臂、收納搬移等非接觸段 \\
+         & $200$ & 抓持確認、開門、拉開抽屜與觀察、回程關門；圓柱到站後於 $1$ s 內由 $50$ 平順增至 $200$ \\
+        末端姿態權重 $w_R$ & $25$ & 各操作階段 \\
+        手臂輸入權重係數 $w_a$ & $0.05$ & 各操作階段 \\
+        命令差分權重係數 $w_s$ & $0.05$ & 各操作階段 \\
+        設定點變化率上限 $\bar u_a$ & $1.0$ rad/s & 各軸；亦為上述權重的正規化尺度 \\
+        設定點變化率之變化上限 & $19.98$ rad/s$^2$ & 各軸，相當於每控制週期 $1.0$ rad/s \\
+        構型引導權重 $\kappa_j$ & $2.0$ & 門把接近之分支引導、圓柱接近之關節內插展開 \\
+         & $5.0$ & 收納搬移、抽屜觀察、回程關門前之手臂展開 \\
+         & 未啟用 & 其餘階段（含抽屜把手接近） \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
 本章由手臂模型驗證、導航比較、操作策略比較與住宅整合任務四個面向分析，
 如\cref{tab:ch4_comparison_design}所示。
 導航實驗分別比較不同方法與避障模組；操作策略比較固定住宅格局，

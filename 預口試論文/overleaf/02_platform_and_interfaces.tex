@@ -5,6 +5,41 @@
 \section{移動機械臂平台}
 \label{sec:robot_platform}
 
+本研究之移動機械臂由四輪十字配置全向底盤、UFACTORY Lite 6 六軸機械臂與平行夾爪組成，主要規格如\cref{tab:robot_platform_specs}。手臂與夾爪列出製造商官方規格\cite{ufactorylite6specs}；底盤幾何、關節範圍與驅動參數則為本研究模型及模擬設定，兩者分別標示。
+
+\begin{table}[htbp]
+    \centering
+    \caption{移動機械臂平台主要規格}
+    \label{tab:robot_platform_specs}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabular}{p{0.13\textwidth} p{0.27\textwidth} p{0.33\textwidth} p{0.16\textwidth}}
+        \hline
+        組件 & 項目 & 數值 & 來源 \\
+        \hline
+        全向底盤 & 構型 & 四輪十字配置，相鄰輪夾角 $90^{\circ}$ & 模擬設定 \\
+         & 車身碰撞外形 & 圓柱，半徑 $0.30$ m & 模擬設定 \\
+         & 輪半徑 $r_w$；車心至輪心 $L$ & $0.05$ m；$0.245$ m & 模擬設定 \\
+         & 輪速上限 $\bar\omega_w$；輪加速度上限 $\bar a_w$ & $5.55$ rad/s；$125$ rad/s$^2$ & 控制設定 \\
+         & 平移與偏航速度 & 名目參考 $0.26$ m/s；逐軸上限 $0.2775$ m/s；偏航 $1.13$ rad/s & 控制設定 \\
+        \hline
+        六軸機械臂 & 型號 & UFACTORY Lite 6 & 官方 \\
+         & 最大負載；本體重量 & $600$ g；$8$ kg & 官方 \\
+         & 笛卡兒工作範圍 & $X$、$Y$：$\pm440$ mm；$Z$：$-165$ 至 $683.5$ mm & 官方 \\
+         & 重複定位精度 & $\pm0.5$ mm & 官方 \\
+         & 最高關節速度；最高末端速度 & $180^{\circ}$/s；$500$ mm/s & 官方 \\
+         & 關節範圍 & J1、J4、J6：$\pm168.2^{\circ}$；J2：$\pm140.0^{\circ}$；J3：$-3.5^{\circ}$ 至 $168.2^{\circ}$；J5：$\pm114.0^{\circ}$ & 模擬設定（URDF） \\
+         & 位置驅動增益 & $k_p=600$、$k_d=60$ & 模擬設定 \\
+        \hline
+        平行夾爪 & 型號 & UFACTORY Gripper Lite & 官方 \\
+         & 行程；夾持力；重量 & $16$ mm；$5$ N；$290$ g & 官方 \\
+         & 模擬手指 & 兩指各 $0$ 至 $8.9$ mm 平移，驅動力上限 $5$ N & 模擬設定（URDF） \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
 % ==================================================
 % 2.1.1 全向移動底盤
 % ==================================================
