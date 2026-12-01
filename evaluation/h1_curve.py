@@ -71,6 +71,29 @@ def motion_stats(run):
     return out
 
 
+def pen_x(run):
+    """筆位置估計 x（抽屜開好後俯視融合；layout A 抽屜朝 +x，x 越負＝筆越往抽屜深處滑）。"""
+    import re
+    for nm in ('run.log', 'sup.log'):
+        p = os.path.join(HERE, 'runs', f'm8house_d2_unified_{run}', nm)
+        if os.path.exists(p):
+            m = re.search(r'"what": "dr_marker_estimate", "c_od": \[([-0-9.]+)', open(p, errors='replace').read())
+            if m:
+                return float(m.group(1))
+    return None
+
+
+def reached(r):
+    """走到哪一段：最後一個完成的操作段（W1.OPS 順序）。"""
+    last = '未完成任何段'
+    for op in OPS:
+        if r['ops'].get(op, {}).get('state') == '完成':
+            last = op
+        else:
+            break
+    return last
+
+
 def pct(a, q):
     return float(np.percentile(a, q)) if len(a) else None
 
@@ -122,7 +145,9 @@ def main():
                              max=float(allc.max()) if len(allc) else None, over50=float((allc > 50).mean()) if len(allc) else None),
             compute_mode={md: dict(n=len(v), p50=pct(v, 50), p95=pct(v, 95), p99=pct(v, 99), max=float(max(v)), over50=float(np.mean(np.asarray(v) > 50)))
                           for md, v in comp.items()},
-            seeds_ok=sorted(okn))
+            seeds_ok=sorted(okn),
+            per_run=[dict(run=r['run'], seed=r['seed'], ok=r['verdict'] == 'OK', why=None if r['verdict'] == 'OK' else _why(r), reached=reached(r), pen_x=pen_x(r['run']))
+                     for r in sorted(rs, key=lambda r: r['run'])])
     P = {}
     for n in (1, 5, 10):
         both = [k for k in range(1, 11) if (n, k) in ok and (20, k) in ok]
@@ -148,6 +173,10 @@ def main():
             c_ = s['close'][kd]
             if c_['ep']:
                 print(f"     閉爪 {W2S.KNAME[kd]}：{np.mean(c_['ep']):.1f} mm／{np.mean(c_['er']):.2f}°（n={len(c_['ep'])}，重夾 {c_['regrasp']}）")
+    print('逐趟（走到哪一段、筆位置 x）：')
+    for n in NS:
+        for q in S[n]['per_run']:
+            print(f"  N={n:2d} #{q['run']} 種子 {q['seed']:2d} {'成功' if q['ok'] else q['why']}｜完成到：{q['reached']}｜筆 x {q['pen_x']}")
     for n, p in P.items():
         print(f"N={n} − N=20 整趟：{p['mission']}")
 
