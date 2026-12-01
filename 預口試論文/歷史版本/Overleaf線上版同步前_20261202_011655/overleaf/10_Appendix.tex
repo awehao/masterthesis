@@ -1,0 +1,167 @@
+\titlecontents{chapter}% <section-type>
+  [0pt]% <left>
+  {}% <above-code>
+  {\bfseries 附錄\thecontentslabel \quad}% <numbered-entry-format>
+  {\bfseries}% <numberless-entry-format>
+  {\bfseries\hfill\contentspage}% <filler-page-format>
+\appendix
+
+\titleformat{\chapter}
+  {\Large\bfseries\centering}
+  {附錄\,\thechapter}{1em}{\Large}
+
+% 參考文獻後直接接續附錄，不另插入空白頁
+\makeatletter\@openrightfalse\makeatother
+
+\chapter{控制參數與補充結果}
+\label{c:appendix_params}
+
+本附錄列出第四章住宅任務使用的成本參數、分割模型訓練設定，以及導航布局與操作策略比較的補充資料；各符號定義見第三章。
+
+\section{住宅任務之控制參數}
+\label{sec:appendix_cost_params}
+
+以第\cref{sec:residential_integrated_task}代表住宅案例保存的參數為例，
+底盤成本及 CBF 基準值如\cref{tab:ch4_base_cost_settings}。
+操作階段再依第三章的參考與成本配置調整底盤追蹤、末端追蹤及構型引導，
+不將基準值視為所有階段皆固定不變的權重。
+
+\begin{table}[htbp]
+    \centering
+    \caption{代表住宅案例之底盤成本與 CBF 基準參數}
+    \label{tab:ch4_base_cost_settings}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.42\textwidth} p{0.47\textwidth}}
+        \hline
+        項目 & 基準值 \\
+        \hline
+        底盤追蹤權重 $Q_{B,i}$（$i<N$） & $\operatorname{diag}(15,15,2)$ \\
+        終端底盤權重 $Q_{B,N}$ & $\operatorname{diag}(75,75,10)$，即前者之 $5$ 倍 \\
+        輸入權重 $R$ 之底盤區塊 & $\operatorname{diag}(2,2,1)$ \\
+        差分權重 $S$ 之底盤區塊 & $\operatorname{diag}(15,15,8)$ \\
+        CBF 係數 $\alpha_h$ & $3.0$ \\
+        CBF 鬆弛基本權重 & $500$；首步另乘 $30$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+手臂與末端的成本參數如\cref{tab:ch4_arm_cost_settings}所示。
+末端位置權重依任務階段調整：一般接近、手臂展開、穿門收臂及收納搬移採較小權重，
+抓持確認、機構操作及取筆後的持筆退出與收臂則提高追蹤比重。
+手臂輸入與命令差分依第三章取
+$r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
+構型引導於門把接近、關節展開、穿門收臂及收納等指定階段啟用。
+
+\begin{table}[htbp]
+    \centering
+    \caption{住宅任務操作階段之手臂與末端成本參數}
+    \label{tab:ch4_arm_cost_settings}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{p{0.28\textwidth} p{0.16\textwidth} p{0.45\textwidth}}
+        \hline
+        項目 & 設定 & 使用階段 \\
+        \hline
+        末端位置權重 $w_p$
+        & $50$
+        & 一般接近、手臂展開、穿門收臂及收納盒搬移 \\
+
+        & $200$
+        & 抓持確認、開門、拉開抽屜與觀察、
+          取筆後的持筆退出與收臂、回程關門；
+          圓柱到站後於 $1$ s 內由 $50$ 平順增至 $200$ \\
+
+        末端姿態權重 $w_R$
+        & $25$
+        & 各操作階段 \\
+
+        手臂輸入權重係數 $w_a$
+        & $0.05$
+        & 各操作階段 \\
+
+        命令差分權重係數 $w_s$
+        & $0.05$
+        & 各操作階段 \\
+
+        設定點變化率上限 $\bar u_a$
+        & $1.0$ rad/s
+        & 各軸；亦為上述權重的正規化尺度 \\
+
+        設定點變化率之變化上限
+        & $19.98$ rad/s$^2$
+        & 各軸，依官方關節加速度上限
+          $1145^{\circ}$/s$^2$ 設定；
+          相當於每控制週期約 $1.0$ rad/s \\
+
+        構型引導權重 $\kappa_j$
+        & $2.0$
+        & 門把接近之分支引導、
+          圓柱接近之關節內插展開 \\
+
+        & $5.0$
+        & 穿門收臂、收納搬移、抽屜觀察、
+          回程關門前之手臂展開 \\
+
+        & 未啟用
+        & 其餘階段，包含抽屜把手接近 \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+上述設定點變化率及其變化上限用於約束命令，
+實際關節響應仍由設定點追蹤模型描述。
+
+\section{補充實驗結果}
+\label{sec:appendix_supplementary_results}
+
+\cref{tab:ch4_w1_stage_times}列出第\cref{sec:wholebody_operation_strategy_comparison}操作策略比較中，
+兩種策略於各操作階段的平均時間；分段方式見該節說明。
+
+\begin{table}[htbp]
+    \centering
+    \caption{兩種操作策略各階段之平均時間（s）}
+    \label{tab:ch4_w1_stage_times}
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l c c c c}
+        \hline
+        階段 & \shortstack{一般空間\\移動中操作} & \shortstack{一般空間\\停車操作} & \shortstack{受限空間\\移動中操作} & \shortstack{受限空間\\停車操作} \\
+        \hline
+        開門 & $27.5$ & $35.2$ & $27.4$ & $35.6$ \\
+        圓柱取放收納 & $58.6$ & $73.0$ & $63.8$ & $75.9$ \\
+        開抽屜取筆收納 & $77.9$ & $101.7$ & $80.5$ & $101.9$ \\
+        關抽屜 & $21.1$ & $24.7$ & $20.9$ & $24.7$ \\
+        回程開關門 & $109.1$ & $115.1$ & $110.0$ & $116.1$ \\
+        \hline
+    \end{tabular}
+    \endgroup
+\end{table}
+
+\cref{fig:ch4_navigation_layouts}為第\cref{sec:dynamic_navigation_comparison}導航比較中三種布局的配置示例；
+各圖顯示一組配置，起終點、未知障礙與行人路段依比較情境改變。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth,height=0.70\textheight,keepaspectratio]{figsrc/ch04/navigation_layouts.png}
+    \caption[三種導航布局與配置示例]{三種導航布局與配置示例：
+    （一）多房間；（二）辦公室走廊；（三）倉儲貨架。
+    深灰色為已知牆體與靜態障礙，紅色斜線為未知靜態障礙，
+    藍色虛線為預定導航路線；箭頭表示行人往返路段，圓點與星號分別表示起點與終點。}
+    \label{fig:ch4_navigation_layouts}
+\end{figure}
+
+\section{分割模型訓練設定}
+\label{sec:appendix_segmentation_training}
+
+分割模型以 COCO 預訓練之 Mask R-CNN ResNet-50-FPN v2 權重初始化，輸入影像縮放範圍為短邊 $480$、長邊 $640$ 像素。
+訓練採 SGD，動量 $0.9$、權重衰減 $10^{-4}$，批次大小為 $2$，共 $16000$ 次迭代；
+學習率為 $0.01$，前 $300$ 次迭代線性暖啟動，並於 $75\%$ 迭代後降為十分之一。
+取樣時依各類別出現頻率加權，使少見類別有足夠的訓練機會。
+訓練過程定期以驗證集計算六類平均遮罩 IoU，並保留驗證集最佳的權重作為實驗模型；測試集不參與權重選擇。
