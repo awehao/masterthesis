@@ -20,16 +20,32 @@ def load_h1():
     return [dict(W1.load_one(int(r[0]), 'M', 'N', int(r[2])), N=int(r[1])) for r in csv.reader(open(RUNS)) if r]
 
 
+SYS_FAIL = ('not_ready', 'no_data', '分析失敗')                        # 同 w2_summary.SYS_FAIL
+
+
+def is_sys(r):
+    """系統失敗：分析判定含 SYS_FAIL，或運行器離開碼 71（例外 partial，如導航節點未就緒）／72（Isaac 啟動卡住）。"""
+    if any(x in str(r['verdict']) for x in SYS_FAIL):
+        return True
+    o = os.path.join(os.path.dirname(HERE), 'mission', 'logs', f"isaac_{r['run']}.out")
+    if os.path.exists(o):
+        ls = [l_.strip() for l_ in open(o, errors='replace') if l_.startswith('rc=')]
+        return bool(ls) and ls[-1] in ('rc=71', 'rc=72')
+    return False
+
+
 def missing(ns):
+    """要補跑的格：(a) 只有系統失敗、沒有有效嘗試（不論該 N 有無成功）；(b) 該 N 主輪有成功、該格尚無成功（任務失敗補到成功）；總嘗試 < 3。"""
     rows = load_h1()
     out = []
     for n in ns:
         rs = [r for r in rows if r['N'] == n]
-        if not any(r['verdict'] == 'OK' for r in rs):
-            continue                                                  # 主輪 0 成功 ⇒ 不補跑
+        any_ok = any(r['verdict'] == 'OK' for r in rs)
         for k in range(1, 11):
             c = [r for r in rs if r['seed'] == k]
-            if c and not any(r['verdict'] == 'OK' for r in c) and len(c) < MAX_ATT:
+            if not c or any(r['verdict'] == 'OK' for r in c) or len(c) >= MAX_ATT:
+                continue
+            if all(is_sys(r) for r in c) or any_ok:
                 out.append(f'{n} {k}')
     return out
 
