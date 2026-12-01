@@ -48,14 +48,17 @@ fig.legend(*axes[0].get_legend_handles_labels(),loc='upper center',bbox_to_ancho
 save(fig,'m0_prediction_comparison')
 
 fig,axes=plt.subplots(1,2,figsize=(7.4,3.6),layout='constrained')
+ALPHA_SHARED=.09501;REG_C=[C['M'],'#7b9790',C['S']]
+axes[0].axhspan(-1,1,color='.93',lw=0,zorder=0)
+axes[0].axhline(0,color='.35',ls='--',lw=1)
 for i,r in enumerate(regs):
-    val=np.array(D['m0_original']['models'][r]['alpha'])
-    axes[0].scatter(np.arange(1,7),val,label=names[i],marker=['o','s','^'][i],s=34)
-axes[0].axhline(.09501,color='.35',ls='--',lw=1)
-axes[0].set(xlabel='關節編號',ylabel='追蹤係數 α',title='(a) 各區域獨立辨識')
-axes[0].set_xticks(range(1,7));axes[0].legend(frameon=False);tidy(axes[0])
+    val=(np.array(D['m0_original']['models'][r]['alpha'])-ALPHA_SHARED)/ALPHA_SHARED*100
+    assert np.all(np.abs(val)<1.2),val
+    axes[0].scatter(np.arange(1,7)+(i-1)*.16,val,label=names[i],marker=['o','s','^'][i],s=34,zorder=3,color=REG_C[i])
+axes[0].set(xlabel='關節編號',ylabel='相對共用值之偏差（%）',title='(a) 各區域獨立辨識',ylim=(-1.6,1.6))
+axes[0].set_xticks(range(1,7));axes[0].legend(frameon=False,loc='upper right',fontsize=11);tidy(axes[0])
 b=[D['m0'][r]['bias'][1]*1000 for r in regs]
-axes[1].bar(names,b,color=[C['M'],'#7b9790',C['S']],width=.58)
+axes[1].bar(names,b,color=REG_C,width=.58)
 axes[1].axhline(0,color='.4',lw=.8)
 axes[1].set(ylabel='第二關節偏置（mrad／步）',title='(b) 固定 α 後的區域偏置');tidy(axes[1])
 save(fig,'m0_parameters')
@@ -67,12 +70,19 @@ summ=[D['n1']['summary']['all|'+m] for m in methods]
 for vals,label,col in [(np.array([s['clean'] for s in summ]),'無碰撞到達','#3b7a67'),(np.array([s['success']-s['clean'] for s in summ]),'到達但曾碰撞','#d29b50'),(np.array([60-s['success'] for s in summ]),'未到達','#b8bdc2')]:
     axes[0].bar(labels,vals,bottom=base,color=col,label=label,width=.65);base+=vals
 axes[0].set(ylabel='路線數（每方法 60 條）',ylim=(0,64),title='(a) 到達與碰撞情形');tidy(axes[0])
-for m,l,c in zip(methods,labels,[C['M'],C['H'],C['S'],'#677b69']):
-    v=sorted(r['min_clr_m'] for r in D['n1']['runs'] if r['method']==m)
-    axes[1].step(v,np.arange(1,len(v)+1)/len(v),where='post',label=l,color=c)
-axes[1].axvline(0,color='.4',ls='--',lw=1)
-axes[1].set(xlabel='每條路線最小淨空（m）',ylabel='累積比例',title='(b) 最小淨空分布',ylim=(0,1.03));tidy(axes[1])
-axes[1].legend(frameon=False,loc='lower right',fontsize=11)
+ax=axes[1];rng=np.random.default_rng(0)
+ax.axvspan(-.62,0,color='#f3dcd6',lw=0,zorder=0)
+ax.axvline(0,color='.4',ls='--',lw=1)
+for k,m in enumerate(methods):
+    v=np.array([r['min_clr_m'] for r in D['n1']['runs'] if r['method']==m]);y=3-k
+    ax.boxplot(v,positions=[y],vert=False,widths=.5,showfliers=False,whis=(0,100),
+               medianprops={'color':'#263545','lw':1.6},boxprops={'color':'.45','lw':.9},
+               whiskerprops={'color':'.45','lw':.9},capprops={'color':'.45','lw':.9})
+    ax.scatter(v,y+rng.uniform(-.17,.17,len(v)),s=11,color=np.where(v<0,'#a94935','#3a4652'),alpha=.75,lw=0,zorder=3)
+    ax.text(-.6,y+.30,f'{int((v<0).sum())} 條',fontsize=10.5,color='#7a2e22',va='bottom')
+ax.text(-.31,-.78,'幾何重疊',ha='center',fontsize=11,color='#7a2e22')
+ax.set_yticks([3,2,1,0],labels);ax.set_ylim(-.95,3.6);ax.set_xlim(-.62,.86)
+ax.set(xlabel='每條路線最小淨空（m）',title='(b) 最小淨空分布');ax.grid(axis='x',color='.88',lw=.7);ax.set_axisbelow(True)
 axes[0].legend(loc='upper left',bbox_to_anchor=(0,-.15),frameon=False,fontsize=11)
 save(fig,'n1_navigation_comparison')
 

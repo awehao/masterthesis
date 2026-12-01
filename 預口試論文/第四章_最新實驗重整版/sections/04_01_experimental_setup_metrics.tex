@@ -85,8 +85,8 @@ Gazebo 採未另設雜訊模型的模擬雷射。
         \hline
         項目 & 基準值 \\
         \hline
-        底盤追蹤權重 $Q_B$ & $\operatorname{diag}(15,15,2)$ \\
-        終端底盤權重 $Q_{B,N}$ & $5Q_B$ \\
+        底盤追蹤權重 $Q_{B,i}$（$i<N$） & $\operatorname{diag}(15,15,2)$ \\
+        終端底盤權重 $Q_{B,N}$ & $\operatorname{diag}(75,75,10)$，即前者之 $5$ 倍 \\
         輸入權重 $R$ 之底盤區塊 & $\operatorname{diag}(2,2,1)$ \\
         差分權重 $S$ 之底盤區塊 & $\operatorname{diag}(15,15,8)$ \\
         CBF 係數 $\alpha_h$ & $3.0$ \\
@@ -220,14 +220,14 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
 \label{subsec:tracking_smoothness_task_metrics}
 
 模型預測由相同起始構型與輸入歷程計算，
-對第 $r$ 軸關節位置的預測誤差定義均方根誤差為
+對第 $j$ 軸關節位置的預測誤差定義均方根誤差為
 \begin{equation}
-    \operatorname{RMSE}_{q,r}(\Delta t_{\mathrm{pred}})
-    =\sqrt{\frac{1}{M}\sum_{j=1}^{M}
-    \left[\hat q_r(t_j+\Delta t_{\mathrm{pred}}\mid t_j)-q_r(t_j+\Delta t_{\mathrm{pred}})\right]^2}.
+    \operatorname{RMSE}_{q,j}(\Delta t_{\mathrm{pred}})
+    =\sqrt{\frac{1}{M}\sum_{n=1}^{M}
+    \left[\hat q_{a,j}(t_n+\Delta t_{\mathrm{pred}}\mid t_n)-q_{a,j}(t_n+\Delta t_{\mathrm{pred}})\right]^2}.
     \label{eq:ch4_joint_prediction_error}
 \end{equation}
-其中 $\Delta t_{\mathrm{pred}}$ 為預測長度，$M$ 為有效起點數，$t_j$ 為第 $j$ 個起點時刻。
+其中 $\Delta t_{\mathrm{pred}}$ 為預測長度，$M$ 為有效起點數，$t_n$ 為第 $n$ 個起點時刻。
 本章以 mrad 表示關節預測誤差，並分別列出各軸平均與最差軸結果。
 
 導航評估分為是否到達、是否發生幾何碰撞、每條路線最小淨空、

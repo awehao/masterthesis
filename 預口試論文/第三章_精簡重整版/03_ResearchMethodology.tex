@@ -29,7 +29,7 @@
 定義世界、底盤、手臂基座及工具中心點座標系，
 分別記為 $\mathcal F_W$、$\mathcal F_B$、$\mathcal F_A$ 與 $\mathcal F_E$。
 底盤座標對應 \texttt{base\_footprint}，
-$x_B$ 向前、$y_B$ 向左、$z_B$ 向上。
+其 $x$ 軸向前、$y$ 軸向左、$z$ 軸向上。
 以 $ {}^iT_j$ 表示由座標系 $j$ 轉換至 $i$ 的齊次變換。
 底盤位姿與手臂關節角為
 \begin{equation}
@@ -43,6 +43,7 @@ $x_B$ 向前、$y_B$ 向左、$z_B$ 向上。
     \quad q_a\in\mathbb R^6 .
     \label{eq:ch3_base_pose}
 \end{equation}
+其中 $x_B,y_B$ 為底盤原點在世界座標中的平面位置，$\theta_B$ 為底盤相對世界座標的偏航角。
 其中 $R_B$ 為平面旋轉矩陣。
 指數與對數映射的定義依 Sol\`a 等人\cite{sola2018micro}之整理。
 如\cref{fig:ref_rotation_representation}所示，
@@ -54,7 +55,7 @@ $x_B$ 向前、$y_B$ 向左、$z_B$ 向上。
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.88\textwidth]{figsrc/ch03/rotation_representation_redrawn.png}
-    \caption{旋轉與角度主值表示之比較：
+    \caption[旋轉與角度主值表示之比較]{旋轉與角度主值表示之比較：
     (a) 旋轉方向連續通過角度邊界；
     (b) 對應角度主值產生包絡跳變。}
     \label{fig:ref_rotation_representation}
@@ -158,14 +159,15 @@ $J_{\chi,A}={}^WJ_A$。
 以物理步長 $\Delta t_p$ 建立逐軸一階仿射模型：
 \begin{equation}
     \begin{aligned}
-        q_a^{j+1}&=(I_6-D_\alpha)q_a^j+D_\alpha s_a^j+b_a,\\
-        s_a^{j+1}&=s_a^j+\Delta t_p u_a^j .
+        q_a^{n+1}&=(I_6-D_\alpha)q_a^n+D_\alpha s_a^n+b_a,\\
+        s_a^{n+1}&=s_a^n+\Delta t_p u_a^n .
     \end{aligned}
     \label{eq:ch3_physics_step_arm_model}
 \end{equation}
 其中 $D_\alpha=\operatorname{diag}(\alpha_1,\ldots,\alpha_6)$，
-$0<\alpha_i<1$，$b_a$ 為每步偏置。
-$s_a^j$ 是作用於第 $j$ 至 $j+1$ 步的設定點。
+$0<\alpha_j<1$，$b_a$ 為每步偏置；
+下標 $j=1,\ldots,6$ 表示關節編號，上標 $n$ 表示物理步序，
+$s_a^n$ 是作用於第 $n$ 至 $n+1$ 步的設定點。
 固定設定點下的穩態偏移為 $D_\alpha^{-1}b_a$，
 且 $u_a=0$ 時關節仍可能持續追蹤，因此 $u_a$ 不等同 $\dot q_a$。
 
@@ -185,11 +187,12 @@ $s_a^j$ 是作用於第 $j$ 至 $j+1$ 步的設定點。
     \end{aligned}
     \label{eq:ch3_control_step_arm_model}
 \end{equation}
-令 $\bar\alpha_i=1-\alpha_i$，
-則 $A_q=\operatorname{diag}(\bar\alpha_i^m)$、$A_s=I_6-A_q$，
-$B_a$ 的第 $i$ 個對角元素為
-$\alpha_i\Delta t_p\sum_{\ell=0}^{m-1}\ell\bar\alpha_i^{m-1-\ell}$，
-且 $(c_a)_i=(b_a)_i(1-\bar\alpha_i^m)/\alpha_i$。
+令 $\bar\alpha_j=1-\alpha_j$，
+則 $A_q=\operatorname{diag}(\bar\alpha_j^m)$、$A_s=I_6-A_q$，
+$B_a$ 的第 $j$ 個對角元素為
+$\alpha_j\Delta t_p\sum_{\ell=0}^{m-1}\ell\bar\alpha_j^{m-1-\ell}$，
+且 $c_{a,j}=b_{a,j}(1-\bar\alpha_j^m)/\alpha_j$；
+其中 $c_{a,j}$、$b_{a,j}$ 分別為 $c_a$、$b_a$ 的第 $j$ 個分量，本章手臂向量的分量皆依此標示。
 
 結合底盤誤差，定義增廣狀態與控制輸入為
 \[
@@ -228,7 +231,7 @@ $\alpha_i\Delta t_p\sum_{\ell=0}^{m-1}\ell\bar\alpha_i^{m-1-\ell}$，
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch03/arm_setpoint_tracking.png}
-    \caption{設定點與實際關節位置之追蹤關係：
+    \caption[設定點與實際關節位置之追蹤關係]{設定點與實際關節位置之追蹤關係：
     (a) 設定點固定；(b) 關節持續追蹤；(c) 關節逐漸接近設定點。
     虛線與實線分別表示位置設定點與實際關節位置。}
     \label{fig:ch3_arm_setpoint_tracking}
@@ -250,16 +253,16 @@ $\mathbf U_k=[u_{0|k}^\top,\ldots,u_{N-1|k}^\top]^\top$，則
     \label{eq:ch3_condensed_augmented_prediction}
 \end{equation}
 $\Phi_k$、$\Gamma_k$ 與 $\eta_k$ 分別描述初始狀態、控制序列與累積偏置的影響。
-對第 $r$ 軸，令 $\Delta q_r^j=q_r^{j+1}-q_r^j$、
-$\epsilon_r^j=s_r^j-q_r^j$，依命令實際作用區間對齊量測後辨識：
+對第 $j$ 軸，令 $\Delta q_{a,j}^n=q_{a,j}^{n+1}-q_{a,j}^n$、
+$\epsilon_j^n=s_{a,j}^n-q_{a,j}^n$，依命令實際作用區間對齊量測後辨識：
 \begin{equation}
-    (\hat\alpha_r,\hat b_r)=
-    \underset{\alpha_r,b_r}{\operatorname{arg\,min}}
-    \sum_{j\in\mathcal I_{\mathrm{est}}}
-    \left(\Delta q_r^j-\alpha_r\epsilon_r^j-b_r\right)^2.
+    (\hat\alpha_j,\hat b_{a,j})=
+    \underset{\alpha_j,b_{a,j}}{\operatorname{arg\,min}}
+    \sum_{n\in\mathcal I_{\mathrm{est}}}
+    \left(\Delta q_{a,j}^n-\alpha_j\epsilon_j^n-b_{a,j}\right)^2.
     \label{eq:ch3_arm_parameter_identification}
 \end{equation}
-$\mathcal I_{\mathrm{est}}$ 為估計資料索引，估計後檢查 $0<\hat\alpha_r<1$，
+$\mathcal I_{\mathrm{est}}$ 為估計資料的物理步索引集合，估計後檢查 $0<\hat\alpha_j<1$，
 並以時間分離資料驗證單步與多步誤差。
 多步結果須區分使用後續實錄設定點的條件重播，
 以及只依起始狀態與當時可用命令推進的預測。
@@ -451,7 +454,8 @@ $r_w$ 為輪半徑，$L$ 為車心至輪心距離。
     \leq\Delta t\,\bar a_w .
     \label{eq:ch3_wheel_speed_acceleration_limits}
 \end{equation}
-不等式逐分量成立，上限以四維向量表示。
+不等式逐分量成立，上限以四維向量表示，$i=0,\ldots,N-1$；
+$i=0$ 時的 $\xi_{B,-1|k}$ 為預測起點前實際作用的底盤命令，取自 $v_k^{\mathrm{prev}}$ 的底盤區塊。
 輪級限制描述平移與旋轉共用的致動能力，與各軸速度框共同施加。
 
 % ==================================================
@@ -547,13 +551,17 @@ $\varepsilon$ 僅放寬允許鬆弛的限制，硬限制對應的 $B_{\varepsilo
 對第 $g$ 個物件，採用等速度卡爾曼模型
 \cite{kalman1960filter}：
 \begin{equation}
-    x_g^+=
-    \begin{bmatrix}I_2&\Delta\tau I_2\\0&I_2\end{bmatrix}x_g+w_g,
+    \begin{gathered}
+    x_g(t+\Delta\tau)=F_gx_g(t)+w_g(t),
     \qquad
-    y_g=\begin{bmatrix}I_2&0\end{bmatrix}x_g+n_g .
+    y_g(t)=H_gx_g(t)+n_g(t),\\
+    F_g=\begin{bmatrix}I_2&\Delta\tau I_2\\0&I_2\end{bmatrix},
+    \qquad
+    H_g=\begin{bmatrix}I_2&0\end{bmatrix}.
+    \end{gathered}
     \label{eq:ch3_obstacle_tracking_model}
 \end{equation}
-其中 $x_g=[c_g^\top,v_g^\top]^\top$，
+其中 $x_g=[c_g^\top,v_g^\top]^\top$ 為群集中心位置與速度，
 $\Delta\tau$ 為追蹤更新間隔，$w_g,n_g$ 為雜訊。
 追蹤器交替進行狀態預測與量測修正\cite{welch2004kalman}，
 其循環如\cref{fig:ref_kalman_predict_update}所示。
@@ -565,6 +573,7 @@ $\Delta\tau$ 為追蹤更新間隔，$w_g,n_g$ 為雜訊。
     \includegraphics[width=0.98\textwidth]{figsrc/ch03/kalman_tracking_redrawn.png}
     \caption[障礙追蹤之卡爾曼預測與量測更新循環]{障礙追蹤之卡爾曼預測與量測更新循環；
     $F_g$、$H_g$ 為\cref{eq:ch3_obstacle_tracking_model}的狀態轉移與量測矩陣，
+    上標 $-$、$+$ 分別表示量測更新前的先驗估計與更新後的後驗估計，下標 prev 表示前一次更新，
     $P_g$ 為估計共變異，$Q_g$ 為過程雜訊共變異，$K_g$ 為卡爾曼增益，$r_g$ 為量測殘差。}
     \label{fig:ref_kalman_predict_update}
 \end{figure}
@@ -603,7 +612,7 @@ CBF 使用表面樣本，不重複加入完整物件半徑。
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch03/dynamic_obstacle_prediction.png}
-    \caption{動態障礙之候選運動比較：
+    \caption[動態障礙之候選運動比較]{動態障礙之候選運動比較：
     (a) 目前觀測；(b) 維持原速度；(c) 降低速度；(d) 側向避讓。
     (b)--(d) 為同一未來時刻；虛線圓表示目前底盤位置。}
     \label{fig:ch3_dynamic_obstacle_prediction}
@@ -660,6 +669,7 @@ $h_\ell=\|p_B-o_\ell\|^2-\rho_\ell^2$。
     \qquad \varepsilon_{c(\ell),i|k}\geq0 .
     \label{eq:ch3_cbf_affine_constraint}
 \end{equation}
+其中 $\bar h_{\ell,i}=\|\bar d_{\ell,i}\|^2-\rho_\ell^2$ 為展開點處的屏障值，
 $\alpha_h>0$ 為 CBF 衰減係數，$c(\ell)$ 為限制群組；同群組同預測步依配置共用鬆弛，
 並以加權平方成本懲罰。速度使用完整命令 $\xi_r+\delta\xi$。
 局部幾何、離散更新與鬆弛均限制其保證範圍，仍須核對間距與實際軌跡。
@@ -673,7 +683,7 @@ $\alpha_h>0$ 為 CBF 衰減係數，$c(\ell)$ 為限制群組；同群組同預�
 執行路徑另以原始有效回波建立近距離防護，
 處理未進入追蹤器的障礙。
 令 $d_\ell$ 為回波至圓盤底盤表面的間距，
-$n_\ell$ 為朝向回波的單位向量，
+$n_\ell\in\mathbb R^2$ 為於底盤座標表示、朝向回波的單位向量，
 $v_{\mathrm{app},\ell}$ 為輸入平移速度沿該方向的非負投影。
 保護距離及輸出限制為
 \begin{equation}
@@ -688,7 +698,10 @@ $v_{\mathrm{app},\ell}$ 為輸入平移速度沿該方向的非負投影。
     \end{aligned}
     \label{eq:ch3_scan_stopping_distance}
 \end{equation}
-各參數分別描述基本間距、延遲與掃描年齡、減速能力及近似裕度。
+其中 $d_0$ 為零速時的基本間距，$\tau_0$ 為感測、控制與致動的延遲，
+$t_{\mathrm{age}}$ 為掃描資料年齡，$a_{\mathrm{brake}}$ 為依輪系估計的減速能力，
+$\epsilon_{\mathrm{scan}}$ 與 $\epsilon_{\mathrm{body}}$ 分別為測距雜訊與底盤外形近似的裕度；
+$\alpha_{\mathrm{sh}}>0$ 為將間距轉換為接近速度上限的增益，單位為 $\mathrm{s}^{-1}$。
 圓盤模型的法向旋轉速度為零，未直接涵蓋伸展手臂的掃掠範圍。
 
 防護以有限次半空間投影處理並檢查殘差；主動退離若無法滿足，則檢查非接近條件。
@@ -727,7 +740,7 @@ ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，R
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch03/mask_rcnn_architecture.png}
-    \caption{本研究使用之 Mask R-CNN ResNet-50-FPN v2 推論架構：
+    \caption[本研究使用之 Mask R-CNN ResNet-50-FPN v2 推論架構]{本研究使用之 Mask R-CNN ResNet-50-FPN v2 推論架構：
     (a) CNN 骨幹與特徵金字塔；(b) 區域候選網路；
     (c) 類別與外框分支；(d) 遮罩分支。}
     \label{fig:ref_mask_rcnn_framework}
@@ -775,6 +788,7 @@ ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，R
     J_{\mathrm{sel}}(b,q_a).
     \label{eq:ch3_operation_base_selection}
 \end{equation}
+其中 $b=[x_B,y_B,\theta_B]^\top$ 為候選底盤位姿，$q_a$ 為對應的手臂構型。
 評分考量進入與後續路程、沿路構型的最小雅可比奇異值、手臂伸展程度及底盤朝向。
 路程在有地圖時以 Dijkstra\cite{dijkstra1959note}估計，否則採直線距離。
 候選篩選如\cref{fig:ch3_base_selection_topview}：
@@ -784,7 +798,7 @@ ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，R
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.78\textwidth]{figsrc/ch03/base_selection_topview.png}
-    \caption{底盤選位之候選篩選俯視示意：
+    \caption[底盤選位之候選篩選俯視示意]{底盤選位之候選篩選俯視示意：
     候選 A 未滿足手臂可達條件，候選 B 未滿足底盤淨空限制；
     候選 C 與 D 皆可行，依評分選定 C。候選位姿、構型及路徑為原理示意，非實測結果。}
     \label{fig:ch3_base_selection_topview}
@@ -822,6 +836,8 @@ $b_{r,i}$ 為同時刻的底盤參考，$\operatorname{FK}_{\mathrm{WB}}$ 依
     \end{aligned}
     \label{eq:ch3_continuous_approach_reference}
 \end{equation}
+其中 $p_{\mathrm{exp},i}$、$R_{\mathrm{exp},i}$ 為 $T_{E,i}^{\mathrm{exp}}$ 的位置與旋轉分量，
+$p_{\mathrm{line},i}$、$R_{\mathrm{line},i}$ 為世界抓取線於第 $i$ 步的位置與旋轉參考。
 抓取線由底盤接近程度與 TCP 到達狀態推進，實際命令仍受關節與輪級限制。
 其他任務依幾何需求銜接底盤相對與世界參考。
 以圓柱接近的實驗設定為例，底盤平移的逐軸速度上限自距操作位置 $1.3$ m 起平滑降低，於 $0.4$ m 內維持 $0.10$ m/s（抽屜把手為 $0.06$ m/s）；手臂展開的距離進度自剩餘距離 $1.2$ m 起增加，於 $0.5$ m 時達到完整展開的設計值；實際進度仍受時間與狀態條件限制。進度超過 $0.55$ 後開始併入世界抓取線。
@@ -888,7 +904,7 @@ $\epsilon_c$ 分別設定位置與姿態容許量，$\mathcal I_c$ 為啟用步�
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.95\textwidth]{figsrc/ch03/mechanism_operation_topview.png}
-    \caption{門扇與抽屜操作之俯視示意：
+    \caption[門扇與抽屜操作之俯視示意]{門扇與抽屜操作之俯視示意：
     (a) 把手繞鉸鏈 $p_h$ 沿圓弧由 $p_{H,0}$ 移至 $p_H(\phi)$，灰色點線為底盤中心路徑；
     (b) 把手沿滑軌方向 $a_d$ 平移開度 $\lambda$，底盤同步後退。
     虛線底盤為抓持時位置，實線為操作結束時位置；底盤位置取自住宅任務之實驗紀錄。}
@@ -1006,6 +1022,9 @@ QP、在途前推及停止檢查使用一致模型。
     p_{E,k}^{d,\mathrm{cmd}}=p_{E,k}^d+\iota_k^+ .
     \label{eq:ch3_bounded_tcp_target_compensation}
 \end{equation}
+其中 $\iota_k^-,\iota_k^+\in\mathbb R^3$ 分別為更新前後的位置補償量，
+$K_I^d$ 為以控制拍為單位的離散積分增益，$\bar\iota$ 為逐軸補償上限，
+$\operatorname{clip}$ 表示逐分量截限。
 依任務的進度、誤差與必要的低 TCP 速度條件啟用，
 閉爪後凍結已累積修正，換目標時重新初始化。
 

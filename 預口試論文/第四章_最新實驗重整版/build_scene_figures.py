@@ -75,73 +75,178 @@ for key, path in layouts.SCENES.items():
     items[key] = (scene, json.loads(obstacle_path.read_text()),
                   yaml.safe_load(door_path.read_text()), yaml.safe_load(drawer_path.read_text()))
 layouts.OUT = OUT
-layouts.STEM = 'e0_layouts'
 plt = layouts.M.setup_rendering()
-layouts.save_maps(plt, items, ['A', 'B'])
+
+
+def save_layouts_stacked():
+    """Two layouts stacked vertically so labels stay legible at text width."""
+    from matplotlib.patches import Patch
+    fig = plt.figure(figsize=(7.4, 9.35))
+    fig.patch.set_alpha(0)
+    labels, axes = [], []
+    for i, key in enumerate(['A', 'B']):
+        ax = fig.add_axes([.01, .48 - i * .475, .98, .425])
+        scene, obstacles, door, drawer = items[key]
+        text_artists, _ = layouts.draw_map(ax, scene, obstacles, door, drawer, key, 10.0)
+        ax.title.set_fontsize(12.5)
+        labels += text_artists + [ax.title]
+        axes.append(ax)
+    handles = [
+        Patch(facecolor=layouts.WALL, label='牆體'),
+        Patch(facecolor=layouts.FURNITURE, edgecolor='#7D8790', label='家具'),
+        Patch(facecolor=layouts.UNKNOWN, edgecolor='#68737C', label='未知障礙物'),
+        Line2D([], [], color=layouts.GREEN, linestyle=(0, (4, 3)), lw=1.2, label='行人往返路線'),
+        Line2D([], [], color=layouts.BLUE, marker='o', mfc='white', linestyle='none', label='起終點'),
+    ]
+    legend = fig.legend(handles=handles, loc='upper center', bbox_to_anchor=(.5, 1.0), ncol=5,
+                        frameon=False, fontsize=10.0, handlelength=1.6, columnspacing=1.3)
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for artist in labels + [legend]:
+        b = artist.get_window_extent(renderer)
+        assert b.x0 >= -1 and b.y0 >= -1 and b.x1 <= fig.bbox.x1 + 1 and b.y1 <= fig.bbox.y1 + 1, (artist, b)
+    for ax in axes:
+        assert not legend.get_window_extent(renderer).overlaps(ax.title.get_window_extent(renderer))
+    for suffix in ['png', 'svg', 'pdf']:
+        fig.savefig(OUT / f'e0_layouts.{suffix}', dpi=300, transparent=True, bbox_inches='tight', pad_inches=.06)
+    plt.close(fig)
+
+
+save_layouts_stacked()
 
 # ---------------------------------------------------------------- 代表案例：軌跡疊合格局一平面圖
+import xml.etree.ElementTree as ET
+from matplotlib.patches import Patch
+
 D = json.loads((HERE / 'data/experiment_snapshot.json').read_text())
 r = D['representative']
 assert r['run'] == layouts.REFERENCE_RUNS['A'], '代表案例須為格局一的參考趟'
+RUN = ROOT / f"evaluation/runs/m8house_d2_unified_{r['run']}"
+EV = json.loads((RUN / 'd2_d2w.json').read_text())['events']
+
+
+def first(what, after=0.0, **match):
+    for e in EV:
+        if e['what'] == what and e['t'] >= after and all(e.get(k) == v for k, v in match.items()):
+            return e['t']
+    raise KeyError((what, after, match))
+
+
+start = first('d2_takeover')
+assert abs(start - next(e['t'] for e in r['events'] if e['what'] == 'd2_takeover')) < 1e-6
+# 操作階段：自該操作開始接近（或展開手臂）至手臂收妥；名稱與第四章正文一致。
+PHASES = [
+    ('開門', first('app_start'), first('pass_phase', phase='DRIVE'), '#c07a1c'),
+    ('取放圓柱', first('pick_start'), first('pick_stowed'), '#7a5aa6'),
+    ('抽屜取筆', first('pick_dr_start'), first('pick_stowed', first('pick_binned', first('pick_dr_start'))), '#b03a2e'),
+    ('關抽屜', first('pick_close_unfold_anchor'), first('pick_stowed', first('pick_dr_closed')), '#d0679a'),
+    ('回程關門', first('pick_door_close_start'), first('pick_stowed', first('pick_door_closed')), '#8a5a10'),
+]
+PHASES = [(n, a - start, b - start, c) for n, a, b, c in PHASES]
+assert all(PHASES[i][2] <= PHASES[i + 1][1] for i in range(4)), PHASES
+
 t = np.array(r['time']); q = np.array(r['q_a']); xy = np.array(r['base_xy'])
-start = next(e['t'] for e in r['events'] if e['what'] == 'd2_takeover')
 use = t >= start
 t, q, xy = t[use] - start, q[use], xy[use]
-EVENTS = ['pass_start', 'pick_binned', 'pick_dr_closed', 'pick_door_closed']
-marks = sorted(e['t'] - start for e in r['events'] if e['what'] in EVENTS)
-assert len(marks) == 5, marks            # 開門完成、兩次收納、關抽屜、回程關門
-TRACK, MARK = '#245b88', '#a94935'
 
+
+def arm_chain(urdf):
+    """link_base -> link_tcp chain of the URDF hashed by the run (arm only, base-independent)."""
+    joints = {j.find('child').get('link'): j for j in ET.parse(urdf).getroot().findall('joint')}
+    chain, link = [], 'link_tcp'
+    while link != 'link_base':
+        j = joints[link]; chain.insert(0, j); link = j.find('parent').get('link')
+    return chain
+
+
+def rpy(rr, pp, yy):
+    cr, sr, cp, sp, cy, sy = np.cos(rr), np.sin(rr), np.cos(pp), np.sin(pp), np.cos(yy), np.sin(yy)
+    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                     [-sp, cp * sr, cp * cr]])
+
+
+def tcp_in_arm_base(chain, qa):
+    T, k = np.eye(4), 0
+    for j in chain:
+        o = j.find('origin'); A = np.eye(4)
+        A[:3, :3] = rpy(*np.array(o.get('rpy').split(), float)); A[:3, 3] = np.array(o.get('xyz').split(), float)
+        T = T @ A
+        if j.get('type') == 'revolute':
+            x, y, z = np.array(j.find('axis').get('xyz').split(), float)
+            c, s = np.cos(qa[k]), np.sin(qa[k]); k += 1
+            R = np.array([[c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s],
+                          [y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s],
+                          [z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c)]])
+            B = np.eye(4); B[:3, :3] = R; T = T @ B
+    assert k == 6
+    return T[:3, 3]
+
+
+URDF = ROOT / 'evaluation/models/omni_bot_manip.urdf'
+assert any(line.split()[0] == hashlib.sha256(URDF.read_bytes()).hexdigest()
+           for line in (RUN / 'versions.sha256').read_text().splitlines() if line.strip()), '模型須與該次紀錄一致'
+chain = arm_chain(URDF)
+P = np.array([tcp_in_arm_base(chain, qa) for qa in q])
+reach = np.hypot(P[:, 0], P[:, 1])                      # 末端至手臂基座之水平距離
+dt = float(np.median(np.diff(t))); SMOOTH_S = 1.0
+win = int(round(SMOOTH_S / dt)) | 1
+raw = np.linalg.norm(np.gradient(xy, t, axis=0), axis=1)
+speed = np.convolve(np.pad(raw, win // 2, mode='edge'), np.ones(win) / win, mode='valid')
+assert speed.shape == t.shape
+
+TRACK = '#3a4652'
 plt = layouts.M.setup_rendering()
 plt.rcParams['mathtext.fontset'] = 'stix'
-fig = plt.figure(figsize=(7.6, 6.75))
-gs = fig.add_gridspec(2, 2, height_ratios=[1.12, 1], hspace=.30, wspace=.30,
-                      left=.09, right=.98, top=.95, bottom=.16)
-axm = fig.add_subplot(gs[0, :])
+fig = plt.figure(figsize=(7.4, 7.6))
+gs = fig.add_gridspec(3, 1, height_ratios=[2.45, 1, 1], hspace=.25, left=.105, right=.985, top=.915, bottom=.07)
+axm = fig.add_subplot(gs[0])
 scene, obstacles, door, drawer = items['A']
 layouts.draw_map(axm, scene, obstacles, door, drawer, 'A', 9.0)
-axm.set_anchor('N')
+axm.set_title('')
 d = layouts.display_xy(xy)
-axm.plot(d[:, 0], d[:, 1], color=TRACK, lw=1.25, zorder=8, solid_capstyle='round')
-offsets = [(-.55, .55), (.55, .55), (-1.05, .05), (1.05, -.35), (.55, .55)]
-for i, (tm, off) in enumerate(zip(marks, offsets), start=1):
-    p = d[int(np.argmin(np.abs(t - tm)))]
-    axm.plot(*p, 'o', ms=3.2, color=MARK, zorder=9)
-    axm.annotate(str(i), xy=p, xytext=(p[0] + off[0], p[1] + off[1]), ha='center', va='center',
-                 fontsize=8.5, color='white', zorder=10,
-                 bbox=dict(boxstyle='circle,pad=0.18', fc=MARK, ec='none'),
-                 arrowprops=dict(arrowstyle='-', lw=.6, color=MARK))
-axm.set_title('(a) 底盤軌跡（格局一）', fontsize=12, pad=6)
+axm.plot(d[:, 0], d[:, 1], color=TRACK, lw=1.0, zorder=8, solid_capstyle='round')
+for name, a, b, col in PHASES:
+    m = (t >= a) & (t <= b)
+    axm.plot(d[m, 0], d[m, 1], color=col, lw=3.0, zorder=9, solid_capstyle='round', alpha=.9)
+axm.text(.0, .985, '(a) 底盤軌跡（格局一）', transform=axm.transAxes, ha='left', va='bottom', fontsize=11.5)
+fig.legend(handles=[Patch(facecolor=c, alpha=.85, label=n) for n, _, _, c in PHASES], loc='upper center',
+           bbox_to_anchor=(.54, 1.0), ncol=5, frameon=False, fontsize=10.5, handlelength=1.4, columnspacing=1.4)
+fig.legend(handles=[Line2D([], [], color=TRACK, lw=1.2, label='底盤軌跡'),
+                    Line2D([], [], color='.45', lw=.9, ls=':', label='參考速度 0.26 m/s')], loc='upper center',
+           bbox_to_anchor=(.54, .968), ncol=2, frameon=False, fontsize=10.5, handlelength=1.6, columnspacing=2.0)
 
-speed = np.linalg.norm(np.gradient(xy, t, axis=0), axis=1)
-av = fig.add_subplot(gs[1, 0])
-av.plot(t, speed, color=TRACK, lw=.9)
+av = fig.add_subplot(gs[1])
+ar = fig.add_subplot(gs[2], sharex=av)
+av.plot(t, speed, color=TRACK, lw=1.0)
 av.axhline(.26, color='.45', lw=.8, ls=':')
-av.set(xlabel='任務時間（s）', ylabel='底盤速度（m/s）', ylim=(0, .42))
-av.set_title('(b) 平移速度', fontsize=12, pad=16)
-aq = fig.add_subplot(gs[1, 1], sharex=av)
-for i in range(6):
-    aq.plot(t, np.degrees(q[:, i]), lw=.85, label=f'$q_{i + 1}$')
-aq.set(xlabel='任務時間（s）', ylabel='關節角（度）')
-aq.set_title('(c) 手臂構型', fontsize=12, pad=16)
-for ax in (av, aq):
+av.set(ylabel='速度（m/s）', ylim=(0, .43))
+ar.plot(t, reach, color=TRACK, lw=1.0)
+ar.set(xlabel='任務時間（s）', ylabel='伸出距離（m）', ylim=(0, .65), xlim=(0, t[-1]))
+for ax, tag in ((av, '(b) 平移速度'), (ar, '(c) 手臂末端水平伸出距離')):
+    for name, a, b, col in PHASES:
+        ax.axvspan(a, b, color=col, alpha=.20, lw=0, zorder=0)
     ax.grid(axis='y', color='.88', lw=.7); ax.set_axisbelow(True)
     ax.spines[['top', 'right']].set_visible(False)
-    top = ax.get_ylim()[1]
-    for i, tm in enumerate(marks, start=1):
-        ax.axvline(tm, color='.6', lw=.7, ls='--')
-        ax.text(tm, top, str(i), ha='center', va='bottom', fontsize=7.5, color='white',
-                bbox=dict(boxstyle='circle,pad=0.15', fc=MARK, ec='none'), clip_on=False)
-fig.legend(handles=[Line2D([], [], color=TRACK, lw=1.3, label='底盤軌跡'),
-                    Line2D([], [], color='.45', lw=.8, ls=':', label='參考速度 0.26 m/s')]
-           + aq.get_legend_handles_labels()[0], loc='lower center', ncol=4, frameon=False,
-           fontsize=9.5, bbox_to_anchor=(.5, 0), columnspacing=1.2, handlelength=1.6)
+    ax.text(0, 1.03, tag, transform=ax.transAxes, ha='left', va='bottom', fontsize=11.5)
+for name, a, b, col in PHASES:
+    av.text((a + b) / 2, .41, name, ha='center', va='top', fontsize=9.5, color='#263545')
+plt.setp(av.get_xticklabels(), visible=False)
+fig.canvas.draw()
+rend = fig.canvas.get_renderer()
+ph_labels = [x for x in av.texts if x.get_text() in [p[0] for p in PHASES]]
+for i in range(len(ph_labels) - 1):
+    assert not ph_labels[i].get_window_extent(rend).overlaps(ph_labels[i + 1].get_window_extent(rend)), i
 for suffix in ['png', 'pdf', 'svg']:
     fig.savefig(OUT / f'e0_representative_motion.{suffix}', dpi=260, bbox_inches='tight',
-                pad_inches=.10, facecolor='white')
+                pad_inches=.08, facecolor='white')
 plt.close(fig)
 (HERE / 'figsrc/ch04/e0_representative_motion_來源.json').write_text(json.dumps(dict(
-    run=r['run'], layout='A', events=EVENTS, marks_s=[round(x, 2) for x in marks],
-    speed='位姿差分（0.1 s 取樣）；參考速度 0.26 m/s，逐軸上限 0.2775 m/s，斜向合成可高於參考速度',
+    run=r['run'], layout='A', events_file=str((RUN / 'd2_d2w.json').relative_to(ROOT)),
+    phases_s={n: [round(a, 2), round(b, 2)] for n, a, b, _ in PHASES},
+    phase_rule='自該操作開始接近或展開手臂之事件，至手臂收妥之事件',
+    speed=f'位姿差分（{dt:.1f} s 取樣）後以 {SMOOTH_S:.0f} s 置中移動平均平滑；參考速度 0.26 m/s，逐軸上限 0.2775 m/s，斜向合成可高於參考速度',
+    reach='量測關節角經 link_base→link_tcp 正運動學求末端位置，取其於手臂基座水平面之距離',
+    urdf=str(URDF.relative_to(ROOT)), urdf_sha256=hashlib.sha256(URDF.read_bytes()).hexdigest(),
     orientation='平面圖座標：橫軸 y、縱軸 −x（與格局圖相同）'), ensure_ascii=False, indent=1) + '\n')
 print('Scene maps and representative trajectory regenerated in thesis style.')

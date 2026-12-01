@@ -98,8 +98,8 @@ Gazebo 採未另設雜訊模型的模擬雷射。
         \hline
         項目 & 基準值 \\
         \hline
-        底盤追蹤權重 $Q_B$ & $\operatorname{diag}(15,15,2)$ \\
-        終端底盤權重 $Q_{B,N}$ & $5Q_B$ \\
+        底盤追蹤權重 $Q_{B,i}$（$i<N$） & $\operatorname{diag}(15,15,2)$ \\
+        終端底盤權重 $Q_{B,N}$ & $\operatorname{diag}(75,75,10)$，即前者之 $5$ 倍 \\
         輸入權重 $R$ 之底盤區塊 & $\operatorname{diag}(2,2,1)$ \\
         差分權重 $S$ 之底盤區塊 & $\operatorname{diag}(15,15,8)$ \\
         CBF 係數 $\alpha_h$ & $3.0$ \\
@@ -233,14 +233,14 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
 \label{subsec:tracking_smoothness_task_metrics}
 
 模型預測由相同起始構型與輸入歷程計算，
-對第 $r$ 軸關節位置的預測誤差定義均方根誤差為
+對第 $j$ 軸關節位置的預測誤差定義均方根誤差為
 \begin{equation}
-    \operatorname{RMSE}_{q,r}(\Delta t_{\mathrm{pred}})
-    =\sqrt{\frac{1}{M}\sum_{j=1}^{M}
-    \left[\hat q_r(t_j+\Delta t_{\mathrm{pred}}\mid t_j)-q_r(t_j+\Delta t_{\mathrm{pred}})\right]^2}.
+    \operatorname{RMSE}_{q,j}(\Delta t_{\mathrm{pred}})
+    =\sqrt{\frac{1}{M}\sum_{n=1}^{M}
+    \left[\hat q_{a,j}(t_n+\Delta t_{\mathrm{pred}}\mid t_n)-q_{a,j}(t_n+\Delta t_{\mathrm{pred}})\right]^2}.
     \label{eq:ch4_joint_prediction_error}
 \end{equation}
-其中 $\Delta t_{\mathrm{pred}}$ 為預測長度，$M$ 為有效起點數，$t_j$ 為第 $j$ 個起點時刻。
+其中 $\Delta t_{\mathrm{pred}}$ 為預測長度，$M$ 為有效起點數，$t_n$ 為第 $n$ 個起點時刻。
 本章以 mrad 表示關節預測誤差，並分別列出各軸平均與最差軸結果。
 
 導航評估分為是否到達、是否發生幾何碰撞、每條路線最小淨空、
@@ -303,18 +303,18 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
 各區域獨立估計的追蹤係數約為 $0.094$--$0.096$，
 等效時間常數可由
 \begin{equation}
-    \tau_r=-\frac{\Delta t_p}{\ln(1-\hat\alpha_r)}
+    \tau_j=-\frac{\Delta t_p}{\ln(1-\hat\alpha_j)}
     \label{eq:ch4_arm_equivalent_time_constant}
 \end{equation}
 換算，結果約為 $0.100$ s。
-\cref{fig:ch4_m0_parameters}(a)顯示三區域的係數接近，
-支持在所測範圍內共用 $\alpha_r=0.09501$ 的簡化。
+\cref{fig:ch4_m0_parameters}(a)顯示三區域各軸係數與共用值的差異均在 $1.2\%$ 以內，
+支持在所測範圍內共用 $\alpha_j=0.09501$ 的簡化。
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch04/m0_parameters.png}
-    \caption{不同構型區域之手臂辨識結果：
-    (a) 三區域獨立估計的各軸追蹤係數，虛線為共用值 $0.09501$；
+    \caption[不同構型區域之手臂辨識結果]{不同構型區域之手臂辨識結果：
+    (a) 三區域獨立估計的各軸追蹤係數相對共用值 $0.09501$ 之偏差，灰帶為 $\pm1\%$；
     (b) 固定追蹤係數後，由各區訓練段估計的第二關節每步偏置。}
     \label{fig:ch4_m0_parameters}
 \end{figure}
@@ -356,7 +356,7 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
     \par\smallskip
     \begin{minipage}{0.92\textwidth}
         \footnotesize
-        每格為平均／最差逐軸 RMSE；後兩模型皆固定 $\alpha_r=0.09501$。
+        每格為平均／最差逐軸 RMSE；後兩模型皆固定 $\alpha_j=0.09501$。
         區域偏置僅由訓練段估計，測試段不重新擬合。
     \end{minipage}
     \endgroup
@@ -367,7 +367,7 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
 \label{subsec:delay_bias_prediction_effect}
 
 追蹤係數接近不代表各構型的固定偏移相同。
-固定 $\alpha_r$ 後，第二關節的每步偏置由收合區約 $-0.67$ mrad，
+固定 $\alpha_j$ 後，第二關節的每步偏置由收合區約 $-0.67$ mrad，
 變為中間區約 $0.77$ mrad，伸展區約 $2.31$ mrad，方向與大小均有差異。
 偏置為零時，伸展區最差軸誤差達 $10.17$ mrad，
 高於直接積分在該區的最差值，顯示僅加入一階動態仍不足以處理所有偏差。
@@ -413,7 +413,7 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth,height=0.70\textheight,keepaspectratio]{figsrc/ch04/navigation_layouts.png}
-    \caption{三種導航布局與配置示例：
+    \caption[三種導航布局與配置示例]{三種導航布局與配置示例：
     （一）多房間；（二）辦公室走廊；（三）倉儲貨架。
     深灰色為已知牆體與靜態障礙，紅色斜線為未知靜態障礙，
     藍色虛線為預定導航路線；箭頭表示行人往返路段，圓點與星號分別表示起點與終點。}
@@ -428,12 +428,11 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
 基線依 Nav2 對應設定加上共同速度限制，未逐一針對本場景充分調參。
 
 正式彙整採用四方法皆具有效結果的六十條路線，共 $240$ 筆。
-其中十五條為第一輪 GMPC 未到達後調整障礙難度、四方法共同重跑的情境；
-其起終點與預定路線保留，降低路線上的未知障礙與交會行人數，
-其餘四十五條沿用第一輪結果。
-這項選擇依第一輪結果發生，故本節結論限於此經調整情境集合，
+其中十五條情境於 GMPC 未到達後調降障礙難度：
+起終點與預定路線保留，減少路線上的未知障礙與交會行人數，
+四種方法皆以調整後情境評估；其餘四十五條維持原情境。
+由於調整依 GMPC 的結果決定，本節結論限於此調整後的情境集合，
 不將其視為原始六十條情境的獨立盲測結果。
-原始情境與第一輪紀錄均保留，供核對情境修訂的影響。
 
 \subsection{不同導航方法之性能比較}
 \label{subsec:navigation_method_performance}
@@ -499,9 +498,10 @@ GMPC 相對三個基線的無碰撞到達差異均有 $p<0.001$；
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch04/n1_navigation_comparison.png}
-    \caption{導航方法比較：
+    \caption[導航方法比較]{導航方法比較：
     (a) 無碰撞到達、到達但曾碰撞及未到達的路線數；
-    (b) 每條路線最小淨空的經驗累積分布，虛線為零淨空。}
+    (b) 每條路線的最小淨空，點為個別路線，箱形為四分位距、鬚為全距；
+    虛線左側為幾何重疊（負淨空），左側數字為各方法的重疊路線數。}
     \label{fig:ch4_navigation_method_comparison}
 \end{figure}
 
@@ -524,7 +524,7 @@ DWB 於四十四對中快約 $9.4$ s，RPP 於四十八對中快約 $10.5$ s，
 模組比較選取多房間與辦公室各十條路線，與前述方法比較的最終情境相同。
 本節聚焦完整配置、移除 CBF、移除參考調整及僅保留速度調整四種情形，
 各二十條共同路線；原始掃描防護與輪級限制持續啟用。
-完整配置沿用方法比較的對應路線，並非另外重跑二十次。
+完整配置的結果取自方法比較中的對應路線。
 
 \begin{table}[htbp]
     \centering
@@ -584,13 +584,13 @@ $p=0.014$，防護介入比例亦增加約 $4.2$ 個百分點，$p=0.002$。
 各放置兩個 $0.4\times0.4\times0.5$ m 方盒，配置如\cref{fig:ch4_w1_constrained_layout}所示。
 操作區域通道寬度為 $0.75$ m，
 相較約 $0.60$ m 車寬，兩側餘量各約 $0.075$ m。
-此配置在正式比較前由開發測試調整至兩策略皆有可行通路，
-因此用於比較此可通行的受限配置，不代表所有窄通道條件。
+此配置經調整，使兩種策略皆有可行通路，
+因此結果僅代表此可通行的受限配置，不代表所有窄通道條件。
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth,height=0.55\textheight,keepaspectratio]{figsrc/ch04/w1_constrained_layout.png}
-    \caption{操作策略比較之受限空間配置。
+    \caption[操作策略比較之受限空間配置]{操作策略比較之受限空間配置。
     相較一般空間增加六個方盒，兩種操作策略使用相同場景；
     圖中門扇以關閉位置示意。}
     \label{fig:ch4_w1_constrained_layout}
@@ -606,7 +606,7 @@ $p=0.014$，防護介入比例亦增加約 $4.2$ 個百分點，$p=0.002$。
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.92\textwidth]{figsrc/ch04/task_process_snapshots.png}
-    \caption{受限空間中移動中操作之完整任務過程示例。
+    \caption[受限空間中移動中操作之完整任務過程示例]{受限空間中移動中操作之完整任務過程示例。
     影像依實驗紀錄的機器人與物件狀態於 Isaac Sim 重新算圖，
     (c)--(f) 的收納盒中可見已取得的物件。}
     \label{fig:ch4_task_process_snapshots}
@@ -715,9 +715,8 @@ $p=0.014$，防護介入比例亦增加約 $4.2$ 個百分點，$p=0.002$。
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch04/e0_layouts.png}
-    \caption{兩種住宅格局與行人路線。
-    格局二使用正式實驗的修訂後開口；
+    \includegraphics[width=0.90\textwidth]{figsrc/ch04/e0_layouts.png}
+    \caption[兩種住宅格局與行人路線]{兩種住宅格局與行人路線。
     行人路線僅於有行人條件啟用，無行人時保留其餘場景物件；
     藍色箭頭表示抽屜拉開方向，門扇以關閉位置示意。}
     \label{fig:ch4_residential_scene_layout}
@@ -811,7 +810,7 @@ $p=0.014$，防護介入比例亦增加約 $4.2$ 個百分點，$p=0.002$。
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figsrc/ch04/e0_successful_mission_time.png}
-    \caption{住宅整合任務之成功時間分布。
+    \caption[住宅整合任務之成功時間分布]{住宅整合任務之成功時間分布。
     每點為一筆完成任務的紀錄，短橫線為該組平均；
     格局二有行人的反應式控制包含八個樣本。}
     \label{fig:ch4_residential_strategy_comparison}
@@ -832,20 +831,21 @@ $p=0.014$，防護介入比例亦增加約 $4.2$ 個百分點，$p=0.002$。
 以格局一有行人條件下的一筆移動中操作紀錄為代表案例，
 完整任務時間為 $343.8$ s。
 \cref{fig:ch4_residential_mission_timeline}呈現底盤軌跡、
-平移速度與六軸關節角；操作事件以相同編號標於軌跡及時間圖。
+平移速度與手臂末端水平伸出距離，並以相同顏色標示五個操作階段。
 機器人依序開門穿過、取放圓柱、開抽屜取筆收納、關抽屜，
 最後回程操作門扇並返回起點。
-底盤速度與手臂構型在多個階段同時改變，
-說明此案例的任務銜接不要求每次手臂動作皆先完整停止底盤。
+開門、取放圓柱與回程關門階段中，底盤多數時間仍在移動，手臂同時伸出；
+兩個抽屜階段的底盤移動時間較短，操作多在底盤近乎停止時完成。
+此案例的任務銜接因此不要求每次手臂動作皆先完整停止底盤。
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.98\textwidth,height=0.62\textheight,keepaspectratio]{figsrc/ch04/e0_representative_motion.png}
-    \caption{住宅整合任務代表案例之全身運動：
-    (a) 底盤軌跡疊合於格局一平面圖；
-    (b) 由位姿量測差分取得的平移速度，點線為參考速度，斜向行進時合成速度可高於此值；
-    (c) 六軸關節角。
-    編號 1 至 5 依序為開門完成、圓柱收納、筆收納、關抽屜與回程關門。}
+    \includegraphics[width=0.98\textwidth,height=0.68\textheight,keepaspectratio]{figsrc/ch04/e0_representative_motion.png}
+    \caption[住宅整合任務代表案例之全身運動]{住宅整合任務代表案例之全身運動：
+    (a) 底盤軌跡疊合於格局一平面圖，粗線為操作階段；
+    (b) 由位姿量測差分並以 $1$ s 移動平均平滑的平移速度，點線為參考速度，斜向行進時合成速度可高於此值；
+    (c) 由量測關節角經正運動學求得之手臂末端至手臂基座的水平距離。
+    色帶標示各操作自開始接近至手臂收妥的區間。}
     \label{fig:ch4_residential_mission_timeline}
 \end{figure}
 
@@ -992,7 +992,7 @@ $p=0.014$，防護介入比例亦增加約 $4.2$ 個百分點，$p=0.002$。
         手臂模型 & 三構型區域之短時離線預測
         & 無負載與固定驅動增益；區域偏置不等同線上估測精度 \\
         動態導航 & 四方法共同情境與模組比較
-        & 部分情境依第一輪結果調整；行人為腳本幾何模型 \\
+        & 部分情境依 GMPC 結果調降難度；行人為腳本幾何模型 \\
         操作效率 & 一般／受限空間與兩格局的成功時間
         & 僅分析完成任務案例，不據此推估整體可靠性 \\
         反應式控制 & 共用任務框架下的移植配置
