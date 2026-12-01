@@ -133,17 +133,9 @@ $ {}^AT_E$ 包含工具中心點（Tool Center Point, TCP）偏移。
 以世界構型變化率為輸入時，對應區塊為
 $J_{\chi,B}={}^WJ_B\operatorname{diag}(R_B^\top,1)$，
 $J_{\chi,A}={}^WJ_A$。
-底盤與手臂的共同作用如\cref{fig:ch3_wholebody_motion_coupling}所示。
+例如底盤側移時，手臂可依此關係調整構型，使末端維持於同一目標。
 以下以 $\chi=[x_B,y_B,\theta_B,q_a^\top]^\top$ 表示九維全身構型；
 實際關節速度 $\dot q_a$ 與控制輸出的設定點變化率分別處理。
-
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch03/wholebody_motion_coupling.png}
-    \caption{底盤側移時之全身運動學耦合：
-    (a) 底盤移動前；(b) 底盤側移後，手臂調整構型以維持相同末端目標。}
-    \label{fig:ch3_wholebody_motion_coupling}
-\end{figure}
 
 % ==================================================
 % 3.2 手臂設定點追蹤與增廣預測模型
@@ -787,8 +779,7 @@ ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，R
 路程在有地圖時以 Dijkstra\cite{dijkstra1959note}估計，否則採直線距離。
 候選篩選如\cref{fig:ch3_base_selection_topview}：
 未滿足手臂可達或底盤淨空條件的候選先行排除，再於可行候選中依評分選定操作位姿。
-各任務依需求選用權重，選位示例如\cref{fig:ch3_visual_operation_reference}；
-接近路徑仍由導航前端更新。
+各任務依需求選用權重；接近路徑仍由導航前端更新。
 
 \begin{figure}[htbp]
     \centering
@@ -797,14 +788,6 @@ ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，R
     候選 A 未滿足手臂可達條件，候選 B 未滿足底盤淨空限制；
     候選 C 與 D 皆可行，依評分選定 C。候選位姿、構型及路徑為原理示意，非實測結果。}
     \label{fig:ch3_base_selection_topview}
-\end{figure}
-
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.98\textwidth]{figsrc/ch03/visual_operation_reference.png}
-    \caption{操作目標導引之底盤選位：
-    (a) 選位前的機器人與目標位置；(b) 選位後，手臂接近目標。}
-    \label{fig:ch3_visual_operation_reference}
 \end{figure}
 
 % ==================================================
