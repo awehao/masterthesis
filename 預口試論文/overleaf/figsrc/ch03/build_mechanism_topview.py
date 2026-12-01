@@ -99,7 +99,8 @@ def door_panel(ax):
     ax.plot(*np.zeros(2), 'o', ms=4.2, color=INK, zorder=12)
     text(ax, -.30, .27, r'鉸鏈 $p_h$', 11)
     ax.add_patch(Circle((-.13, -.12), .04, ec=INK, fc='white', lw=.8, zorder=12))
-    ax.plot(-.13, -.12, 'o', ms=1.5, color=INK, zorder=13)
+    for sx in (-1, 1):                                                   # ⊗: positive door angle is clockwise in top view, so a_h points into the page
+        line(ax, [(-.13 - .028, -.12 - .028 * sx), (-.13 + .028, -.12 + .028 * sx)], lw=.8, zorder=13)
     text(ax, -.30, -.12, r'$a_h$', 11)
     text(ax, .50, .27, r'門扇（$\phi_0$）', 11)
     text(ax, -.03, -.40, r'門扇（$\phi$）', 11, ha='right')
