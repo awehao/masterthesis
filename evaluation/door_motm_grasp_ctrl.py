@@ -331,6 +331,8 @@ class MovingGraspCtrl:
             w2n = int(os.environ.get('W2_N', '0'))                    # W2 消融 F：預測步數（預設 0＝沿用導航設定；apply_w2_switches.py）
             if w2n > 0:
                 rc.N = w2n
+            if os.environ.get('WB_N'):                                 # H1：共用求解器步數跟 B.N（WB_N）一致；導航送來的設定是 20（預設不設 WB_N＝原行為）
+                rc.N = int(XO.N)
             self.mpc = XO.GR.GMPC(rc)
             if w2n > 0:
                 L_, solve_ = int(XO.N), self.mpc.solve

@@ -29,7 +29,7 @@ from ammr_wholebody_mpc.se2 import exp_, from_xytheta                 # noqa: E4
 import bottle_ref as BR                                               # noqa: E402
 import bottle_s0_ctrl as C                                            # noqa: E402
 
-N, DT = 20, 0.05
+N, DT = int(os.environ.get('WB_N', '20')), 0.05               # H1 預測步數曲線（12/01 Howard「做一下 n 的實驗」）：WB_N 改全部全身求解器步數（預設 20＝原值；導航節點不受影響）
 T_CLOSE, T_EV, T_LIFT, T_LIFT_SETTLE = 0.5, 1.0, 1.0, 0.5
 A_BASE = np.array([1.5, 1.0, 2.0])     # 同 nav_cfg a_max；停止時底盤用此界，不用手臂的 19.984
 S_LEAD = 0.02                          # 參考不得領先實測超過此距離（m）：底盤被 CBF 擋住時 s_ref 不累積，否則放行後追趕（0.05 時夾持中 0.09 m/s）。bottle_s0b_1 全程 x−s_ref 峰 5.19 mm，此界不作用
