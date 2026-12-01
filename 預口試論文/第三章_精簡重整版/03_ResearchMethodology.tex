@@ -728,33 +728,18 @@ ResNet-50-FPN v2 以 COCO 權重初始化，使用 Isaac Sim RGB 影像及語意
 分割結果再與深度配對，不以語意真值替代線上推論。
 資料配置與誤差於第二、四章說明，驗證範圍限於模擬影像。
 
-網路採 Torchvision v2 實作\cite{torchvisionmaskrcnnv2}，主要設定如\cref{tab:ch3_mask_rcnn_settings}。
+網路採 Torchvision v2 實作\cite{torchvisionmaskrcnnv2}，如\cref{fig:ref_mask_rcnn_framework}。
 ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，RPN 產生候選框。
 偵測與遮罩分支輸出類別、外框及遮罩，共含六個前景與背景七類。
 
-\begin{table}[htbp]
+\begin{figure}[htbp]
     \centering
-    \caption{本研究使用之 Mask R-CNN ResNet-50-FPN v2 主要設定}
-    \label{tab:ch3_mask_rcnn_settings}
-    \begingroup
-    \small
-    \renewcommand{\arraystretch}{1.2}
-    \begin{tabular}{p{0.20\textwidth} p{0.69\textwidth}}
-        \hline
-        模組 & 設定 \\
-        \hline
-        輸入 & RGB 影像，$640\times480$ 像素 \\
-        骨幹網路 & ResNet-50，C2 至 C5 分別含 $3$、$4$、$6$、$3$ 個殘差區塊，通道數為 $256$、$512$、$1024$、$2048$；以 COCO 預訓練權重初始化 \\
-        特徵金字塔 & 輸出 P2 至 P5 各 $256$ 通道，P6 由 P5 池化 \\
-        區域候選網路 & 兩層 $3\times3$ 卷積，輸出物件性分數與外框，經非極大值抑制產生候選框 \\
-        類別與外框分支 & RoIAlign $7\times7$，四層卷積與 $1024$ 維全連接層，輸出 $7$ 類分數與外框偏移 \\
-        遮罩分支 & RoIAlign $14\times14$，四層卷積與 $2\times2$ 反卷積，輸出 $7\times28\times28$ 遮罩，取對應類別經 sigmoid 後縮放至原圖 \\
-        類別 & 門把、門扇、圓柱、抽屜把手、筆狀代理物、抽屜面板與背景 \\
-        推論門檻 & 信心分數與遮罩二值化門檻皆為 $0.5$ \\
-        \hline
-    \end{tabular}
-    \endgroup
-\end{table}
+    \includegraphics[width=0.98\textwidth]{figsrc/ch03/mask_rcnn_architecture.png}
+    \caption{本研究使用之 Mask R-CNN ResNet-50-FPN v2 推論架構：
+    (a) CNN 骨幹與特徵金字塔；(b) 區域候選網路；
+    (c) 類別與外框分支；(d) 遮罩分支。}
+    \label{fig:ref_mask_rcnn_framework}
+\end{figure}
 
 遮罩用於選取有效深度點，門把另由外框擴張 ROI 保留門板與橫桿周圍資訊。
 令 $K_C$ 為內參、$z(u,v)$ 為光軸深度，
@@ -1083,13 +1068,14 @@ QP、在途前推及停止檢查使用一致模型。
 \subsection{整體控制流程與演算法}
 \label{subsec:overall_control_algorithm}
 
-閉迴路中，任務層更新參考與限制，共用模型建立預測，
+閉迴路如\cref{fig:ch3_wholebody_control_workflow}：
+任務層更新參考與限制，共用模型建立預測，
 底盤與手臂執行通過檢查的命令，並回授實際輸入與狀態。
 演算法\ref{alg:wholebody_predictive_control}整理控制更新的主要步驟。
 
-% Algorithm only (workflow figure removed); same compiled wrapper.
+% Keep the workflow and its pseudocode in one float.
 \newsavebox{\chThreeWorkflowAlgorithmBox}
-\begin{figure}[htbp]
+\begin{figure}[!p]
     \ifdefined\RawFloats\RawFloats\fi
     \centering
     \begin{lrbox}{\chThreeWorkflowAlgorithmBox}
@@ -1097,6 +1083,11 @@ QP、在途前推及停止檢查使用一致模型。
     \centering
     \small
     \setstretch{1.0}
+    \includegraphics[width=0.82\linewidth,height=0.38\textheight,keepaspectratio]{figsrc/ch03/wholebody_control_workflow.png}
+    \caption{全身預測控制之計算、命令核對與執行回授流程。}
+    \label{fig:ch3_wholebody_control_workflow}
+
+    \vspace{0.5\baselineskip}
 \begin{algorithm}[H]
     \ifdefined\RawFloats\RawFloats\fi
     \fontsize{11pt}{13pt}\selectfont
