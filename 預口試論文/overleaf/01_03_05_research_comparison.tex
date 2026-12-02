@@ -5,59 +5,64 @@
 \subsection{現有研究比較與研究缺口}
 \label{subsec:research_comparison_gap}
 
-綜合前述文獻，移動機械臂之相關研究涵蓋幾何預測追蹤、安全限制、全身控制、移動中操作、視覺感知及命令執行特性等方向。各類方法依據研究平台與任務需求，採用不同的模型與控制策略，其代表文獻及主要處理內容整理於\cref{tab:related_research_comparison}。
+綜合前述文獻，移動機械臂之相關研究涵蓋幾何預測追蹤、安全限制、全身控制、移動中操作、視覺感知及命令執行特性等方向。各類方法依據研究平台與任務需求，採用不同的模型與控制策略，其代表文獻、驗證方式、主要處理內容及本研究之差異整理於\cref{tab:related_research_comparison}。
 
 \begin{table}[htbp]
     \centering
-    \caption{相關研究方向與主要處理內容}
+    \caption{相關研究之主要處理內容與本研究之差異}
     \label{tab:related_research_comparison}
     \begingroup
     \small
+    \setlength{\tabcolsep}{4pt}
     \renewcommand{\arraystretch}{1.25}
     \begin{tabular}{
-        p{0.19\textwidth}
-        p{0.29\textwidth}
-        p{0.40\textwidth}
+        p{0.12\textwidth}
+        >{\raggedright\arraybackslash}p{0.22\textwidth}
+        p{0.24\textwidth}
+        p{0.33\textwidth}
     }
         \hline
-        研究方向 & 代表文獻 & 主要處理內容 \\
+        研究方向 & 代表文獻（驗證方式） & 主要處理內容 & 本研究之差異 \\
         \hline
 
         幾何預測追蹤
-        & Tang 等人\cite{tang2024gmpc}
-        & 李群誤差動態、局部凸化與輪式底盤軌跡追蹤。 \\
+        & Tang 等人\cite{tang2024gmpc}（模擬、實機）
+        & 李群誤差動態、局部凸化與輪式底盤軌跡追蹤。
+        & 由底盤軌跡追蹤延伸至全身預測，狀態加入手臂關節位置與設定點。 \\
 
         屏障條件與預測控制
-        & Ames 等人\cite{ames2019cbf}、
-          Zeng 等人\cite{zeng2021mpccbf}
-        & 集合不變性、控制限制及 CBF 與 MPC 的結合。 \\
-
-        動態全身控制
-        & Minniti 等人\cite{minniti2019wholebody}
-        & 操作、平台平衡與環境互動的共同預測。 \\
+        & Ames 等人\cite{ames2019cbf}（理論與應用回顧）、
+          Zeng 等人\cite{zeng2021mpccbf}（模擬）
+        & 集合不變性、控制限制及 CBF 與 MPC 的結合。
+        & 將離散 CBF 用於移動機械臂導航，配合障礙運動估測與原始雷射防護處理動態障礙。 \\
 
         反應式全身控制
-        & Haviland 等人\cite{haviland2022holistic}
-        & 依當下末端誤差以二次規劃同時求解底盤與手臂速度。 \\
+        & Haviland 等人\cite{haviland2022holistic}（實機）
+        & 依當下末端誤差以二次規劃同時求解底盤與手臂速度。
+        & 以有限時域預測取代單步反應求解，並將手臂位置設定點的追蹤落後納入預測。 \\
 
         移動中操作
-        & Burgess-Limerick 等人
-          \cite{burgess2023motm,burgess2024reactive}、
-          Sun 等人\cite{sun2026motion}
-        & 移動與操作重疊、動態避障、目標追蹤及抓取時機。 \\
+        & Burgess-Limerick 等人\cite{burgess2023motm,burgess2024reactive}（模擬、實機）、
+          Sun 等人\cite{sun2026motion}（模擬、實機）
+        & 移動與操作重疊、動態避障、目標追蹤及抓取時機。
+        & 以全身預測協調導航與展臂，展臂進度依剩餘距離調整，並延伸至門與抽屜把手的移動中抓取。 \\
 
         視覺與物件機構
-        & Mittal 等人\cite{mittal2022articulated}、
-          Jiao 等人\cite{jiao2021kinematic}
-        & 視覺操作計畫、全身控制及機器人與物件的共同建模。 \\
+        & Mittal 等人\cite{mittal2022articulated}（模擬、足式實機）、
+          Jiao 等人\cite{jiao2021kinematic}（模擬）
+        & 視覺操作計畫、全身控制及機器人與物件的共同建模。
+        & 視覺定位把手後建立門的圓弧參考與抽屜的直線參考，於同一全身 MPC 線上追蹤，並串接取物、收納與回程關門。 \\
 
         執行特性與命令一致性
-        & Grandia 等人\cite{grandia2019frequency}、
-          Du 等人\cite{du2026wholebody}
-        & 致動頻寬、狀態轉移及不同控制介面下的命令生成。 \\
+        & Grandia 等人\cite{grandia2019frequency}（實機）、
+          Du 等人\cite{du2026wholebody}（模擬、實機）
+        & 致動頻寬、狀態轉移及不同控制介面下的命令生成。
+        & 針對位置命令手臂，同時預測設定點與實際關節位置，並以實際放行命令前推命令延遲。 \\
 
         \hline
     \end{tabular}
+    \par\smallskip
+    \footnotesize 括號內為各文獻之驗證方式；本研究之方法僅於 Isaac Sim 與 Gazebo 模擬環境中驗證。
     \endgroup
 \end{table}
 
