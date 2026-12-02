@@ -18,7 +18,7 @@ FONT = FontProperties(fname='/home/howardchen/masterthesis/預口試論文/overl
 plt.rcParams.update({'pdf.fonttype': 42, 'savefig.facecolor': 'white'})
 OUT = sys.argv[1]
 SRC = dict(kv.split('=') for kv in sys.argv[2:])
-CROP = dict(door=(520, 0, 1480, 1000), table=(340, 230, 1680, 1060), drawer=(0, 140, 1640, 1080))
+CROP = dict(door=(520, 0, 1480, 1000), table=(370, 195, 1710, 1025), drawer=(0, 140, 1640, 1080))
 TITLE = dict(door='(a) 開門', table='(b) 茶几圓柱之移動中夾取', drawer='(c) 開抽屜')
 LBL_OFF = dict(door={2: (0, 30), 3: (0, -95)}, table={}, drawer={3: (-48, 0), 4: (48, 0)})                          # 個別標籤位移（像素，裁切後座標）
 
@@ -47,15 +47,16 @@ def panel(ax, nm):
     for n, f in enumerate(fr, 1):
         u, v = project(meta['spec'], [f['base'][0], f['base'][1], 0.0])
         du, dv = LBL_OFF[nm].get(n, (0, 0))
-        ax.annotate(str(n), (u - x0 + du, v - y0 + 26 + dv), ha='center', va='center', fontsize=8.5, color='white', fontweight='bold',
+        ax.annotate(str(n), (u - x0 + du, v - y0 + 26 + dv), ha='center', va='center', fontsize=7.5, color='white', fontweight='bold',
                     bbox=dict(boxstyle='circle,pad=0.25', fc='#c0392b' if f['key'] else '#34495e', ec='white', lw=0.8))
         rows.append((n, f['t'], f['key'], f['door_deg']))
     ax.set_xlim(0, x1 - x0); ax.set_ylim(y1 - y0, 0); ax.axis('off')
-    ax.set_title(TITLE[nm], fontproperties=FONT, fontsize=11, y=-0.10)
+    ax.set_title(TITLE[nm], fontproperties=FONT, fontsize=10, y=-0.11)
     return rows
 
 
-fig = plt.figure(figsize=(6.2, 5.9))
+FW = 4.8                                                                                                          # 圖寬（英吋）＝論文中 0.8 倍文字寬，字級即實際大小
+fig = plt.figure(figsize=(FW, FW * 5.9 / 6.2))
 wd, wt = 960 / 1000, 1340 / 830
 h1 = 0.40
 axd = fig.add_axes([0.0, 0.56, 0.98 * wd / (wd + wt), h1])
@@ -63,7 +64,7 @@ axt = fig.add_axes([0.02 + 0.98 * wd / (wd + wt), 0.56, 0.98 * wt / (wd + wt), h
 axr = fig.add_axes([0.12, 0.04, 0.76, 0.46])
 info = {nm: panel(ax, nm) for nm, ax in (('door', axd), ('table', axt), ('drawer', axr))}
 for ext in ('png', 'pdf'):
-    fig.savefig(f'{OUT}.{ext}', dpi=300)
+    fig.savefig(f'{OUT}.{ext}', dpi=300, bbox_inches='tight', pad_inches=0.02)
 json.dump(info, open(f'{OUT}_labels.json', 'w'), ensure_ascii=False, indent=1)
 for nm, rr in info.items():
     print(nm, [(n, round(t, 2), 'key' if k else '') for n, t, k, _ in rr])
