@@ -116,17 +116,27 @@ def export(fig,name,caption,placement,purpose):
 
 def setpoint_tracking():
     fig=plt.figure(figsize=(7.2,4.35))
-    top=plain(fig,[.025,.68,.95,.27],(0,12),(0,2))
+    top=plain(fig,[.025,.70,.95,.27],(0,12),(0,2))
     for x,title,detail in [(1.8,"命令 $u_a$","設定點的變化率"),
                             (6.,"位置設定點 $s_a$","控制器要求的位置"),
                             (10.2,"實際位置 $q_a$","關節量測的位置")]:
         node(top,x,1,3.35,1.22,title,detail)
     arrow(top,(3.475,1),(4.325,1));text(top,3.9,1.52,"積分",9.8)
     arrow(top,(7.675,1),(8.525,1));text(top,8.1,1.52,"追蹤",9.8)
+    # 下半部：命令停止後依序三個時刻（不是對應上方三個方塊）
+    ov=plain(fig,[0,0,1,1],(0,1),(0,1))
+    line(ov,[(.025,.655),(.975,.655)],color=GRAY,lw=.6)
+    text(ov,.03,.605,"命令停止後（$u_a=0$）的三個時刻",10.4,ha="left")
+    line(ov,[(.50,.605),(.56,.605)],color=GRAY,ls="--",lw=1.7)
+    text(ov,.57,.605,"設定點 $s_a$",9.8,ha="left")
+    line(ov,[(.745,.605),(.805,.605)],lw=4.2)
+    text(ov,.815,.605,"實際位置 $q_a$",9.8,ha="left")
+    arrow(ov,(.06,.045),(.955,.045),lw=1.0,scale=9)
+    text(ov,.955,.085,"時間",9.8,ha="right")
     target=np.deg2rad(70)
-    for i,(j,title) in enumerate([(0,"(a) 設定點已固定"),(5,"(b) 關節持續追蹤"),(25,"(c) 逐漸接近設定點")]):
-        ax=plain(fig,[.035+i*.323,.18,.285,.42],(-.45,1.30),(-.25,1.45),True)
-        text(ax,.5,1.07,title,10.8,transform=ax.transAxes)
+    for i,(j,title) in enumerate([(0,"(a)"),(5,"(b)"),(25,"(c)")]):
+        ax=plain(fig,[.035+i*.323,.17,.285,.39],(-.45,1.30),(-.25,1.45),True)
+        text(ax,.5,-.13,title,10.8,transform=ax.transAxes)
         pivot=np.array([0.,0.]);q=target+(np.deg2rad(10)-target)*(.88**j)
         s_end=1.20*np.array([np.cos(target),np.sin(target)])
         q_end=1.20*np.array([np.cos(q),np.sin(q)])
