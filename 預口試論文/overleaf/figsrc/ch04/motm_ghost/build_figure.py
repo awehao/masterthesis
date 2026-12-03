@@ -19,7 +19,7 @@ plt.rcParams.update({'pdf.fonttype': 42, 'savefig.facecolor': 'white'})
 OUT = sys.argv[1]
 SRC = dict(kv.split('=') for kv in sys.argv[2:])
 CROP = dict(door=(520, 0, 1480, 1000), table=(370, 195, 1710, 1025), drawer=(0, 140, 1640, 1080))
-TITLE = dict(door='(a) 開門', table='(b) 茶几圓柱之移動中夾取', drawer='(c) 開抽屜')
+TITLE = dict(door='(a) 開門', table='(b) 茶几圓柱夾取', drawer='(c) 開抽屜')
 LBL_OFF = dict(door={2: (0, 30), 3: (0, -95)}, table={}, drawer={3: (-48, 0), 4: (48, 0)})                          # 個別標籤位移（像素，裁切後座標）
 
 
@@ -55,7 +55,7 @@ def panel(ax, nm):
     return rows
 
 
-FW = 4.8                                                                                                          # 圖寬（英吋）＝論文中 0.8 倍文字寬，字級即實際大小
+FW = 4.5                                                                                                          # 圖寬（英吋）＝論文中 0.75 倍文字寬，字級即實際大小
 fig = plt.figure(figsize=(FW, FW * 5.9 / 6.2))
 wd, wt = 960 / 1000, 1340 / 830
 h1 = 0.40
