@@ -81,7 +81,7 @@ def coord_frames():
     save(fig,'ch02','robot_coordinate_frames','expanded URDF; lidar.xacro; wrist and base camera optical fixed-joint chains (base camera from omni_bot_manip.urdf)')
 
 def command_chains():
-    fig=plt.figure(figsize=(9,4.7));ax=plain(fig,[.02,.02,.96,.96],(0,16),(0,8))
+    fig=plt.figure(figsize=(9,4.35));ax=plain(fig,[.02,.02,.96,.96],(0,16),(0.6,8))
     text(ax,1.8,7.4,'底盤速度命令',13)
     xs=[1.9,6.0,10.1,14.2]
     for x,title,detail in zip(xs,['速度輸出','命令平滑','雷射防護','輪級限制'],
@@ -96,7 +96,6 @@ def command_chains():
     for a,b in zip(xs,xs[1:]):arrow(ax,(a+1.65,2.9),(b-1.65,2.9))
     line(ax,[(14.2,2.275),(14.2,1.4),(10.1,1.4)]);arrow(ax,(10.1,1.4),(10.1,2.275))
     text(ax,12.3,1.0,'位置及速度回授',11)
-    text(ax,6.5,.24,'PD 為 Isaac 模擬致動設定；設定點與實際位置分別保存',11)
     save(fig,'ch02','command_execution_chains','Isaac gains readback, run97; navigation command chain configuration')
 
 def state_machine():
