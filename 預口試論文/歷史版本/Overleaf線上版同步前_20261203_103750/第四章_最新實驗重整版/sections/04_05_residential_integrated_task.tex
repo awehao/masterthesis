@@ -1,0 +1,176 @@
+% 由 04_ExperimentalResults.tex 同步之分節副本（依 Overleaf 線上版，2026-12-01）；後續請先修改完整稿
+% ==================================================
+% 4.5 住宅場景整合任務與控制配置比較
+% ==================================================
+\section{住宅場景整合任務與控制配置比較}
+\label{sec:residential_integrated_task}
+
+本節將相同任務擴展至兩種住宅格局與有、無行人條件，
+比較移動中操作、停車操作與反應式控制。
+本節先說明場景及基線差異，再討論完成任務的時間與代表案例終態。
+
+\subsection{格局、行人與外部基線配置}
+\label{subsec:residential_visual_door_passage}
+
+格局一為原住宅配置；格局二保留外殼與門資產，
+但重新安排起點、茶几位置與接近側、抽屜櫃位置與朝向、
+客廳開口、五個未知物及四條行人路線。
+兩格局各包含有、無行人情形；無行人時仍保留未知物。
+有行人條件使用四位沿固定路段往返、不主動讓路的腳本行人，行進速度為 $0.15$ 或 $0.1875$ m/s，端點停留 $1.0$--$1.5$ s。
+住宅模擬的行人為半徑 $0.25$ m、高 $1.7$ m 且具碰撞體的圓柱，機器人碰觸即中止該次任務；
+導航比較的行人則未啟用碰撞體，碰撞以事後幾何重疊判定。
+兩種格局與行人路線如\cref{fig:ch4_residential_scene_layout}所示。
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics[width=0.90\textwidth]{figsrc/ch04/e0_layouts.png}
+ \caption[兩種住宅格局與行人路線]{兩種住宅格局與行人路線。
+ 行人路線僅於有行人條件啟用，無行人時保留其餘場景物件；
+ 藍色箭頭表示抽屜拉開方向，門扇以關閉位置示意。}
+ \label{fig:ch4_residential_scene_layout}
+\end{figure}
+
+格局二未用於控制參數調整，但其初版在試跑後調整過一次客廳開口位置，
+以改善抽屜接近通路；初版資料不納入正式統計。
+因此本節將其解讀為另一經試跑確認的格局，
+不宣稱是完全未觀察過場景的盲測泛化結果。
+
+反應式控制的 QP 以當下末端誤差、全身雅可比、關節限制與速度界求解，
+無與移動中操作相同的多步狀態預測。
+為使用共同任務流程，其非接觸接近段伺服至參考序列約 $0.2$ s 的近處位姿，
+底盤追蹤共同導航參考；關節定義的收納、收臂段則使用關節參考伺服。
+實驗使用的伺服增益為 $4$，到達門檻為 $1$ mm 與 $0.5^\circ$，
+這些均為本框架的移植設定。
+
+反應式控制借用本研究辨識的設定點追蹤模型，並共用導航防護及執行前的連桿與家具幾何檢查；
+但其全身 QP 未加入本研究 QP 中的家具最近點屏障與開門接觸位姿限制。
+接近目標時降低可操作度與底盤朝向等零空間項的作用，接觸階段則停用這些項；
+階段銜接所需的後續序列由共同參考產生，不是反應式控制求得的多步最佳化預測。
+這些差異使比較屬於「相同任務框架下的兩套控制配置」，
+而非原作平台性能的重現或預測時域的單獨比較。
+
+\subsection{成功任務之時間比較}
+\label{subsec:residential_task_completion}
+
+各格局與行人條件均設定 $10$ 組圓柱位置，時間比較僅使用完成任務的紀錄。
+格局二有行人的反應式控制包含八個可用完成樣本，
+與其他策略比較時，僅使用相同情境下雙方皆完成任務的紀錄。
+各條件的成功時間列於\cref{tab:ch4_residential_strategy_times}，
+其分布如\cref{fig:ch4_residential_strategy_comparison}所示。
+
+\begin{table}[htbp]
+ \centering
+ \caption{住宅整合任務各條件之成功時間（s）}
+ \label{tab:ch4_residential_strategy_times}
+ \begingroup
+ \small
+ \setlength{\tabcolsep}{3pt}
+ \renewcommand{\arraystretch}{1.2}
+ \begin{tabular}{l c c c c}
+ \hline
+ 條件 & \shortstack{移動中\\操作} & \shortstack{停車\\操作} & \shortstack{反應式\\控制} & \shortstack{反應式控制\\樣本數} \\
+ \hline
+ 格局一無行人 & $319.2\pm1.3$ & $375.6\pm1.0$ & $320.8\pm1.8$ & $10$ \\
+ 格局一有行人 & $355.8\pm13.6$ & $379.4\pm2.5$ & $358.8\pm17.7$ & $10$ \\
+ 格局二無行人 & $338.1\pm1.4$ & $391.4\pm1.4$ & $338.4\pm2.0$ & $10$ \\
+ 格局二有行人 & $344.2\pm2.6$ & $410.0\pm9.3$ & $346.7\pm11.8$ & $8$ \\
+ \hline
+ \end{tabular}
+ \par\smallskip
+ \footnotesize 數值為平均 $\pm$ 樣本標準差；移動中操作、停車操作每列各 $10$ 筆完成紀錄。
+ \endgroup
+\end{table}
+
+\cref{tab:ch4_residential_paired_time}列出成對差值。
+移動中操作相較停車操作，在四條件的平均時間差為 $-23.6$ 至 $-65.8$ s。
+三種條件皆為 $10$ 對移動中操作較快；格局一有行人則為 $9$ 對較快、$1$ 對慢 $2.4$ s。
+其中較慢的案例顯示，任務較早推進亦會改變與行人的交會時機，
+移動中操作的時間收益不是每一個有行人案例皆成立。
+
+\begin{table}[htbp]
+ \centering
+ \caption{住宅整合任務成功紀錄之成對時間差}
+ \label{tab:ch4_residential_paired_time}
+ \begingroup
+ \small
+ \setlength{\tabcolsep}{3pt}
+ \renewcommand{\arraystretch}{1.2}
+ \begin{tabular}{l c c c c c}
+ \hline
+ 條件 & \shortstack{移動中操作\\減停車操作（s）} & $p$ & \shortstack{反應式控制\\減移動中操作（s）} & $p$ & \shortstack{反應式控制\\配對數} \\
+ \hline
+ 格局一無行人 & $-56.3$ & $0.002$ & $1.6$ & $0.084$ & $10$ \\
+ 格局一有行人 & $-23.6$ & $0.006$ & $3.0$ & $0.922$ & $10$ \\
+ 格局二無行人 & $-53.3$ & $0.002$ & $0.3$ & $0.492$ & $10$ \\
+ 格局二有行人 & $-65.8$ & $0.002$ & $2.1$ & $0.844$ & $8$ \\
+ \hline
+ \end{tabular}
+ \par\smallskip
+ \begin{minipage}{0.94\textwidth}
+ \footnotesize
+ 差值為相同情境下配對完成案例的平均差；$p$ 採 Wilcoxon 檢定。
+ 格局二有行人的反應式控制減移動中操作僅使用八組配對完成案例，
+ 不等於前表兩組不同集合平均數之差。
+ \end{minipage}
+ \endgroup
+\end{table}
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics[width=0.98\textwidth]{figsrc/ch04/e0_successful_mission_time.png}
+ \caption[住宅整合任務之成功時間分布]{住宅整合任務之成功時間分布。
+ 每點為一筆完成任務的紀錄，短橫線為該組平均；
+ 格局二有行人的反應式控制包含八個樣本。}
+ \label{fig:ch4_residential_strategy_comparison}
+\end{figure}
+
+反應式控制相對移動中操作的四條件成功時間均未達顯著差異，
+故本資料沒有支持移動中操作在成功任務時間上優於此移植配置的結論。
+本研究方法與反應式控制都允許底盤及手臂運動重疊，成功時間亦皆較停車操作短，
+與前節所觀察之運動重疊可縮短任務時間的結果一致。
+上述結果限於完成任務案例的時間比較，不能據此推論整體可靠性。
+控制配置與任務幾何條件的關係於第 4.6 節討論。
+
+\subsection{代表案例之任務銜接與終態}
+\label{subsec:residential_mobile_cylinder_storage}
+\label{subsec:residential_drawer_marker_storage}
+\label{subsec:residential_return_door_closing}
+
+以格局一有行人條件下的一筆移動中操作紀錄為代表案例，
+完整任務時間為 $343.8$ s。
+\cref{fig:ch4_residential_mission_timeline}呈現底盤軌跡、
+平移速度與手臂末端水平伸出距離，並以相同顏色標示五個操作階段。
+機器人依序開門穿過、取放圓柱、開抽屜取筆收納、關抽屜，
+最後回程操作門扇並返回起點。
+開門、取放圓柱與回程關門階段中，底盤多數時間仍在移動，手臂同時伸出；
+兩個抽屜階段的底盤移動時間較短，操作多在底盤近乎停止時完成。
+此案例的任務銜接因此不要求每次手臂動作皆先完整停止底盤。
+\cref{fig:residential_motm_ghost}以同次紀錄的底盤位姿、關節角、門角與抽屜開度重繪開門、茶几圓柱夾取及開抽屜三段的連續姿態，圖中未繪出行人。
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics[width=0.98\textwidth,height=0.68\textheight,keepaspectratio]{figsrc/ch04/e0_representative_motion.png}
+ \caption[住宅整合任務代表案例之全身運動]{住宅整合任務代表案例之全身運動：
+ (a) 底盤軌跡疊合於格局一平面圖，粗線為操作階段；
+ (b) 由位姿量測差分並以 $1$ s 移動平均平滑的平移速度，點線為參考速度，斜向行進時合成速度可高於此值；
+ (c) 由量測關節角經正運動學求得之手臂末端至手臂基座的水平距離。
+ 色帶標示各操作自開始接近至手臂收妥的區間。}
+ \label{fig:ch4_residential_mission_timeline}
+\end{figure}
+
+\begin{figure}[!t]
+ \centering
+ \includegraphics[width=0.75\textwidth]{figsrc/ch04/residential_motm_ghost.png}
+ \caption{住宅整合任務代表案例之連續操作姿態：(a) 開門；(b) 茶几圓柱夾取；(c) 開抽屜。數字為時間順序，紅色為各段的代表姿態，其餘以半透明表示。}
+ \label{fig:residential_motm_ghost}
+\end{figure}
+
+同次紀錄中，兩個物件在解除固定連接後皆落入收納盒，底盤返回偏差約 $0.260$ m，門角約 $2.10^\circ$，
+抽屜剩餘開度約 $3.06$ mm。
+這些數值描述單一案例的幾何品質，不能取代全部樣本的誤差分布。
+
+收納判定使用物件中心與盒體範圍，
+不等同對物件完整外形、盒內堆疊或摩擦抓持的驗證。
+視覺觀測支援操作目標生成，但門角進度與部分機構狀態仍使用執行端回授，
+亦不將此案例稱為完全未知機構下的純視覺操作。
+
