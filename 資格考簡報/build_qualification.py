@@ -79,7 +79,7 @@ def connector(s,x1,y1,x2,y2,color=P):
 def panel(s,title,body,x,y,w,h):
     s.rect(x,y,w,h,'E4D2E5')
     txt(s,x+.16,y+.14,w-.32,.45,title,18,True)
-    txt(s,x+.16,y+.72,w-.32,h-.82,body,16,spacing=145)
+    txt(s,x+.16,y+.62,w-.32,h-.72,body,16,spacing=145)
 
 
 def source(s,t):
