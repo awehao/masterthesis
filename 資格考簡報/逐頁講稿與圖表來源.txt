@@ -1,0 +1,193 @@
+資格考試簡報｜資格考 37 頁大綱完成版
+依 proporsal_tsai.pptx 模板，採論文 thesis__pre_ (22).pdf 的內容與數據。
+依使用者指示，封面口試委員與報告日期留白，由使用者自行填寫。
+原始模板未修改。投影片內文字、表格與長條圖可編輯；研究圖片與公式為獨立圖片。
+每頁 PowerPoint 備忘稿已包含講述重點與來源。
+逐頁建議講述時間合計 34.4 分鐘，不含提問、換頁與現場補充。
+操作及住宅時間比較限完成案例；模型結果為離線預測。未主張實機驗證或整體成功率。
+
+01｜封面（約 25 秒）
+介紹題目：以幾何預測模型協調動態導航與全身操作，並讓模型對應位置命令手臂的實際追蹤。口試委員與確切日期由報告者自行填寫。
+格式修正：直接保留原模板封面物件、標題位置、資訊底框、校系標誌與底部色條；未提供的口試委員不填入。
+來源：論文封面；學姐原始模板
+圖片：
+
+02｜目錄（約 25 秒）
+依序介紹研究背景、研究系統、研究方法、實驗成果與結論。方法著重命令介面模型和共同全身控制；實驗以模型、導航、操作策略及住宅整合四組證據回答問題。
+來源：逐頁大綱：五章順序
+圖片：
+
+03｜研究背景（約 8 秒）
+說明移動操作的需求、執行動態問題與研究切入點。
+來源：章節分隔
+圖片：
+
+04｜研究背景：移動機械臂的應用需求（約 50 秒）
+依論文所引用的 IFR World Robotics 2026 廠商調查，2025 年專業服務型機器人銷量接近 25 萬臺、年增約 24%，運輸物流約占 47%。這是服務型機器人產業資料，並非移動機械臂單一類別的銷售量。右側兩例呈現工業跨站作業與室內互動導向的平台差異。AMMR 由底盤、手臂與末端執行器組成。
+來源：論文 1.1 節；圖 1.1–1.2；IFR、KUKA、Hello Robot
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch01/ifr_service_robots_2025_share.jpg；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch01/kuka_kmr_iisy_application.jpg；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch01/stretch4_platform_views.jpg
+
+05｜研究動機（一）：住宅動態環境中的導航與操作整合（約 60 秒）
+一次室內取物包括前往區域、辨識、調整位置、抓取與搬運，途中還可能操作門或抽屜。逐段導航、停駐、操作會增加等待。MotM 讓底盤在操作中繼續朝後續目標移動；避障改變底盤位置與速度時，末端相對目標也改變，所以需要共同協調。左圖來自 Mittal 的關節式物件研究，右圖為 Burgess-Limerick 專案連續動作示例，均為相關研究圖示。
+來源：論文 1.1.2、1.2.1 節；圖 1.3–1.4
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch01/mittal2022_articulated_fig1.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch01/burgess2023_motm_banner.png
+
+06｜研究動機（二）：命令執行差異對預測控制的影響（約 60 秒）
+Lite 6 的位置命令介面有兩個步驟：設定點變化率積分成位置設定點，再由關節位置控制器追蹤。即使設定點固定，關節仍可能繼續移動。底盤速度命令也可能被平滑、防護與輪級限制修正。若直接把規劃輸入當成實際關節運動，會忽略伺服落後與延遲，因此模型要對應實際作用命令。
+來源：論文 1.2.2、2.2.3、3.2 節；圖 2.2、3.2
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/command_execution_chains.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch03/arm_setpoint_tracking.png
+
+07｜文獻回顧（一）：幾何預測控制、避障與全身控制（約 75 秒）
+Tang 提供本研究底盤的 SE(2) 幾何追蹤基礎。Ames 整理 CBF 集合與輸入限制，Zeng 將離散 CBF 納入 MPC。Minniti 為球式平衡移動機械臂的全身動力學 MPC，含開門，模型範圍不同。Holistic 根據當下末端誤差求解底盤與手臂速度。MotM 強調操作與行進的重疊，後續擴充動態障礙；這些不代表既有研究完全沒有處理整合。
+來源：論文 1.3.1–1.3.2 節
+圖片：
+
+08｜文獻回顧（二）與研究缺口（約 75 秒）
+Sun 處理長距離接近與近距離抓取；Mittal 的物件及機器人兩階段架構、Jiao 的虛擬運動鏈提供機構操作基礎。Grandia 討論致動頻寬與規劃一致性；Du 討論混合位置速度介面的全身 MPC。可達性地圖與逆可達性選位，以及雅可比可操作度，是本研究候選選位的相關基礎。本研究缺口集中在位置命令的模型執行對應，以及住宅連續任務的銜接，並不聲稱所有既有方法都缺少這些能力。
+來源：論文 1.3.2–1.3.5 節；表 1.1
+圖片：
+
+09｜研究目的與貢獻（約 55 秒）
+四項貢獻依序為模型、導航、連續操作整合與比較證據。模型保留實際位置、設定點和在途命令；導航整合障礙預測、CBF 與輪級限制；操作以視覺、選位與機構參考連續執行；最後使用比較與消融檢視效能及限制。成果驗證限於論文條件下的離線模型與模擬任務。
+來源：論文 1.2.3 節與第五章
+圖片：
+
+10｜研究系統（約 8 秒）
+介紹平台、命令介面、模擬環境與控制及任務資訊流。
+來源：章節分隔
+圖片：
+
+11｜移動機械臂平台與感測（約 55 秒）
+平台為四輪十字全向底盤搭配 Lite 6 六軸手臂與自製平行夾爪。各軸平移速度上限由輪速推導，參考速度為 0.26 m/s。負載、重複精度為手臂官方值；整機重量取自論文實機估計。雷射與 RGB-D 數值為本研究模擬設定。此頁是機器人平台規格，不列個人電腦設備。
+來源：論文表 2.1、圖 2.1、2.2.1 節
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/robot_coordinate_frames.png
+
+12｜命令介面與狀態回授（約 55 秒）
+底盤以速度命令控制，先平滑、原始雷射防護，再施加輪級限制，回傳最終速度。手臂輸出為設定點變化率，離散積分後由位置 PD 追蹤，kp 600、kd 60 是模擬增益。控制端同時保留實際關節位置及設定點。導航有 AMCL、EKF，但原始里程是理想模擬位姿；Isaac 全身操作直接取物理構型，不能把兩者混稱一般實體定位。
+來源：論文 2.2.2–2.2.3 節；圖 2.2
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/command_execution_chains.png
+
+13｜軟體與模擬環境（約 60 秒）
+ROS 2 Jazzy 串接系統，Gazebo Harmonic 比較導航，Isaac Sim 6.0.1 進行住宅操作與模型辨識。全域路徑採 Smac Planner 2D。導航鏈啟用 AMCL 與 EKF，但原始里程由模擬器物理位姿取得、沒有輪滑與漂移；Isaac 全身操作直接使用物理狀態回授。分割為住宅實驗使用的六類模型，訓練8282、驗證323、測試1123，測試平均IoU0.7642。
+來源：論文 2.3–2.4、4.1 節；圖 2.3、2.6
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/simulation_environment_map.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/mask_rcnn_class_examples.png
+
+14｜整體控制架構與任務流程（約 65 秒）
+左圖由感知及參考生成、共同全身控制器、命令執行與回授構成。右圖以階段更新參考、權重及限制，依序完成開門通行、圓柱取物收納、抽屜取筆與收納、關抽屜、回程推門與關門、返回起點。地圖、任務區域、物件類型及機構先驗已知，抓持成立後使用固定連接描述持物。
+來源：論文圖 2.4、2.7；2.5–2.6 節
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/system_control_architecture.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/residential_task_state_machine.png
+
+15｜研究方法（約 8 秒）
+先交代方法資訊流，再依模型、QP、動態避障、視覺、操作與補償說明。
+來源：章節分隔
+圖片：
+
+16｜方法總覽（約 55 秒）
+方法以一致的命令作用時刻為基準。由狀態與命令歷程前推到新命令生效時刻，再建立同步參考、障礙預測及局部QP。候選軌跡通過幾何與輸入檢查後執行，回傳實際輸入與狀態。後續頁面依序對應模型、QP、障礙與視覺參考、機構操作及執行補償。只描述方法，不展開封包與逾時實作。
+來源：論文圖 3.8；第三章
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch03/wholebody_control_workflow.png
+
+17｜底盤 SE(2) 模型與全身運動學（約 70 秒）
+底盤速度以本體座標表示，位姿在SE(2)。由參考逆變換乘上目前位姿得到幾何誤差，對數映射提供局部誤差座標。小誤差下線性化與離散化後建立底盤預測；末端世界位姿由底盤、安裝變換及手臂正向運動學相乘。全身雅可比包含底盤和手臂區塊，說明兩者對末端運動的共同影響。
+來源：論文 3.1 節；Tang 等（2024）
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/robot_coordinate_frames.png；/home/howardchen/masterthesis/資格考簡報/assets/formula_01.png；/home/howardchen/masterthesis/資格考簡報/assets/formula_02.png；/home/howardchen/masterthesis/資格考簡報/assets/formula_03.png
+
+18｜手臂設定點追蹤之增廣預測模型（約 75 秒）
+每個物理步以逐軸一階仿射模型縮小實際關節與設定點的差距，並包含每步偏置。設定點變化率先積分為設定點，和實際關節速度不同。一個控制週期合成5個0.01s物理步，得到0.05s控制模型。三個底盤誤差、六個實際關節及六個設定點組成15維狀態，輸入9維。辨識使用訓練資料且對齊命令作用區間。
+來源：論文 3.2 節；圖 3.2
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch03/arm_setpoint_tracking.png；/home/howardchen/masterthesis/資格考簡報/assets/formula_04.png；/home/howardchen/masterthesis/資格考簡報/assets/formula_05.png；/home/howardchen/masterthesis/資格考簡報/assets/formula_06.png
+
+19｜全身 MPC 目標函數與限制條件（約 75 秒）
+四項基本成本為底盤追蹤、六維末端位姿、輸入大小與完整命令差分。構型引導與CBF鬆弛依階段啟用。關節實際位置及設定點、完整命令、命令變化、四輪速度與輪速變化率有各自限制。沿名目序列做局部近似形成QP，末端成本耦合底盤與手臂。每輪只取首步命令，下一輪依新量測重建問題。手臂連桿家具幾何另以執行前檢查處理。
+來源：論文 3.3 節
+圖片：/home/howardchen/masterthesis/資格考簡報/assets/formula_07.png；/home/howardchen/masterthesis/資格考簡報/assets/formula_08.png
+
+20｜動態障礙預測、CBF 與雷射防護（約 75 秒）
+有效雷射回波形成群集，以等速卡爾曼估測物件中心和平移速度，物件表面樣本用於避障。候選包括維持路徑、調速、側移與退讓，在共同時間軸比較最小間距後更新參考。QP內CBF將間距轉成接近速度限制；原始掃描防護補足未進入追蹤器的回波，依停止距離限制輸入。局部幾何、離散化與鬆弛限制其保證範圍，不宣稱全域無碰撞。
+來源：論文 3.4 節；圖 3.3–3.4
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch03/kalman_tracking_redrawn.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch03/dynamic_obstacle_prediction.png；/home/howardchen/masterthesis/資格考簡報/assets/formula_09.png
+
+21｜視覺目標估測（約 65 秒）
+Mask R-CNN ResNet-50-FPN v2 分割六個前景類別，RGB推論得到遮罩，再配對深度選出三維點。以觀測擷取時刻的底盤位姿與手臂構型完成相機至世界座標轉換，避免用處理完成時的姿態。接近前檢查資料年齡、可見點數與幾何一致性；遮蔽僅在有效期間內保留估計。模型只以模擬影像訓練和驗證。
+來源：論文 3.5.1–3.5.2 節；圖 3.5、2.6
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch03/mask_rcnn_architecture.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch02/mask_rcnn_class_examples.png
+
+22｜底盤選位與移動中接近（約 70 秒）
+依物件與家具幾何列舉候選，以導航可達、淨空、關節範圍、預抓與抓取IK排除不可行者。評分依任務選用路程、最小雅可比奇異值、伸展與朝向，路程有地圖時以Dijkstra估計。手臂先由起始構型以五次平滑函數朝選位構型展開，再銜接世界抓取線；同時刻底盤參考來自導航路徑。
+來源：論文 3.5.3–3.5.4 節；圖 3.6
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch03/base_selection_topview.png
+
+23｜門與抽屜機構約束（約 70 秒）
+抓持成立後建立把手至工具的固定相對變換。門扇把手沿鉸鏈圓弧，門角用於參考生成及進度更新，不是每次QP新增控制輸入；開門接觸段可加入六維位姿容許範圍。抽屜把手沿滑軌直線，底盤調整伸展程度。持物則改為底盤相對目標。模型採固定抓持假設，尚未將摩擦與滑移最佳化。
+來源：論文 3.6 節；圖 3.7
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch03/mechanism_operation_topview.png
+
+24｜執行動態補償（約 70 秒）
+新命令作用前機器人仍依在途命令運動。依已知命令、平滑及限制前推8個物理步即0.08s，從生效時刻建立初始狀態與同步參考。門把接近可更新模型偏置，閉爪後凍結；圓柱與抽屜接近末段可啟用有界TCP位置積分。手臂連桿點雲沿含設定點追蹤的停止軌跡檢查淨空。模型偏置修正預測，TCP積分修正命令目標，完成仍依原始操作幾何判定，個別效益須另消融。
+來源：論文 3.7 節；4.1.1 節
+圖片：
+
+25｜實驗成果（約 8 秒）
+依四組實驗說明預測模型、動態導航、策略安排與住宅整合的證據。
+來源：章節分隔
+圖片：
+
+26｜實驗設定與評估指標（約 60 秒）
+手臂模型用獨立資料比較預測RMSE；導航比較共同路線的到達、無碰撞到達、最小淨空與時間，並做模組消融；策略使用相同控制器比較運動安排；住宅加入兩格局、有無行人與反應式配置。物理步0.01s、控制週期0.05s。時間比較使用Wilcoxon，二元配對結果使用McNemar；不能把成功時間比較變成整體可靠性排名。
+來源：論文 4.1 節；表 4.1–4.2
+圖片：
+
+27｜手臂執行模型驗證（約 80 秒）
+收合、中間、伸展三區各錄四段60s，分為一段訓練、一段驗證、兩段測試；這是資料切分而非重跑次數。等效時間常數99.6至101.4ms，三區共用alpha0.09501。右表各格為六軸平均RMSE。加入區域偏置後為0.19至0.28mrad；伸展區忽略偏置時最差軸10.17mrad，甚至高於直接積分的該軸7.64mrad。這是已知命令、無負載、固定增益的離線結果。
+來源：論文 4.2 節；圖 4.1、表 4.3
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/m0_parameters.png
+
+28｜動態導航比較與消融（約 90 秒）
+三種布局各20條路線、10位腳本行人，各方法60條共同路線。GMPC到達58、無碰撞到達52；MPPI41/31、DWB44/34、RPP50/29。GMPC仍有碰撞，平均最小淨空0.096m，相較DWB和RPP共同到達子集合時間較長。右下消融使用另20條共同路線，移除CBF平均淨空由0.122降0.024m、防護介入增加約6.2個百分點。15條情境曾依GMPC結果調降難度，所以結論限調整後情境集合。
+來源：論文 4.3 節；圖 4.2–4.3、表 4.4–4.6
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/navigation_layouts.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/navigation_layouts.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/navigation_layouts.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/n1_navigation_comparison.png
+
+29｜操作策略比較設計（約 65 秒）
+比較兩個策略而非兩個控制器。移動中操作允許展臂、抬升與收臂和行進重疊；嚴格停車策略停穩才操作、收好才行進，但門和抽屜接觸段仍使用全身協同。一般空間和新增六個方盒的受限空間使用相同10組圓柱位置配對。通道0.75m對車寬約0.60m，可通行配置已調整，不能推廣到所有窄通道。
+來源：論文 4.4.1 節；圖 4.4–4.5
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/w1_constrained_layout.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/task_process_snapshots.png
+
+30｜操作策略比較結果（約 80 秒）
+一般平均319.2對375.6s、縮短15.0%；受限327.6對380.1s、縮短13.8%。每種空間10對皆為移動中較快，Wilcoxon p約0.002。長條依原表五階段資料重繪，五段不包含關門後返回起點的剩餘時間，完整任務時間仍以表格為準。主要節省在抽屜取筆及圓柱取放，差異反映運動安排，不單獨證明MPC優於其他控制器。
+來源：論文 4.4.2 節；表 4.7–4.8
+圖片：
+
+31｜住宅整合任務（約 80 秒）
+住宅使用兩種格局、有無行人四條件，有行人時為4位具碰撞器的腳本行人、接觸即中止。圖左保留兩格局與路線，右為完成任務時間分布。移動中相較停車成對平均縮短23.6至65.8s，但並非所有有行人案例都較快。反應式控制依Holistic移植，四個條件成功時間差異皆未達顯著；未對齊全部限制，不能推論預測時域或可靠性排名。
+來源：論文 4.5.1–4.5.2 節；圖 4.6–4.7
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/e0_layouts.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/e0_successful_mission_time.png
+
+32｜住宅整合代表案例（約 75 秒）
+代表案例為格局一有行人，完整343.8s。左上是分段底盤軌跡，右側連續姿態來自相同紀錄，數字只代表動作時間順序，不是實驗趟次。開門、圓柱取放、回程門扇操作可見底盤持續移動與手臂伸出重疊；抽屜段多在底盤近乎停止時完成。終態兩物件解除固定連接後進入盒內，返回偏差0.260m、門角2.10度、抽屜剩3.06mm，為單一案例而非誤差分布或真實摩擦抓持證據。
+來源：論文 4.5.3 節；圖 4.8–4.9
+圖片：/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/e0_representative_motion.png；/home/howardchen/masterthesis/預口試論文/overleaf/figsrc/ch04/residential_motm_ghost.png
+
+33｜計算效能、失敗案例與限制（約 80 秒）
+耗時是完整控制更新，包含模型、參考、求解與幾何核對，不是單一QP。門把接近中位13.3/p9529.2ms，開門41.0/54.9ms；開門超過50ms控制週期。模擬時間比主機時間0.599且分階段配速，不主張一倍速實機。兩配置都有受限情形；反應式QP缺家具最近點屏障和開門接觸限制，所以無法分離預測長度或特定限制的獨立作用。感知、里程與持物皆有理想化條件。
+來源：論文 4.6 節；表 4.11–4.13
+圖片：
+
+34｜結論與未來工作（約 8 秒）
+以結果與驗證範圍整理貢獻，再提出實機、接觸與感知泛化三方向。
+來源：章節分隔
+圖片：
+
+35｜結論（約 65 秒）
+以四項結果與對應範圍總結。模型結果為三區域獨立資料、已知命令的離線驗證；導航為三布局共同且經部分難度調整的情境；策略使用同一全身控制器比較完成案例；住宅為兩格局與有無行人的連續任務。時間改善不能當成完整可靠性或實機安全保證。
+來源：論文第五章；表 5.1
+圖片：
+
+36｜未來工作（約 60 秒）
+實機方向需要辨識不同構型、負載與運動方向的伺服與命令延遲，處理完整更新耗時，使用輪編碼器里程和真實雷射條件。抓持方向處理摩擦、滑移及力或柔順控制，納入手臂、夾爪及持物掃掠碰撞。感知方向加入實體RGBD、標定與深度缺值，線上估測機構、擴大住宅與行人互動。補償個別效益與外部方法比較須固定其他條件。
+來源：論文 5.2 節
+圖片：
+
+37｜Thank You（約 5 秒）
+謝謝各位委員聆聽，敬請指教。
+來源：沿用學姐原模板致謝頁
+圖片：
