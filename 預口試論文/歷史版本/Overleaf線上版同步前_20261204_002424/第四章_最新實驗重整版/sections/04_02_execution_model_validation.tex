@@ -1,0 +1,104 @@
+% 由 04_ExperimentalResults.tex 同步之分節副本（依 Overleaf 線上版，2026-12-01）；後續請先修改完整稿
+% ==================================================
+% 4.2 手臂執行模型之辨識與預測驗證
+% ==================================================
+\section{手臂執行模型之辨識與預測驗證}
+\label{sec:execution_model_validation}
+
+第三章以設定點追蹤模型描述手臂：控制器送出的是關節位置設定點，
+實際關節不會立即到達，而是每個物理步縮小一部分與設定點的差距，
+其比例為追蹤係數 $\alpha_j$；此外還有一項與手臂構型有關的固定偏移，即偏置 $b_{a,j}$。
+本節以專門錄製的手臂運動資料檢查兩件事：
+一是不同構型下的 $\alpha_j$ 是否相近而可以共用；
+二是此模型的短時預測是否比直接把命令當成關節速度積分更準確。
+
+\subsection{測試資料與參數估計}
+\label{subsec:arm_tracking_parameter_identification}
+
+資料取自三個構型區域：收合區以穿門時的收臂構型為中心，
+中間區以操作前的準備構型為中心，伸展區以茶几抓取附近的構型為中心；
+中間區鄰近第三關節下限，中心略往可動範圍內移。
+每區錄製四段、每段 $60$ s，一段用於訓練、一段用於驗證、兩段用於測試，
+四段使用不同的運動訊號。
+訊號由每軸六個 $0.07$--$1.3$ Hz 的正弦波疊加而成，
+振幅不超過 $\pm0.20$ rad，設定點速率不超過 $0.6$ rad/s，並穿插靜止區間。
+錄製時底盤不動，實測漂移不超過 $9$ mm；夾爪張開且未持物，因此結果只代表無負載情況。
+
+依式\eqref{eq:ch3_arm_parameter_identification}，僅以各區訓練段求出每軸的 $\alpha_j$ 與偏置。
+為便於理解，$\alpha_j$ 可換算為等效時間常數
+\begin{equation}
+ \tau_j=-\frac{\Delta t_p}{\ln(1-\hat\alpha_j)},
+ \label{eq:ch4_arm_equivalent_time_constant}
+\end{equation}
+約為關節縮小設定點差距 $63\%$ 所需的時間。
+如\cref{fig:ch4_m0_parameters}(a)，三區六軸的 $\tau_j$ 皆在 $99.6$--$101.4$ ms 之間，
+$\alpha_j$ 與共用值 $0.09501$ 相差不到 $1.2\%$，因此後續各區共用同一個 $\alpha_j$。
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics[width=0.98\textwidth]{figsrc/ch04/m0_parameters.png}
+ \caption[不同構型區域之手臂辨識結果]{不同構型區域之手臂辨識結果：
+ (a) 各區域辨識係數換算之等效時間常數，長條為六軸平均，誤差線與數字為六軸範圍；
+ (b) 固定 $\alpha_j$ 後，由各區訓練段求得的第二關節每步偏置。}
+ \label{fig:ch4_m0_parameters}
+\end{figure}
+
+\subsection{預測誤差比較}
+\label{subsec:direct_augmented_model_comparison}
+
+本節比較三種預測方式：
+直接積分，即把設定點變化率當成關節速度；
+設定點模型但偏置為零；
+以及設定點模型加入各區訓練段求得的偏置。
+三者使用相同的測試起點與實際送出的命令，預測一個控制週期，即 $50$ ms 後的關節位置，
+再與量測值比較；預測期間的設定點由起始值依命令推算，不使用之後的量測設定點。
+由於命令取自紀錄，此結果屬已知命令下的離線預測，不等同閉迴路任務中的誤差。
+
+\cref{tab:ch4_arm_prediction_rmse}列出各區兩段測試、六個關節共 $12$ 個 RMSE 的平均與最大值。
+直接積分的平均誤差為 $5.36$--$6.45$ mrad，
+設定點模型加入區域偏置後降至 $0.19$--$0.28$ mrad。
+
+\begin{table}[htbp]
+ \centering
+ \caption{獨立測試段之 $50$ ms 關節預測 RMSE（mrad）}
+ \label{tab:ch4_arm_prediction_rmse}
+ \begingroup
+ \small
+ \setlength{\tabcolsep}{5pt}
+ \renewcommand{\arraystretch}{1.2}
+ \begin{tabular}{l c c c}
+ \hline
+ 模型 & 收合 & 中間 & 伸展 \\
+ \hline
+ 直接積分 & $5.89/7.22$ & $5.36/6.53$ & $6.45/7.64$ \\
+ 設定點模型，偏置為零 & $1.08/3.60$ & $1.13/3.68$ & $2.37/10.17$ \\
+ 設定點模型，區域偏置 & $0.28/0.91$ & $0.19/0.60$ & $0.25/0.86$ \\
+ \hline
+ \end{tabular}
+ \par\smallskip
+ \begin{minipage}{0.92\textwidth}
+ \footnotesize
+ 每格為平均／最差逐軸 RMSE；後兩模型皆固定 $\alpha_j=0.09501$。
+ 區域偏置僅由訓練段求得，測試段不重新估計。
+ \end{minipage}
+ \endgroup
+\end{table}
+
+\subsection{偏置的影響與使用範圍}
+\label{subsec:delay_bias_prediction_effect}
+
+追蹤係數相近，不代表各構型的固定偏移也相同。
+如\cref{fig:ch4_m0_parameters}(b)，第二關節的每步偏置在收合區約 $-0.67$ mrad，
+中間區約 $0.77$ mrad，伸展區約 $2.31$ mrad，方向與大小皆不同。
+若忽略偏置，伸展區最差軸誤差達 $10.17$ mrad，甚至高於直接積分的 $7.64$ mrad；
+因此只描述追蹤延遲並不足夠，偏置也必須處理。
+
+此處的區域偏置由離線資料預先求得，用以呈現偏置估計正確時的模型能力。
+實際住宅任務並不依區域查表，而是在接近門把時依當下量測更新偏置、閉爪後固定，
+穿出門後再重新取得，之後各階段沿用。
+第三章的有界 TCP 積分則用於修正操作目標，與此處的模型偏置作用位置不同。
+
+綜合而言，本節結果支持以設定點追蹤模型描述手臂，並需處理與構型有關的偏置。
+但此為離線預測誤差，不能直接換算為抓取精度或任務成功率的改善；
+兩種補償在完整任務中的各自效益，仍需相同控制配置下的閉迴路比較。
+
