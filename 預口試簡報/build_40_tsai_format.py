@@ -120,9 +120,13 @@ def cover(s):
     title=next(sp for sp in s.tree.findall("p:sp",NS) if content(sp).startswith("物理引導"))
     replace_text(title,"動態環境下移動機械臂之\n幾何預測導航與全身協同操作",size=36)
     en=next(sp for sp in s.tree.findall("p:sp",NS) if content(sp).startswith("Physics-Informed"))
-    replace_text(en,"Geometric Model Predictive Control for Navigation and\nWhole-Body Manipulation of Mobile Manipulators in Dynamic Environments",size=18)
+    replace_text(en,"Geometric Model Predictive Control for Navigation and\nWhole-Body Manipulation of Mobile Manipulators in Dynamic Environments",size=16,spacing=105)
     # The actual two-line research title needs one extra English line.
-    x,y,w,h=rect_of(en);set_rect(en,x,y,w,.66)
+    x,y,w,h=rect_of(en);set_rect(en,x,y,w,.55)
+    bp=en.find("p:txBody/a:bodyPr",NS)
+    for fit in list(bp):bp.remove(fit)
+    bp.set("wrap","square")
+    d.el("a:noAutofit",bp)
     replace_text(find_text(s.root,"碩士班研究生資格考試"),"碩士論文預口試",size=18,bold=True)
     info=next(sp for sp in s.tree.findall("p:sp",NS) if content(sp).startswith("指導教授"))
     replace_text(info,"指導教授：陳榮順 教授\n報告者：陳文顥\n國立清華大學 動力機械工程學系\n報告日期：2026 年 12 月",size=18,spacing=150)
@@ -159,6 +163,15 @@ def section(s,native):
 def title_shape(s,title):
     sp=deepcopy(find_text(ORIG[4],"研究動機"))
     replace_text(sp,title,size=32,color=d.PURPLE,bold=True)
+    for pp in sp.findall("p:txBody/a:p/a:pPr",NS):pp.set("algn","l")
+    # The short reference title used horizontal auto-size; with a wider title
+    # box LibreOffice centres it despite algn=l. Use a fixed text frame.
+    bp=sp.find("p:txBody/a:bodyPr",NS)
+    for child in list(bp):bp.remove(child)
+    bp.set("wrap","square");bp.set("anchor","ctr")
+    bp.set("lIns",d.inch(.1));bp.set("rIns",d.inch(.1))
+    bp.set("tIns",d.inch(.025));bp.set("bIns",d.inch(.025))
+    d.el("a:noAutofit",bp)
     set_rect(sp,.221,.658,12.73,.64)
     s.tree.append(sp)
 
@@ -314,6 +327,8 @@ def future(s):
            ("驗證模型","感知與場景泛化\n納入真實影像與未知家具\n擴充行人交會與遮蔽條件")]
     for sp in list(s.tree):
         t=content(sp)
+        if E.QName(sp).localname in {"pic","grpSp"}:
+            s.tree.remove(sp);continue
         if t.startswith("*TCN") or t in {"35","/36"}:
             s.tree.remove(sp);continue
         for prefix,value in boxes:
@@ -322,6 +337,16 @@ def future(s):
                 # Match the original bold first line and regular sub-lines.
                 for p in sp.findall("p:txBody/a:p",NS)[1:]:
                     for r in p.findall("a:r/a:rPr",NS):r.set("b","0")
+    # Preserve the reference's four hexagons, replacing the old thermal and
+    # PINN icons with editable labels relevant to this research.
+    hexagons=[sp for sp in s.tree.findall("p:sp",NS) if sp.find("p:spPr/a:prstGeom",NS) is not None and sp.find("p:spPr/a:prstGeom",NS).get("prst")=="hexagon"]
+    ordered=sorted(hexagons,key=lambda sp:(round(rect_of(sp)[1],1),rect_of(sp)[0]))
+    for sp,text in zip(ordered,["控制","感知","抓持","驗證"]):
+        x,y,w,h=rect_of(sp)
+        s.text(x,y+h/2-.24,w,.48,text,18,d.WHITE,True,"ctr","ctr")
+    s.rels=[r for r in s.rels if r[1]!="image"]
+    for key in list(d.MEDIA):
+        if key.startswith("template:"):d.MEDIA.pop(key)
     footer(s);s.title="未來工作";s.cs.set("name",s.title)
     s.source="論文第 5.3 節"
     s.note="四項後續工作：實際伺服模型與即時控制；真實抓持、摩擦滑移與持物碰撞；真實影像、未知家具及行人；固定條件下分離各補償與模組效益。這些項目尚待完成，不當作目前研究已驗證的能力。"
