@@ -145,7 +145,35 @@ def page17():
     return s, dirp
 
 
-PAGES = {15: page15, 16: page16, 17: page17}
+def page18():
+    dirp = HERE / "第18頁"
+    s = frame("全身運動學與增廣模型", 2, 18)
+    lx, lw = .60, 6.30
+    rich(s, lx, 1.42, lw, .72,
+         "　　底盤平面位姿與六軸關節組成【九維全身構型】，末端位姿由底盤位姿、手臂安裝變換與手臂正向運動學串接而得。", 16)
+    y = 2.30
+    for head, png in [("九維全身構型", "式1_全身構型.png"), ("末端正向運動學", "式2_正向運動學.png"),
+                      ("末端速度", "式3_末端速度.png")]:
+        s.text(lx, y, lw, .36, head, 16, INK, True, "l", spacing=110)
+        fh = formula(s, dirp / png, lx + .15, y + .40)
+        y += .40 + fh + .32
+    rx, rw = 7.25, 5.55
+    rich(s, rx, 1.42, rw, .72,
+         "　　手臂命令先改變【關節設定點】，再經伺服追蹤影響實際關節位置，因此預測狀態同時保留兩者。", 16)
+    s.text(rx, 2.30, rw, .36, "增廣預測模型", 16, INK, True, "l", spacing=110)
+    fh = formula(s, dirp / "式4_增廣預測模型.png", rx + .15, 2.70)
+    iw = 5.30
+    ih = iw * 2.55 / 5.50
+    iy = 2.70 + fh + .28
+    s.picture(dirp / "右_增廣狀態組成.png", rx + .05, iy, iw, ih)
+    caption(s, rx, iy + ih + .05, rw, "增廣預測狀態與控制輸入之組成")
+    rich(s, .65, 6.20, 12.0, .70,
+         "　　末端位姿由預測的底盤位姿與實際關節位置重建，底盤與手臂因此經由同一個【末端追蹤目標】耦合；"
+         "底盤側移時，手臂可調整構型使末端維持在同一目標。", 16)
+    return s, dirp
+
+
+PAGES = {15: page15, 16: page16, 17: page17, 18: page18}
 
 
 def main(n):
