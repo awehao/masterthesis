@@ -90,7 +90,62 @@ def page15():
     return s, dirp
 
 
-PAGES = {15: page15}
+def divider(native, cn, en, number, section):
+    """章節分隔頁：直接沿用學姐模板原分隔頁物件（紫色色帶、中英文標題、章節編號）。"""
+    s = d.Slide(cn, section, 2, "", "", 8)
+    f.section(s, native)
+    olds = {3: ("研究背景", "Research Background"), 10: ("實驗場域", "Experimental Environment"),
+            15: ("研究方法", "Research Methodology"), 24: ("實驗成果", "Experimental Results"),
+            33: ("小結與未來工作", "Conclusions and Future Works")}[native]
+    if olds[0] != cn:
+        f.replace_text(f.find_text(s.root, olds[0]), cn)
+    if olds[1] != en:
+        f.replace_text(f.find_text(s.root, olds[1]), en)
+    s.title = cn
+    s.cs.set("name", cn)
+    s.number = number
+    return s
+
+
+def page16():
+    return divider(15, "研究方法", "Research Methodology", 16, 2), HERE / "第16頁"
+
+
+def formula(s, path, x, y, pt=22, src_pt=34, dpi=300):
+    """公式圖以 src_pt 字級、dpi 解析度產生；依 pt 等比縮放，所有公式字級一致。"""
+    from PIL import Image
+    wpx, hpx = Image.open(path).size
+    k = pt / src_pt / dpi
+    s.picture(path, x, y, wpx * k, hpx * k)
+    return hpx * k
+
+
+def page17():
+    dirp = HERE / "第17頁"
+    s = frame("底盤幾何誤差模型", 2, 17)
+    lx, lw = .60, 6.95
+    rich(s, lx, 1.42, lw, .72,
+         "　　全向底盤的位姿以平面剛體運動群【SE(2)】表示，包含平面位置與偏航角；本體速度包含縱向、橫向速度與偏航角速度。", 16)
+    items = [("本體速度與位姿運動", "式1_本體速度.png"),
+             ("幾何追蹤誤差與速度偏差", "式2_幾何追蹤誤差.png"),
+             ("小誤差下的離散誤差模型", "式3_離散誤差模型.png")]
+    y = 2.28
+    for head, png in items:
+        s.text(lx, y, lw, .36, head, 16, INK, True, "l", spacing=110)
+        fh = formula(s, dirp / png, lx + .15, y + .40)
+        y += .40 + fh + .30
+    rw = 5.40
+    rh = rw * 819 / 2320
+    rx = 7.70
+    s.picture(dirp / "右_旋轉與角度主值.png", rx, 2.45, rw, rh)
+    caption(s, rx, 2.45 + rh + .08, rw, "旋轉與角度主值表示之比較")
+    rich(s, .65, 5.90, 12.0, .70,
+         "　　追蹤誤差由參考位姿與目前位姿的【相對變換】取對數得到，而不是直接相減偏航角，因此偏航角跨越 ±π 時誤差仍保持連續。"
+         "離散模型為小誤差下的局部近似，控制器每次更新都由目前位姿重新計算誤差。", 16)
+    return s, dirp
+
+
+PAGES = {15: page15, 16: page16, 17: page17}
 
 
 def main(n):
