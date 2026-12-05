@@ -49,7 +49,7 @@ def primitive(geom):
     return np.zeros((0,3,3))
 
 
-def render(urdf,out,q=None,obstacles=False):
+def render(urdf,out,q=None,obstacles=False,base_color=None):
     tree=ET.parse(urdf).getroot()
     K=WholeBodyKinematics.from_urdf_file(str(urdf))
     if q is None:q=np.array([0,0,0,0,.3641,.5263,0,-1.4086,0])
@@ -65,8 +65,9 @@ def render(urdf,out,q=None,obstacles=False):
             rpy=np.fromstring(o.get('rpy','0 0 0') if o is not None else '0 0 0',sep=' ')
             p=p@rpy_to_rot(*rpy).T+xyz
             p=p@T[:3,:3].T+T[:3,3]
-            if name=='base_link':color=[.27,.39,.48]
+            if name=='base_link':color=base_color if base_color is not None else [.27,.39,.48]
             elif name.startswith(('roller','rim')):color=[.22,.25,.28]
+            elif name=='lidar_link' or name=='base_camera_link':color=[.25,.27,.29]
             elif name=='link_eef' or 'gripper' in name or 'finger' in name:color=[.37,.4,.42]
             else:color=[.79,.82,.84]
             tris.append(p);cols.append(np.tile(color,(len(p),1)))
