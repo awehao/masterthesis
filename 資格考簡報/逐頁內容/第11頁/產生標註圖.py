@@ -14,7 +14,7 @@ grid = len(sys.argv) > 3
 
 im = np.asarray(Image.open(SRC).convert("RGBA"))
 H, W = im.shape[:2]
-L, R = 520, 640
+L, R = 600, 760
 fig_w = (W + L + R) / 200
 fig_h = (H + 40) / 200
 fig = plt.figure(figsize=(fig_w, fig_h), dpi=200)
@@ -34,7 +34,7 @@ right = [
     ("手腕 RGB-D 相機", (1035, 392), (1320, 380)),
     ("夾爪",   (1115, 515), (1320, 560)),
 ]
-fs = 24
+fs = 30
 for lab, (px, py), (tx, ty) in left:
     ax.plot([px, tx + 15], [py, ty], color=color, lw=1.6, zorder=5, solid_capstyle="round")
     ax.plot(px, py, "o", ms=7, color=color, zorder=6, markeredgecolor="white" if color == "black" else "black", markeredgewidth=1.2)
