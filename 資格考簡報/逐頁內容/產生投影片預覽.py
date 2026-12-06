@@ -331,30 +331,47 @@ def strip(s, active, y=1.40):
     return y + h
 
 
+def down(s, cx, y, color="B9A3C9"):
+    """流程圖往下的小箭頭（y 為箭頭頂端）。"""
+    s.rect(cx - .11, y, .22, .16, color, None, .5, geom="downArrow")
+
+
 def page21():
-    """障礙感知與運動估測（論文 3.4 節開頭、3.4.1 節）：上方四層流程帶，左論文圖 3.3，右雷射處理流程＋卡爾曼模型。"""
+    """障礙感知與運動估測（論文 3.4 節開頭、3.4.1 節）：上方四層流程帶，左論文圖 3.3＋條列，右雷射處理流程圖。
+    12/06 晚 Howard：用詞修順；公式拿掉，改成群集→卡爾曼的流程圖（舊公式版在 第21頁/舊版/）。"""
     dirp = HERE / "第21頁"
     s = frame("障礙感知與運動估測", 2, 21)
     strip(s, {0})
     lx, lw = .55, 6.25
     y = fig(s, dirp / "左_障礙追蹤卡爾曼循環.png", lx, 2.22, lw, "障礙追蹤之卡爾曼預測與量測更新循環")
-    items = ["• 同物件的表面樣本共用估計的平移速度，不描述旋轉與變形",
-             "• 短暫遮蔽時依中心位移更新，並限制軌跡保留時間",
-             "• 候選評估另用可見中心的【歷史位移】估速度，與 CBF 分開"]
+    items = ["• 同一物件的表面樣本共用一個平移速度，不考慮旋轉與變形",
+             "• 暫時被遮蔽時，以中心位移更新，軌跡只保留一段時間",
+             "• 候選評估另以可見中心的【歷史位移】估計速度，不與 CBF 共用"]
     rich(s, lx + .05, y + .10, lw, 1.10, "\n".join(items), 15, spacing=140)
     rx, rw = 7.05, 5.75
     s.text(rx, 2.18, rw, .36, "雷射處理流程", 16, INK, True, "l", spacing=110)
-    s.rect(rx, 2.58, rw, 1.62, "F3EEF7", "DCCFE8", .8)
-    steps = ["1　有效距離與【自身回波】篩選，轉到地圖座標",
-             "2　分成群集，並與既有軌跡關聯",
-             "3　以群集中心估計位置與速度",
-             "4　保留物件【表面樣本】作為避障幾何"]
-    rich(s, rx + .15, 2.64, rw - .25, 1.52, "\n".join(steps), 15, spacing=150)
-    s.text(rx, 4.36, rw, .36, "等速度卡爾曼模型", 16, INK, True, "l", spacing=110)
-    formula(s, dirp / "式1_等速度卡爾曼模型.png", rx, 4.80, pt=20)
-    rich(s, .65, 6.18, 12.0, .80,
-         "　　四層各管一件事：候選調整處理【交會時間】與【通行位置】，CBF 處理【接近速度】，\n"
-         "原始雷射防護處理沒進入追蹤器的近距離回波；純導航與住宅任務沿用同一結構。", 16)
+    cx, bw, bh = rx + rw / 2, 3.80, .42
+    s.text(cx - 1.5, 2.56, 3.0, .28, "原始雷射回波", 14, "6B6B6B", False, "ctr", spacing=105)
+    down(s, cx, 2.86)
+    y = 3.04
+    for k, t in enumerate(["篩選有效回波，轉到地圖座標", "分群，並與既有軌跡配對", "卡爾曼預測與更新（左圖）"]):
+        kal = k == 2
+        s.rect(cx - bw / 2, y, bw, bh, d.PURPLE if kal else "F3EEF7", None if kal else "DCCFE8", .8)
+        s.text(cx - bw / 2, y, bw, bh, t, 15, d.WHITE if kal else INK, kal, "ctr", valign="ctr", spacing=105)
+        down(s, cx, y + bh + .03)
+        y += bh + .20
+    ox, ow, gap = rx + .10, 2.65, .25
+    s.rect(ox, y, 2 * ow + gap, bh, "F3EEF7", "DCCFE8", .8)
+    s.text(ox, y, 2 * ow + gap, bh, "依速度與淨位移分成動態與靜態", 15, INK, False, "ctr", valign="ctr", spacing=105)
+    y += bh
+    outs = [("動態障礙物軌跡", "→ 候選運動評估"), ("表面樣本，靜態速度為零", "→ QP 內 CBF")]
+    for k, (a_, b_) in enumerate(outs):
+        x = ox + k * (ow + gap)
+        down(s, x + ow / 2, y + .03)
+        s.rect(x, y + .20, ow, .62, "FFFFFF", d.PURPLE, 1.0)
+        s.text(x, y + .20, ow, .62, f"{a_}\n{b_}", 14, INK, False, "ctr", valign="ctr", spacing=110)
+    rich(s, .65, 6.42, 12.0, .45,
+         "　　四層分工：候選評估調整【交會時間】與【通行位置】，CBF 限制【接近速度】，原始雷射防護處理未被追蹤的近距離回波。", 16)
     return s, dirp
 
 
