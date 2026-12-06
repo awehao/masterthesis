@@ -1,0 +1,85 @@
+{
+  "note": "受限空間、移動中操作、第 1 組物件位置（論文圖 4.5 同一筆），完整任務 325.1 s，無行人；Isaac Sim 依狀態紀錄逐格擺位算圖（跟車視角與手腕相機），非物理重跑；遮罩為同一分割模型對重播畫面之推論",
+  "run_dir": "evaluation/runs/m8house_d2_unified_241",
+  "takeover_t": 34.96,
+  "mission_s": 325.1,
+  "layout": "上：跟車視角 1280×720；下左：手腕相機 640×480；下右：遮罩辨識 640×480",
+  "frames": {
+    "every_physics_steps": 16,
+    "n_rendered": 2039,
+    "n_used": 1016,
+    "step": 2,
+    "follow_dir_meta_run": "m8house_d2_unified_241",
+    "camera_dir_meta_run": "m8house_d2_unified_241"
+  },
+  "render": [
+    "資格考簡報/逐頁內容/第33頁/重播_相機視角.py（evaluation/isaac_m8_house_d2_replay.py 複本＋手腕／機身相機）",
+    "資格考簡報/逐頁內容/第33頁/算圖_相機視角.sh／算圖_相機視角_受限空間.sh",
+    "跟車視角：資格考簡報/逐頁內容/第33頁/算圖_代表案例.sh（evaluation/isaac_m8_house_d2_replay.py 未修改）"
+  ],
+  "camera": {
+    "mount": "link_eef→camera_color_optical_frame（URDF）",
+    "res": [
+      640,
+      480
+    ],
+    "hfov_deg": 69.0,
+    "same_as": "evaluation/isaac_m8_house_d2.py CAM"
+  },
+  "seg": {
+    "weights": "evaluation/house_seg_ckpt/run3/best.pth",
+    "score_t": 0.5,
+    "bin_t": 0.5,
+    "sha256": "5aacfd95b131a71d68e4a56482158bc21027bccc64ba4be9306e8b10727fee2a",
+    "classes_seen_frames": {
+      "door_leaf": 363,
+      "door_handle": 212,
+      "drawer_front": 207,
+      "drawer_handle": 160,
+      "cylinder": 175,
+      "pen": 49
+    }
+  },
+  "online_vs_replay": {
+    "rule": "每個影片格找 0.10 s 內的實驗當時手腕相機線上辨識紀錄（frames_meta.json），比對偵測到的類別集合與同類最高分數",
+    "n_pairs": 814,
+    "same_class_set": 633,
+    "same_class_set_ratio": 0.7776,
+    "score_abs_diff_median": 0.007395426511764558,
+    "score_abs_diff_p95": 0.17235646262168877
+  },
+  "phases": {
+    "source": "資格考簡報/逐頁內容/第33頁/右_受限空間代表案例全身運動_來源.json",
+    "intervals_s": {
+      "開門": [
+        12.1,
+        35.75
+      ],
+      "取放圓柱": [
+        70.55,
+        97.3
+      ],
+      "抽屜取筆": [
+        122.2,
+        176.4
+      ],
+      "關抽屜": [
+        176.5,
+        194.15
+      ],
+      "回程關門": [
+        273.05,
+        304.8
+      ]
+    },
+    "rule": "自該操作開始接近或展開手臂之事件，至手臂收妥之事件（同論文圖 4.8）"
+  },
+  "speed": 8.0,
+  "fps": 25,
+  "hold_s": 3.0,
+  "poster_tau": 75.21,
+  "sha256": {
+    "log.npz": "1acc989c532dd9bf67f9aa88dd0abd641acb03fa57f1f8b930cd11183a23c5a9",
+    "frames_meta.json": "5734aa5d74ddea0e8e4b21a3c02be2561da76a06c3c69bff88bf87f325810827"
+  }
+}
