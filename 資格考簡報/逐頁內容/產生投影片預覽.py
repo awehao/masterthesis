@@ -338,7 +338,8 @@ def down(s, cx, y, color="B9A3C9"):
 
 def page21():
     """障礙感知與運動估測（論文 3.4 節開頭、3.4.1 節）：上方四層流程帶，左論文圖 3.3＋條列，右雷射處理流程圖。
-    12/06 晚 Howard：用詞修順；公式拿掉，改成群集→卡爾曼的流程圖（舊公式版在 第21頁/舊版/）。"""
+    12/06 晚 Howard：用詞修順；公式拿掉，改成群集→卡爾曼的流程圖（舊公式版在 第21頁/舊版/）。
+    再改：Howard「流程有點太簡略」⇒ 七列（步驟名＋兩行做法），依 scan_obstacle_tracker 實際步驟；底部四層分工句移到左下。"""
     dirp = HERE / "第21頁"
     s = frame("障礙感知與運動估測", 2, 21)
     strip(s, {0})
@@ -348,30 +349,26 @@ def page21():
              "• 暫時被遮蔽時，以中心位移更新，軌跡只保留一段時間",
              "• 候選評估另以可見中心的【歷史位移】估計速度，不與 CBF 共用"]
     rich(s, lx + .05, y + .10, lw, 1.10, "\n".join(items), 15, spacing=140)
+    rich(s, lx + .05, 5.95, lw, .80,
+         "　　四層分工：候選評估調整【交會時間】與【通行位置】，\nCBF 限制【接近速度】，\n原始雷射防護處理未被追蹤的近距離回波。", 15, spacing=135)
     rx, rw = 7.05, 5.75
     s.text(rx, 2.18, rw, .36, "雷射處理流程", 16, INK, True, "l", spacing=110)
-    cx, bw, bh = rx + rw / 2, 3.80, .42
-    s.text(cx - 1.5, 2.56, 3.0, .28, "原始雷射回波", 14, "6B6B6B", False, "ctr", spacing=105)
-    down(s, cx, 2.86)
-    y = 3.04
-    for k, t in enumerate(["篩選有效回波，轉到地圖座標", "分群，並與既有軌跡配對", "卡爾曼預測與更新（左圖）"]):
-        kal = k == 2
-        s.rect(cx - bw / 2, y, bw, bh, d.PURPLE if kal else "F3EEF7", None if kal else "DCCFE8", .8)
-        s.text(cx - bw / 2, y, bw, bh, t, 15, d.WHITE if kal else INK, kal, "ctr", valign="ctr", spacing=105)
-        down(s, cx, y + bh + .03)
-        y += bh + .20
-    ox, ow, gap = rx + .10, 2.65, .25
-    s.rect(ox, y, 2 * ow + gap, bh, "F3EEF7", "DCCFE8", .8)
-    s.text(ox, y, 2 * ow + gap, bh, "依速度與淨位移分成動態與靜態", 15, INK, False, "ctr", valign="ctr", spacing=105)
-    y += bh
-    outs = [("動態障礙物軌跡", "→ 候選運動評估"), ("表面樣本，靜態速度為零", "→ QP 內 CBF")]
-    for k, (a_, b_) in enumerate(outs):
-        x = ox + k * (ow + gap)
-        down(s, x + ow / 2, y + .03)
-        s.rect(x, y + .20, ow, .62, "FFFFFF", d.PURPLE, 1.0)
-        s.text(x, y + .20, ow, .62, f"{a_}\n{b_}", 14, INK, False, "ctr", valign="ctr", spacing=110)
-    rich(s, .65, 6.42, 12.0, .45,
-         "　　四層分工：候選評估調整【交會時間】與【通行位置】，CBF 限制【接近速度】，原始雷射防護處理未被追蹤的近距離回波。", 16)
+    rows = [("篩選轉換", "去除超出有效距離與打到機器人本身的回波，\n再轉到地圖座標"),
+            ("扣除牆面", "落在地圖已知牆面附近的點先去掉，\n只留下未知物體的回波"),
+            ("分群", "依掃描角度順序，相鄰兩點距離過大就切開；\n點數過少或範圍過大的群捨棄"),
+            ("軌跡配對", "群集中心與既有軌跡一對一配對，距離過遠不配；\n新群建立軌跡，久未觀測即刪除"),
+            ("卡爾曼更新", "以等速度模型預測，再用群集中心量測修正，\n得到中心位置與速度（左圖）"),
+            ("動靜分類", "更新次數足夠，且速度與一段時間內淨位移的\n平均速度都超過門檻才判為動態，其餘為靜態"),
+            ("輸出", "動態軌跡 → 候選評估；表面樣本 → CBF，\n靜態樣本與地圖牆面點的速度為零")]
+    lw_, rh, gap = 1.45, .50, .10
+    for k, (t, txt) in enumerate(rows):
+        y = 2.58 + k * (rh + gap)
+        kal = t == "卡爾曼更新"
+        s.rect(rx, y, lw_, rh, d.PURPLE if kal else "F3EEF7", None if kal else "DCCFE8", .8)
+        s.text(rx, y, lw_, rh, t, 14, d.WHITE if kal else INK, True, "ctr", valign="ctr", spacing=105)
+        s.text(rx + lw_ + .12, y, rw - lw_ - .12, rh, txt, 13, "333333", False, "l", valign="ctr", spacing=112)
+        if k < len(rows) - 1:
+            s.rect(rx + lw_ / 2 - .09, y + rh + .005, .18, .09, "B9A3C9", None, .5, geom="downArrow")
     return s, dirp
 
 
