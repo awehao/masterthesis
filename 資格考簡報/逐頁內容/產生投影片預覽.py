@@ -15,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-TOTAL = 39                      # 12/06 原第 21 頁移到備用頁；底盤避障擴成第 21–23 頁（40 頁）；12/06 晚實驗設定與手臂模型驗證合併為第 29 頁 ⇒ 39 頁
+TOTAL = 38                      # 12/06 晚操作策略設計與結果併為第 31 頁 ⇒ 38 頁； 12/06 原第 21 頁移到備用頁；底盤避障擴成第 21–23 頁（40 頁）；12/06 晚實驗設定與手臂模型驗證合併為第 29 頁 ⇒ 39 頁
 
 spec = importlib.util.spec_from_file_location("tsai_format", ROOT / "預口試簡報/build_40_tsai_format.py")
 f = importlib.util.module_from_spec(spec)
@@ -633,54 +633,115 @@ def page30():
     return s, dirp
 
 
+# ---------------------------------------------------------------- 影片嵌入（第 31 頁起）
+from lxml import etree as LX                                           # noqa: E402
+
+P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+MEDIA_REL = "http://schemas.microsoft.com/office/2007/relationships/media"
+
+
+def _relationships(items):
+    """同 build_presentation.relationships，但 Type 若已是完整網址（影片的 media 關係）就照用。"""
+    root = LX.Element(f"{{{d.REL}}}Relationships", nsmap={None: d.REL})
+    for rid, typ, target in items:
+        LX.SubElement(root, f"{{{d.REL}}}Relationship", Id=rid,
+                      Type=typ if typ.startswith("http") else f"{NS['r']}/{typ}", Target=target)
+    return d.xml(root)
+
+
+d.relationships = _relationships
+
+_TIMING = """<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:tnLst><p:par>
+<p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>
+<p:video><p:cMediaNode vol="80000"><p:cTn id="2" fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn>
+<p:tgtEl><p:spTgt spid="{id}"/></p:tgtEl></p:cMediaNode></p:video>
+<p:seq concurrent="1" nextAc="seek"><p:cTn id="3" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">
+<p:stCondLst><p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="{id}"/></p:tgtEl></p:cond></p:stCondLst>
+<p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync><p:childTnLst>
+<p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>
+<p:par><p:cTn id="5" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>
+<p:par><p:cTn id="6" presetID="2" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="clickEffect">
+<p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="togglePause"><p:cBhvr>
+<p:cTn id="7" dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="{id}"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>
+</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn>
+<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:spTgt spid="{id}"/></p:tgtEl></p:cond></p:nextCondLst></p:seq>
+</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"""
+
+
+def video(s, mp4, poster, x, y, w, h, name):
+    """嵌入影片：封面圖當 p:pic 的圖（LibreOffice 預覽與 PDF 顯示封面），PowerPoint 點擊播放（同 python-pptx add_movie 的結構）。"""
+    mp4 = Path(mp4)
+    s.picture(poster, x, y, w, h, alt=name)
+    pic = s.tree.findall("p:pic", NS)[-1]
+    key = str(mp4.resolve())
+    if key not in d.MEDIA:
+        d.MEDIA[key] = (f"proposal_{len(d.MEDIA) + 1:03}.mp4", mp4.read_bytes())
+    mname = d.MEDIA[key][0]
+    rv = f"rId{len(s.rels) + 1}"
+    s.rels.append((rv, "video", "../media/" + mname))
+    rm = f"rId{len(s.rels) + 1}"
+    s.rels.append((rm, MEDIA_REL, "../media/" + mname))
+    cnv = pic.find("p:nvPicPr/p:cNvPr", NS)
+    LX.SubElement(cnv, f"{{{NS['a']}}}hlinkClick", {f"{{{NS['r']}}}id": "", "action": "ppaction://media"})
+    nvpr = pic.find("p:nvPicPr/p:nvPr", NS)
+    LX.SubElement(nvpr, f"{{{NS['a']}}}videoFile", {f"{{{NS['r']}}}link": rv})
+    ext = LX.SubElement(LX.SubElement(nvpr, f"{{{NS['p']}}}extLst"), f"{{{NS['p']}}}ext",
+                        uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}")
+    LX.SubElement(ext, f"{{{P14}}}media", {f"{{{NS['r']}}}embed": rm}, nsmap={"p14": P14})
+    s.root.append(LX.fromstring(_TIMING.replace("{id}", cnv.get("id"))))
+
+
+def _add_mp4_type(path):
+    """write_deck 的 [Content_Types].xml 沒有 mp4；有影片時補上 Default mp4。"""
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        items = [(i.filename, z.read(i.filename)) for i in z.infolist()]
+    if not any(n.endswith(".mp4") for n, _ in items):
+        return
+    tmp = path.with_suffix(".tmp")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, data in items:
+            if n == "[Content_Types].xml" and b'Extension="mp4"' not in data:
+                data = data.replace(b"<Default ", b'<Default Extension="mp4" ContentType="video/mp4"/><Default ', 1)
+            z.writestr(n, data)
+    tmp.replace(path)
+
+
 def page31():
-    """操作策略比較設計（論文 4.4.1 節、4.1.2 節策略定義）：左論文圖 4.4（受限空間配置）；
-    右兩種策略的時間安排示意（以一次夾取為例，投影片色塊繪製，時間長度為示意、非量測）＋比較設計。
-    論文圖 4.5（任務過程）已在第 9 頁使用，本頁不重複放。"""
+    """操作策略比較（論文 4.1.2、4.4 節）：12/06 晚 Howard「可以放 2d 影片同時兩台開始跑得比較嘛 我想要結果也放這一頁」
+    ⇒ 設計與結果併成一頁（主流程 38 頁）。左：受限空間同一組物件位置之兩策略同時出發俯視重播（實驗紀錄，第31頁/產生兩策略同時出發影片.py）；
+    右：策略定義與比較設計、完整任務時間表（論文表 4.7）、分段節省（表 4.8）與解讀範圍。設計版在 第31頁/舊版/。"""
     dirp = HERE / "第31頁"
-    s = frame("操作策略比較設計", 3, 31)
-    lx, lw = .45, 6.85
-    yy = fig(s, dirp / "左_受限空間配置.png", lx, 1.42, lw, "操作策略比較之受限空間配置")
-    rich(s, lx, yy + .02, lw, .95,
-         "　　受限空間在茶几旁、抽屜櫃前與門旁各加兩個方盒；\n"
-         "通道寬 0.75 m，車寬約 0.60 m，兩側各餘約 0.075 m；\n"
-         "配置經調整，使兩種策略都有可行通路。", 14)
+    s = frame("操作策略比較", 3, 31)
+    lx, lw = .40, 6.95
+    vh = lw * 1080 / 1500
+    video(s, dirp / "左_兩策略同時出發_俯視重播.mp4", dirp / "左_兩策略同時出發_封面.png", lx, 1.40, lw, vh,
+          "受限空間兩策略同時出發俯視重播")
+    caption(s, lx, 1.40 + vh + .04, lw, "受限空間同一組物件位置之兩策略俯視重播，20 倍速播放")
+    s.text(lx, 1.40 + vh + .34, lw, .26, "軌跡取自實驗紀錄；圓為底盤，線段為手臂末端的平面投影",
+           11, "555555", False, "ctr", spacing=105)
 
     rx, rw = 7.60, 5.30
-    s.text(rx, 1.42, rw, .36, "兩種操作策略（以一次夾取為例）", 16, INK, True, "l", spacing=110)
-    x0, unit, bh = rx + .62, (rw - .62) / 12.2, .30
-    MOVE, STOP, ARM = "D9C6E6", "EFEFEF", "C7DCEF"
-
-    def seg(t0, t1, y, label, fill, ink=INK, line=None, bold=False):
-        s.rect(x0 + t0 * unit, y, (t1 - t0) * unit, bh, fill, line or d.WHITE, .65)
-        if label:
-            s.text(x0 + t0 * unit, y, (t1 - t0) * unit, bh, label, 11, ink, bold, "ctr", valign="ctr", margin=.0, spacing=100)
-
-    def lanes(y, name, base, arm):
-        s.text(rx, y, rw, .30, name, 14, d.PURPLE, True, "l", valign="ctr", spacing=105)
-        for k, (lab, segs) in enumerate([("底盤", base), ("手臂", arm)]):
-            yl = y + .34 + k * (bh + .06)
-            s.text(rx, yl, .58, bh, lab, 12, INK, False, "l", valign="ctr", spacing=100)
-            for sg in segs:
-                seg(*sg[:2], yl, *sg[2:])
-        return y + .34 + 2 * bh + .06
-
-    y = lanes(1.86, "移動中操作",
-              [(0, 3, "接近", MOVE), (3, 4, "行進", MOVE), (4, 7, "離開", MOVE)],
-              [(1, 3, "展臂", ARM), (3, 4, "夾取", BLUE, d.WHITE, None, True), (4, 6, "收臂", ARM)])
-    y = lanes(y + .14, "停車操作",
-              [(0, 3, "接近", MOVE), (3, 9.2, "停止", STOP, "777777", "C8C8C8"), (9.2, 12.2, "離開", MOVE)],
-              [(3.6, 5.6, "展臂", ARM), (5.6, 6.6, "夾取", BLUE, d.WHITE, None, True), (6.6, 8.6, "收臂", ARM)])
-    s.text(rx, y + .04, rw, .26, "時間 →（長度為示意）", 11, "777777", False, "r", spacing=100)
-    rich(s, rx, y + .34, rw, .62,
-         "　　兩者用同一全身控制器；門與抽屜接觸段都允許\n底盤與手臂協同，差別在非接觸動作的安排。", 13)
-    y += 1.10
-    s.text(rx, y, rw, .36, "比較設計", 16, INK, True, "l", spacing=110)
-    rich(s, rx, y + .38, rw, 1.30,
-         "• 一般與受限空間，各 10 組茶几圓柱位置\n"
-         "• 同一位置配置成對比較，執行順序交錯\n"
-         "• 每組取一筆完成紀錄，比較全程與分段時間\n"
-         "• 關閉行人，格局與任務順序相同", 14)
+    s.text(rx, 1.42, rw, .36, "策略與比較設計", 16, INK, True, "l", spacing=110)
+    rich(s, rx, 1.80, rw, 1.30,
+         "• 移動中操作：接近與展臂、離開與收臂重疊\n"
+         "• 停車操作：底盤停穩才展臂，收臂停穩才行進\n"
+         "• 同一全身控制器；門與抽屜接觸段都允許協同\n"
+         "• 一般與受限空間各 10 組茶几圓柱位置，成對比較", 14)
+    s.text(rx, 3.22, rw, .36, "完整任務時間", 16, INK, True, "l", spacing=110)
+    y = table(s, rx, 3.60, [1.00, 1.45, 1.45, 1.40], ["空間", "移動中操作", "停車操作", "縮短比例"],
+              [["一般", "【319.2 s】", "375.6 s", "【15.0%】"],
+               ["受限", "【327.6 s】", "380.1 s", "【13.8%】"]],
+              hh=.36, rh=.38, size=13, align="ctr")
+    s.text(rx, y + .02, rw, .28, "各 10 對平均；兩空間都是 10 對全部移動中較快，Wilcoxon p≈0.002",
+           11, "555555", False, "l", spacing=105)
+    s.text(rx, y + .42, rw, .36, "分段節省", 16, INK, True, "l", spacing=110)
+    rich(s, rx, y + .80, rw, .92,
+         "　　節省集中在【抽屜取筆】與【圓柱取放】兩段，\n"
+         "約 21–24 s 與 12–14 s；這兩段有多次接近、展臂、\n"
+         "放置與收臂，移動中操作能與底盤行進重疊。", 14)
+    s.text(rx, y + 1.78, rw, .28, "兩策略共用全身控制器，時間差反映運動安排；只比較完成案例",
+           11, "555555", False, "l", spacing=105)
     return s, dirp
 
 
@@ -700,6 +761,7 @@ def main(n):
     real_number = s.number
     s.number = 1                      # 單頁檔案內部編號；頁碼文字已寫成 n/38
     d.write_deck()
+    _add_mp4_type(d.DEST)
     s.number = real_number
     subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", str(tmp), str(d.DEST)],
                    check=True, capture_output=True, timeout=180)
