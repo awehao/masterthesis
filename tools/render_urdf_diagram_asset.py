@@ -68,6 +68,7 @@ def render(urdf,out,q=None,obstacles=False,base_color=None):
             if name=='base_link':color=base_color if base_color is not None else [.27,.39,.48]
             elif name.startswith(('roller','rim')):color=[.22,.25,.28]
             elif name=='lidar_link' or name=='base_camera_link':color=[.25,.27,.29]
+            elif name=='presentation_rear_bin':color=[.72,.69,.73]
             elif name=='link_eef' or 'gripper' in name or 'finger' in name:color=[.37,.4,.42]
             else:color=[.79,.82,.84]
             tris.append(p);cols.append(np.tile(color,(len(p),1)))

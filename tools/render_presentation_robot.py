@@ -7,6 +7,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import numpy as np
 import vtk
+import yaml
 from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +73,27 @@ def main():
             child = joint.find('child').get('link')
             if child == 'lidar_link' or child.startswith('base_camera_'):
                 root.append(copy.deepcopy(joint))
+        if '--rear-bin' in sys.argv[3:]:
+            spec = yaml.safe_load((ROOT / 'src/my_omnibot_description/config/rear_bin_v1.yaml').read_text())
+            x, y, z = spec['outer']['center']
+            hx, hy, hz = spec['outer']['half']
+            wall, bottom = spec['wall'], spec['bottom']
+            link = ET.SubElement(root, 'link', name='presentation_rear_bin')
+            for position, size in [
+                ((0, 0, -hz + bottom / 2), (2*hx, 2*hy, bottom)),
+                ((-hx + wall/2, 0, 0), (wall, 2*hy, 2*hz)),
+                ((hx - wall/2, 0, 0), (wall, 2*hy, 2*hz)),
+                ((0, -hy + wall/2, 0), (2*hx-2*wall, wall, 2*hz)),
+                ((0, hy - wall/2, 0), (2*hx-2*wall, wall, 2*hz)),
+            ]:
+                visual = ET.SubElement(link, 'visual')
+                ET.SubElement(visual, 'origin', xyz=' '.join(map(str, position)), rpy='0 0 0')
+                geom = ET.SubElement(visual, 'geometry')
+                ET.SubElement(geom, 'box', size=' '.join(map(str, size)))
+            joint = ET.SubElement(root, 'joint', name='presentation_rear_bin_joint', type='fixed')
+            ET.SubElement(joint, 'parent', link='base_theta_link')
+            ET.SubElement(joint, 'child', link='presentation_rear_bin')
+            ET.SubElement(joint, 'origin', xyz=f'{x} {y} {z}', rpy='0 0 0')
         combined = temp / 'combined.urdf'
         model.write(combined, encoding='utf-8', xml_declaration=True)
         renderer.render(combined, out_file, base_color=[.38, .23, .39])
