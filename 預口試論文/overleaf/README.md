@@ -68,3 +68,5 @@
 另補四張英文參考方法圖：Nav2（2.4.1）、旋轉表示（3.1.1）、卡爾曼濾波（3.4.1）、Mask R-CNN（3.5.1）。[插入片段](英文參考圖_插入格式.tex)及[來源清單](figsrc/reference_figures/SOURCES.md)均已整理；分節稿已含圖，不重複貼入。
 
 較早新增圖表及重製來源見 [第一至三章_新增內容與插圖位置.md](第一至三章_新增內容與插圖位置.md)。該版第三章為 22 張圖，現行精簡稿為 13 張；不要將舊「16 張」或「22 張」插圖包整份併入現行稿。遮罩例圖執行既有權重的離線推論，未啟動模擬或訓練。
+
+- 12/06 晚：第三章底盤選位圖改為 base_selection_next_task.png（build_base_selection_next_task_thesis.py，取代論文圖 3.7 舊版 base_selection_topview），Overleaf clone 本機提交 26de3da，**待 Howard 同意後推送**。
