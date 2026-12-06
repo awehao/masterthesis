@@ -193,7 +193,31 @@ def page01():
     return s, dirp
 
 
-PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18}
+def page19():
+    dirp = HERE / "第19頁"
+    s = frame("手臂設定點追蹤模型", 2, 19)
+    lx, lw = .60, 6.35
+    rich(s, lx, 1.42, lw, .72,
+         "　　Lite 6 以位置命令驅動：控制器輸出【設定點變化率】，設定點積分後再由伺服追蹤。", 16)
+    y = 2.24
+    for head, png in [("逐軸一階追蹤模型", "式1_物理步追蹤模型.png"),
+                      ("合成一個控制週期（5 個物理步）", "式2_控制週期合成.png"),
+                      ("逐軸參數辨識（最小平方）", "式3_參數辨識.png")]:
+        s.text(lx, y, lw, .36, head, 16, INK, True, "l", spacing=110)
+        fh = formula(s, dirp / png, lx + .15, y + .38)
+        y += .38 + fh + .22
+    rx, rw = 7.15, 5.65
+    iw = 5.50
+    ih = iw * 1131 / 1872
+    s.picture(dirp / "右_設定點追蹤關係.png", rx + (rw - iw) / 2, 1.45, iw, ih)
+    caption(s, rx, 1.45 + ih + .05, rw, "設定點與實際關節位置之追蹤關係")
+    rich(s, rx, 1.45 + ih + .50, rw, 1.30,
+         "　　命令停止後設定點固定，關節仍會繼續追向設定點，因此【設定點變化率不等於關節速度】。"
+         "預測起點採執行端回報的設定點，保留尚未完成的追蹤；追蹤係數與偏置由記錄資料逐軸辨識，並以時間分離的資料驗證預測誤差。", 16)
+    return s, dirp
+
+
+PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19}
 
 
 def main(n):
