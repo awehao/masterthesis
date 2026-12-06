@@ -5,7 +5,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 WS="$(cd "$HERE/../../.." && pwd)"
 cd "$WS"
 export GUARD_RUNS_DIR="${GUARD_RUNS_DIR:?}"
-export RUN_ID=render_e0_321_follow_top
+export RUN_ID=render_w1_241_follow_top
 export ROS_DOMAIN_ID=98
 export VIDEO_FRAMES="${VIDEO_FRAMES:?}"
 export RUNNER="$HERE/算圖_代表案例.sh"
