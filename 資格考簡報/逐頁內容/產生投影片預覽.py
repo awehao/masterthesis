@@ -173,16 +173,36 @@ def page18():
     return s, dirp
 
 
-PAGES = {15: page15, 16: page16, 17: page17, 18: page18}
+def page01():
+    """封面：沿用學姐模板封面物件；資訊底框縮短，右側放透明背景的紫色機器人模型。"""
+    dirp = HERE / "第01頁"
+    dirp.mkdir(exist_ok=True)
+    s = d.Slide("封面", 0, 3, "", "", 25)
+    f.cover(s)
+    f.replace_text(f.find_text(s.root, "碩士論文預口試"), "碩士班研究生資格考試", 18, bold=True)
+    info = next(sp for sp in s.tree.findall("p:sp", NS) if f.content(sp).startswith("指導教授"))
+    f.replace_text(info, "指導教授：陳榮順 教授\n口試委員：\n報告者：陳文顥\n報告日期：", 18, spacing=150)
+    f.set_rect(info, 2.02, 4.293, 6.6, 1.863)
+    for sp in s.tree.iter(f"{{{NS['p']}}}sp"):  # 底框在群組內（群組位移 x −0.014 吋），用子座標設定
+        nm = sp.find(".//p:cNvPr", NS).get("name")
+        if nm == "矩形 18":                       # 淺紫資訊底框：右緣縮到約 8.95 吋，讓出機器人位置
+            r = f.rect_of(sp)
+            f.set_rect(sp, r[0], r[1], 8.95 + 0.014 - r[0], r[3])
+    s.picture(HERE / "機器人模型圖" / "模型渲染_紫色.png", 9.05, 3.55, 3.55, 3.55)
+    s.number = 1
+    return s, dirp
+
+
+PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18}
 
 
 def main(n):
     d.SLIDES.clear()
     s, dirp = PAGES[n]()
-    tmp = Path(tempfile.mkdtemp(prefix="slidepv_", dir="/tmp/claude-1000/-home-howardchen-masterthesis/3d0b63d8-aeaf-4390-9d17-4038b659e230/scratchpad"))
+    tmp = Path(tempfile.mkdtemp(prefix="slidepv_", dir="/tmp/claude-1000/s/661634897369/scratchpad"))
     d.OUT = tmp
     d.TOTAL_SLIDES = 1
-    d.DEST = tmp / f"預覽_第{n}頁.pptx"
+    d.DEST = tmp / f"預覽_第{n:02d}頁.pptx"
     real_number = s.number
     s.number = 1                      # 單頁檔案內部編號；頁碼文字已寫成 n/38
     d.write_deck()
@@ -192,9 +212,9 @@ def main(n):
     pdf = d.DEST.with_suffix(".pdf")
     subprocess.run(["pdftoppm", "-r", "150", "-png", "-singlefile", str(pdf), str(tmp / "pv")], check=True)
     shutil.copy(d.DEST, dirp / d.DEST.name)
-    shutil.copy(tmp / "pv.png", dirp / f"預覽_第{n}頁.png")
+    shutil.copy(tmp / "pv.png", dirp / f"預覽_第{n:02d}頁.png")
     shutil.rmtree(tmp)
-    print(dirp / f"預覽_第{n}頁.png")
+    print(dirp / f"預覽_第{n:02d}頁.png")
 
 
 if __name__ == "__main__":
