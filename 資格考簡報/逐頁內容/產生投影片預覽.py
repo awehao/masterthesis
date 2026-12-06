@@ -633,8 +633,59 @@ def page30():
     return s, dirp
 
 
+def page31():
+    """操作策略比較設計（論文 4.4.1 節、4.1.2 節策略定義）：左論文圖 4.4（受限空間配置）；
+    右兩種策略的時間安排示意（以一次夾取為例，投影片色塊繪製，時間長度為示意、非量測）＋比較設計。
+    論文圖 4.5（任務過程）已在第 9 頁使用，本頁不重複放。"""
+    dirp = HERE / "第31頁"
+    s = frame("操作策略比較設計", 3, 31)
+    lx, lw = .45, 6.85
+    yy = fig(s, dirp / "左_受限空間配置.png", lx, 1.42, lw, "操作策略比較之受限空間配置")
+    rich(s, lx, yy + .02, lw, .95,
+         "　　受限空間在茶几旁、抽屜櫃前與門旁各加兩個方盒；\n"
+         "通道寬 0.75 m，車寬約 0.60 m，兩側各餘約 0.075 m；\n"
+         "配置經調整，使兩種策略都有可行通路。", 14)
+
+    rx, rw = 7.60, 5.30
+    s.text(rx, 1.42, rw, .36, "兩種操作策略（以一次夾取為例）", 16, INK, True, "l", spacing=110)
+    x0, unit, bh = rx + .62, (rw - .62) / 12.2, .30
+    MOVE, STOP, ARM = "D9C6E6", "EFEFEF", "C7DCEF"
+
+    def seg(t0, t1, y, label, fill, ink=INK, line=None, bold=False):
+        s.rect(x0 + t0 * unit, y, (t1 - t0) * unit, bh, fill, line or d.WHITE, .65)
+        if label:
+            s.text(x0 + t0 * unit, y, (t1 - t0) * unit, bh, label, 11, ink, bold, "ctr", valign="ctr", margin=.0, spacing=100)
+
+    def lanes(y, name, base, arm):
+        s.text(rx, y, rw, .30, name, 14, d.PURPLE, True, "l", valign="ctr", spacing=105)
+        for k, (lab, segs) in enumerate([("底盤", base), ("手臂", arm)]):
+            yl = y + .34 + k * (bh + .06)
+            s.text(rx, yl, .58, bh, lab, 12, INK, False, "l", valign="ctr", spacing=100)
+            for sg in segs:
+                seg(*sg[:2], yl, *sg[2:])
+        return y + .34 + 2 * bh + .06
+
+    y = lanes(1.86, "移動中操作",
+              [(0, 3, "接近", MOVE), (3, 4, "行進", MOVE), (4, 7, "離開", MOVE)],
+              [(1, 3, "展臂", ARM), (3, 4, "夾取", BLUE, d.WHITE, None, True), (4, 6, "收臂", ARM)])
+    y = lanes(y + .14, "停車操作",
+              [(0, 3, "接近", MOVE), (3, 9.2, "停止", STOP, "777777", "C8C8C8"), (9.2, 12.2, "離開", MOVE)],
+              [(3.6, 5.6, "展臂", ARM), (5.6, 6.6, "夾取", BLUE, d.WHITE, None, True), (6.6, 8.6, "收臂", ARM)])
+    s.text(rx, y + .04, rw, .26, "時間 →（長度為示意）", 11, "777777", False, "r", spacing=100)
+    rich(s, rx, y + .34, rw, .62,
+         "　　兩者用同一全身控制器；門與抽屜接觸段都允許\n底盤與手臂協同，差別在非接觸動作的安排。", 13)
+    y += 1.10
+    s.text(rx, y, rw, .36, "比較設計", 16, INK, True, "l", spacing=110)
+    rich(s, rx, y + .38, rw, 1.30,
+         "• 一般與受限空間，各 10 組茶几圓柱位置\n"
+         "• 同一位置配置成對比較，執行順序交錯\n"
+         "• 每組取一筆完成紀錄，比較全程與分段時間\n"
+         "• 關閉行人，格局與任務順序相同", 14)
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
-         21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30,
+         21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
          "備用1": backup1, "備用2": backup2}
 
 
