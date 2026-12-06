@@ -266,19 +266,19 @@ def page21():
              "• 命令：速度、變化率與相鄰命令的變化都有上下限",
              "• 輪級：【平移與旋轉共用】四輪輪速與變化率上限",
              "• 避障：CBF 限制可加鬆弛，其餘硬限制不放寬"]
-    rich(s, lx + .15, 1.98, lw - .30, 1.85, "\n".join(items), 16, spacing=165)
+    rich(s, lx + .15, 1.87, lw - .30, 1.95, "\n".join(items), 16, spacing=165)
     s.text(lx, 4.15, lw, .36, "輪級限制（四輪十字配置）", 16, INK, True, "l", spacing=110)
     formula(s, dirp / "式1_輪級限制.png", lx + .15, 4.55)
     rx, rw = 7.15, 5.65
     s.text(rx, 1.42, rw, .36, "二次規劃（QP）", 16, INK, True, "l", spacing=110)
     fh = formula(s, dirp / "式5_二次規劃.png", rx + .15, 1.80)
-    rich(s, rx, 1.80 + fh + .12, rw, .70,
-         "　　末端殘差取一次近似後，成本為二次式、限制為線性，形成【凸二次規劃】。", 16)
-    s.text(rx, 3.72, rw, .36, "滾動時域", 16, INK, True, "l", spacing=110)
-    iw = 5.50
-    s.picture(dirp / "右_滾動時域流程.png", rx + (rw - iw) / 2, 4.02, iw, iw * 1.95 / 4.9)
-    rich(s, .65, 6.25, 12.0, .70,
-         "　　手臂啟用時以 Goldfarb–Idnani 方法求解，必要時以 OSQP 備援；凸性只代表當次的近似問題，不代表原非線性問題全域凸。", 16)
+    hy = 1.80 + fh + .28
+    s.text(rx, hy, rw, .36, "滾動時域", 16, INK, True, "l", spacing=110)
+    iw = rw
+    s.picture(dirp / "右_滾動時域流程.png", rx, hy + .36, iw, iw * 1.95 / 4.9)
+    rich(s, .65, 5.95, 12.05, .90,
+         "　　末端殘差取一次近似後，成本為二次式、限制為線性，形成【凸二次規劃】，但凸性僅限當次的近似問題；"
+         "手臂啟用時以 Goldfarb–Idnani【對偶作用集法】求解，必要時以 OSQP 備援。", 16)
     return s, dirp
 
 
