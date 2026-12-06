@@ -118,6 +118,11 @@ def page28():
     return divider(24, "實驗成果", "Experimental Results", 28, 3), HERE / "第28頁"
 
 
+def page35():
+    """結論與未來工作分隔頁：沿用學姐模板原「小結與未來工作」分隔頁（第 33 頁），中文改「結論與未來工作」（同導覽列用詞）。"""
+    return divider(33, "結論與未來工作", "Conclusions and Future Works", 35, 4), HERE / "第35頁"
+
+
 def formula(s, path, x, y, pt=22, src_pt=34, dpi=300):
     """公式圖以 src_pt 字級、dpi 解析度產生；依 pt 等比縮放，所有公式字級一致。"""
     from PIL import Image
@@ -898,7 +903,7 @@ def page33_two():
 
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35,
          "備用1": backup1, "備用2": backup2}
 
 
