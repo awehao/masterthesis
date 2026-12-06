@@ -15,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-TOTAL = 38
+TOTAL = 39
 
 spec = importlib.util.spec_from_file_location("tsai_format", ROOT / "預口試簡報/build_40_tsai_format.py")
 f = importlib.util.module_from_spec(spec)
@@ -218,35 +218,69 @@ def page19():
 
 
 def page20():
+    """目標函數：六項成本逐項展開（成本項｜展開式｜作用）。"""
     dirp = HERE / "第20頁"
-    f.table_style()                                   # 結果表樣式：紫色表頭、淺紫交錯列（字級 16）
-    s = frame("目標函數與限制條件", 2, 20)
-    lx, lw = .60, 6.25
-    s.text(lx, 1.42, lw, .36, "目標函數（六項成本）", 16, INK, True, "l", spacing=110)
-    fh = formula(s, dirp / "式1_完整成本.png", lx + .15, 1.82)
-    rows = [["底盤追蹤", "相對參考路徑的位置與朝向偏差", "基本"],
-            ["末端位姿追蹤", "TCP 位置與工具姿態誤差（六維）", "基本"],
-            ["輸入大小", "底盤速度修正量、設定點變化率", "基本"],
-            ["命令差分", "相鄰命令的突變（使命令平順）", "基本"],
-            ["構型引導", "手臂關節偏離參考構型", "依任務"],
-            ["避障鬆弛", "放寬避障限制的代價", "依任務"]]
-    s.table(["成本項", "懲罰內容", "啟用"], rows, lx, 1.82 + fh + .22, [1.55, 3.75, .95], row_h=.44, header_h=.46,
-            aligns=["l", "l", "ctr"])
-    rx, rw = 7.15, 5.65
-    y = 1.42
-    for head, png in [("關節位置、設定點與命令限制", "式2_關節與命令限制.png"),
-                      ("四輪輪速與輪速變化率限制", "式3_輪級限制.png"),
-                      ("二次規劃（QP）", "式4_二次規劃.png")]:
-        s.text(rx, y, rw, .36, head, 16, INK, True, "l", spacing=110)
-        fh = formula(s, dirp / png, rx + .15, y + .38)
-        y += .38 + fh + .20
-    rich(s, .65, 5.82, 12.0, .70,
-         "　　末端殘差沿線性化序列取一次近似，因此【末端成本同時含底盤與手臂的交叉項】；輪級限制讓平移與旋轉共用輪速上限。"
-         "每個控制週期依新狀態重建局部 QP，只執行第一步命令（滾動時域）。", 16)
+    s = frame("目標函數", 2, 20)
+    s.text(.60, 1.44, 1.30, .40, "完整成本", 16, INK, True, "l", valign="ctr", spacing=110)
+    formula(s, dirp / "式1_完整成本.png", 1.85, 1.47, pt=20)
+    s.text(6.55, 1.44, 1.80, .40, "末端六維殘差", 16, INK, True, "l", valign="ctr", spacing=110)
+    formula(s, dirp / "式2_末端殘差.png", 8.35, 1.44, pt=20)
+    x0, cw = .55, [1.70, 6.65, 3.95]
+    y, hh, rh = 2.02, .38, .74
+    for k, (t, w) in enumerate(zip(["成本項", "展開式", "作用"], cw)):
+        xx = x0 + sum(cw[:k])
+        s.rect(xx, y, w, hh, d.PURPLE, d.WHITE, .65)
+        s.text(xx + .06, y, w - .12, hh, t, 15, d.WHITE, True, "l" if k else "ctr", valign="ctr", spacing=105)
+    rows = [("底盤追蹤", "基本", "式3_底盤追蹤.png", "懲罰相對參考路徑的位置與朝向偏差；最後一步使用終端權重"),
+            ("末端位姿追蹤", "基本", "式4_末端位姿追蹤.png", "位置（m）與姿態（rad）分開加權；經末端運動學同時調整底盤與手臂"),
+            ("輸入大小", "基本", "式5_輸入大小.png", "懲罰底盤速度修正量與設定點變化率；修正量為零時底盤仍沿參考速度前進"),
+            ("命令差分", "基本", "式6_命令差分.png", "抑制相鄰命令突變；第一步與預測起點前實際作用的命令比較"),
+            ("構型引導", "依任務", "式7_構型引導.png", "以參考構型引導手臂分支，避免選到不利的逆運動學解"),
+            ("避障鬆弛", "依任務", "式8_避障鬆弛.png", "啟用 CBF 時才有；權重越大，違反屏障條件的代價越高")]
+    y += hh
+    for i, (name, tag, png, note) in enumerate(rows):
+        bg = "E5D4E7" if i % 2 == 0 else "F1E9F2"
+        for k, w in enumerate(cw):
+            s.rect(x0 + sum(cw[:k]), y, w, rh, bg, d.WHITE, .65)
+        s.text(x0 + .04, y + .07, cw[0] - .08, .34, name, 15, INK, True, "ctr", valign="ctr", spacing=105)
+        s.text(x0 + .04, y + .40, cw[0] - .08, .28, tag, 12, d.PURPLE if tag == "基本" else "6B5B7B", False, "ctr",
+               valign="ctr", spacing=105)
+        from PIL import Image
+        wpx, hpx = Image.open(dirp / png).size
+        fh = hpx * 19 / 34 / 300
+        formula(s, dirp / png, x0 + cw[0] + .12, y + (rh - fh) / 2, pt=19)
+        s.text(x0 + cw[0] + cw[1] + .08, y + .03, cw[2] - .14, rh - .06, note, 13, INK, False, "l", valign="ctr",
+               spacing=110)
+        y += rh
     return s, dirp
 
 
-PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20}
+def page21():
+    dirp = HERE / "第21頁"
+    s = frame("限制條件與二次規劃", 2, 21)
+    lx, lw = .60, 6.25
+    y = 1.42
+    for head, png in [("關節位置、設定點與命令限制", "式1_關節與命令限制.png"),
+                      ("四輪輪速映射（十字配置）", "式2_輪速映射.png"),
+                      ("輪速與輪速變化率限制", "式3_輪級限制.png")]:
+        s.text(lx, y, lw, .36, head, 16, INK, True, "l", spacing=110)
+        fh = formula(s, dirp / png, lx + .15, y + .38)
+        y += .38 + fh + .18
+    rx, rw = 7.15, 5.65
+    y = 1.42
+    for head, png in [("末端殘差的一次近似", "式4_末端殘差線性化.png"),
+                      ("二次規劃（QP）", "式5_二次規劃.png"),
+                      ("滾動時域：只執行第一步命令", "式6_首步命令.png")]:
+        s.text(rx, y, rw, .36, head, 16, INK, True, "l", spacing=110)
+        fh = formula(s, dirp / png, rx + .15, y + .38)
+        y += .38 + fh + .26
+    rich(s, .65, 6.12, 12.0, .70,
+         "　　輪級限制讓【平移與旋轉共用輪速上限】；末端殘差近似中的 L 同時含底盤與手臂分量，代入成本後成為凸二次規劃"
+         "（僅代表當次的近似問題），每個控制週期依新狀態重建、只執行第一步。", 16)
+    return s, dirp
+
+
+PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20, 21: page21}
 
 
 def main(n):
