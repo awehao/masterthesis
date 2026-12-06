@@ -54,7 +54,8 @@ def label(text, anchor, pos, ha="left", size=12.5):
 label(r"底盤平面基準 $\{B\}$", F["B"]["o"], (-700, 1990))
 label(r"四輪全向底盤" "\n" r"（十字配置）", (640, 2010), (-700, 2140), size=12)
 label(r"2D LiDAR $\{L\}$" "\n" r"離地 0.2652 m", F["L"]["o"], (-700, 1500))
-label(r"手臂基座 $\{A\}$" "\n" r"$^{B}p_A=(0.11,\,0,\,0.33)$ m", F["A"]["o"], (-700, 1080))
+label(r"手臂基座 $\{A\}$" "\n" r"$^{B}p_A=(0.11,\,0,\,0.33)$ m", F["A"]["o"], (-700, 1290))
+label(r"車尾收納盒" "\n" r"（放置夾取物）", (330, 1010), (-700, 830))
 label(r"UFACTORY Lite 6" "\n" r"六軸手臂 $q_a\in\mathbb{R}^6$", (1180, 420), (-700, 420))
 label(r"機身 RGB-D" "\n" r"相機 $\{C_b\}$", F["Cb"]["o"], (1830, 1420))
 label(r"手腕 RGB-D" "\n" r"相機 $\{C\}$", F["C"]["o"], (1990, 470))
@@ -102,6 +103,11 @@ for ang in (0, 90, 180, 270):
                      transform=Affine2D().rotate(a).translate(*c) + tr)
     axR.add_patch(rect)
 
+# 車尾收納盒（rear_bin_v1.yaml：中心 x −0.16 m，0.18 × 0.26 m；畫在輪之下、半透明，輪的十字配置仍可見）
+axR.add_patch(Rectangle((-0.25, -0.13), 0.18, 0.26, fc="#c9b3e0", ec=LINE, lw=1.3, alpha=0.75, zorder=2.5, transform=tr))
+axR.annotate("車尾收納盒", xy=body((-0.20, -0.10)), xytext=body((-0.36, -0.40)), fontsize=12, color=INK, ha="center",
+             va="center", zorder=6, arrowprops=dict(arrowstyle="-", lw=0.9, color=SOFT, shrinkA=2, shrinkB=2))
+
 # 機身相機與手臂基座
 axR.add_patch(Rectangle((0.249, -0.012), 0.025, 0.09, fc="white", ec=WHEEL, lw=1.3, zorder=4,
                         transform=Affine2D().translate(0, -0.045 + 0.033) + tr))
@@ -115,7 +121,7 @@ for d, lab, ls in (((0.50, 0), r"$x_B$", "-"), ((0, 0.46), r"$y_B$", (0, (4, 2))
     axR.add_patch(FancyArrowPatch(pB, body(d), arrowstyle="-|>", mutation_scale=11, lw=1.6, ls=ls, color=LINE, zorder=5))
     axR.text(*body(np.array(d) * 1.13), lab, fontsize=13, color=INK, ha="center", va="center")
 axR.plot(*pB, "o", ms=4.5, color=LINE, zorder=6)
-axR.text(*body((-0.13, 0.085)), r"$\{B\},\{L\}$", fontsize=12, color=INK, ha="center", va="center", zorder=6)
+axR.text(pB[0] + 0.178, pB[1] - 0.082, r"$\{B\},\{L\}$", fontsize=11.5, color=INK, ha="center", va="center", zorder=6)   # θ 參考虛線下方、L 線右側
 
 # θ_B
 axR.plot([pB[0], pB[0] + 0.46], [pB[1], pB[1]], ls=(0, (1, 1.6)), lw=1.1, color=SOFT, zorder=4)
@@ -136,12 +142,12 @@ axR.add_patch(FancyArrowPatch(w0, w1, connectionstyle="arc3,rad=0.25", arrowstyl
 axR.text(*body((0.49 * np.cos(np.deg2rad(165)), 0.49 * np.sin(np.deg2rad(165)))), r"$\omega_B$",
          fontsize=14, color=ACC, ha="center", va="center")
 
-# 輪距 L 與 90°
+# 輪距 L 與十字配置直角
 w_r = body((0, -0.245))
 axR.plot([pB[0], w_r[0]], [pB[1], w_r[1]], lw=1.1, color=INK, zorder=4)
 axR.text(*body((0.0, -0.42)), r"$L=0.245$ m", fontsize=12, color=INK, ha="center", va="center", zorder=6)
-axR.add_patch(Arc(pB, 0.17, 0.17, theta1=np.rad2deg(th) + 180, theta2=np.rad2deg(th) + 270, color=INK, lw=1.0, zorder=4))
-axR.text(*body((-0.115, -0.115)), "90°", fontsize=11, color=INK, ha="center", va="center", zorder=6)
+sq = 0.045                                            # 直角符號：−y_B 輪線與 +x_B 輪線夾 90°（十字配置）
+axR.plot(*np.array([body((sq, 0)), body((sq, -sq)), body((0, -sq))]).T, lw=1.0, color=INK, zorder=4)
 
 # 說明
 notes = [r"本體速度 $\xi_B=[\,v_x^B,\ v_y^B,\ \omega_B\,]^{\top}$",
