@@ -926,9 +926,61 @@ def page36():
     return s, dirp
 
 
+def page37():
+    """未來工作（論文 5.2 節）：比照學姐第 35 頁（四個六角形＋四個說明框；做法同 預口試簡報/build_40_tsai_format.py 的 future()），
+    四框依論文 5.2.1 實機模型辨識與即時控制、5.2.2 真實抓持與接觸動態、5.2.3 視覺感知與任務泛化，
+    第四框取 5.2 節首段與 5.2.1、5.2.3 中「固定條件分別比較各設計」的部分（補償與比較之獨立驗證）。"""
+    dirp = HERE / "第37頁"
+    s = d.Slide("未來工作", 4, 1, "", "", 55)
+    s.number = 37
+    f.use_original(s, 35)
+    boxes = [("優化 RC 熱網路結構與參數", "實機模型辨識與即時控制\n重新辨識追蹤動態與命令延遲\n完整流程對 50 ms 週期即時驗證"),
+             ("改進 PINN 隱藏層架構", "真實抓持與接觸動態\n納入摩擦、接觸位置與滑移\n門與抽屜操作加入力或柔順控制"),
+             ("整合至閉迴路控制架構", "補償與比較之獨立驗證\n偏置估測與 TCP 積分各自啟停比較\n評估納入終態、碰撞與未完成原因"),
+             ("驗證模型", "視覺感知與任務泛化\n實體 RGB-D 影像與標定誤差、遮蔽\n線上機構估測，擴充格局與行人互動")]
+    for sp in list(s.tree):
+        t = f.content(sp)
+        if LX.QName(sp).localname in {"pic", "grpSp"}:
+            s.tree.remove(sp)
+            continue
+        if t.startswith("*TCN") or t in {"35", "/36"}:
+            s.tree.remove(sp)
+            continue
+        for prefix, value in boxes:
+            if t.startswith(prefix):
+                f.replace_text(sp, value, size=16, color=d.DARK, spacing=125)
+                for pp in sp.findall("p:txBody/a:p", NS)[1:]:          # 第一行粗體標題，其餘一般字重（同學姐原頁）
+                    for r in pp.findall("a:r/a:rPr", NS):
+                        r.set("b", "0")
+    hexagons = [sp for sp in s.tree.findall("p:sp", NS)
+                if sp.find("p:spPr/a:prstGeom", NS) is not None and sp.find("p:spPr/a:prstGeom", NS).get("prst") == "hexagon"]
+    ordered = sorted(hexagons, key=lambda sp: (round(f.rect_of(sp)[1], 1), f.rect_of(sp)[0]))
+    for sp, text in zip(ordered, ["控制", "感知", "抓持", "驗證"]):
+        x, y, w, h = f.rect_of(sp)
+        s.text(x, y + h / 2 - .24, w, .48, text, 18, d.WHITE, True, "ctr", "ctr")
+    s.rels = [r for r in s.rels if r[1] != "image"]
+    for key in list(d.MEDIA):
+        if key.startswith("template:"):
+            d.MEDIA.pop(key)
+    f.footer(s)
+    for sp in s.tree.findall("p:sp", NS):                              # 導覽列與頁碼：同 frame()
+        tx = f.content(sp)
+        r = f.rect_of(sp)
+        if r and abs(r[1]) < .01:
+            if tx == "實驗場域":
+                f.replace_text(sp, "研究系統")
+            if tx == "小結與未來工作":
+                f.replace_text(sp, "結論與未來工作")
+        if tx == "/40":
+            f.replace_text(sp, f"/{TOTAL}", 12, color="8B8B8B", bold=False)
+    s.title = "未來工作"
+    s.cs.set("name", s.title)
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37,
          "備用1": backup1, "備用2": backup2}
 
 
