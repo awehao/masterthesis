@@ -285,6 +285,17 @@ def backup1():
     return s, dirp
 
 
+def backup2():
+    """備用頁 2：Mask R-CNN ResNet-50-FPN v2 推論架構（論文圖 3.6 內容，中文標注橫式重繪），委員問網路細節時用。"""
+    dirp = HERE / "備用2_MaskRCNN推論架構"
+    s = frame("Mask R-CNN 推論架構", 2, "備用 2")
+    w = 12.25
+    s.picture(dirp / "中_MaskRCNN推論架構.png", (d.W - w) / 2, 1.40, w, w * 1500 / 3675)
+    rich(s, .65, 6.50, 12.0, .45,
+         "　　沿用 Torchvision 實作與 COCO 初始權重，預測層改為 7 類（六類目標＋背景），再以 Isaac Sim 影像微調。", 16)
+    return s, dirp
+
+
 def table(s, x0, y, cw, heads, rows, hh=.40, rh=.66, size=15):
     """紫色表頭、淺紫交錯列（同第 20 頁）；第一欄粗體置中，其餘欄可含【】藍字。回傳表格底緣 y。"""
     for k, (t, w) in enumerate(zip(heads, cw)):
@@ -526,7 +537,7 @@ def page27():
 
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27,
-         "備用1": backup1}
+         "備用1": backup1, "備用2": backup2}
 
 
 def main(n):
