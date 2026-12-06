@@ -15,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-TOTAL = 39
+TOTAL = 38                      # 12/06 原第 21 頁移到備用頁，主流程 38 頁
 
 spec = importlib.util.spec_from_file_location("tsai_format", ROOT / "預口試簡報/build_40_tsai_format.py")
 f = importlib.util.module_from_spec(spec)
@@ -25,9 +25,10 @@ NS = d.NS
 BLUE, INK = "4472C4", "202124"
 
 
-def rich(s, x, y, w, h, text, size=16, align="l", spacing=135):
-    """文字框；【xx】轉成藍色粗體 run，其餘黑色。"""
-    sp = s.text(x, y, w, h, " ", size, INK, False, align, spacing=spacing)
+def rich(s, x, y, w, h, text, size=16, align="l", spacing=135, valign=None):
+    """文字框；【xx】轉成藍色粗體 run，其餘黑色。valign 給 "ctr" 時垂直置中（表格內用）。"""
+    kw = dict(valign=valign) if valign else {}
+    sp = s.text(x, y, w, h, " ", size, INK, False, align, spacing=spacing, **kw)
     body = sp.find("p:txBody", NS)
     for p in body.findall("a:p", NS):
         body.remove(p)
@@ -69,8 +70,10 @@ def frame(title, section, number):
                 f.replace_text(sp, "研究系統")
             if tx == "小結與未來工作":
                 f.replace_text(sp, "結論與未來工作")
-        if tx == "/40":
-            f.replace_text(sp, f"/{TOTAL}", 12, color="8B8B8B", bold=False)
+        if tx == "/40":                 # 備用頁的頁碼為字串（如「備用 1」），不顯示總頁數
+            f.replace_text(sp, "" if isinstance(number, str) else f"/{TOTAL}", 12, color="8B8B8B", bold=False)
+        if isinstance(number, str) and tx == number and r:   # 備用頁頁碼文字較長：頁碼框往左加寬，避免直排
+            f.set_rect(sp, r[0] - .80, r[1], r[2] + .80, r[3])
     return s
 
 
@@ -255,10 +258,10 @@ def page20():
     return s, dirp
 
 
-def page21():
-    """限制條件與二次規劃：只留輪級限制與 QP 兩條公式，其餘限制用條列，滾動時域用流程圖。"""
-    dirp = HERE / "第21頁"
-    s = frame("限制條件與二次規劃", 2, 21)
+def backup1():
+    """備用頁 1（原第 21 頁）限制條件與二次規劃：只留輪級限制與 QP 兩條公式，其餘限制用條列，滾動時域用流程圖。"""
+    dirp = HERE / "備用1_限制條件與二次規劃"
+    s = frame("限制條件與二次規劃", 2, "備用 1")
     lx, lw = .60, 6.25
     s.text(lx, 1.42, lw, .36, "限制條件", 16, INK, True, "l", spacing=110)
     s.rect(lx, 1.84, lw, 2.05, "F3EEF7", "DCCFE8", .8)
@@ -282,16 +285,158 @@ def page21():
     return s, dirp
 
 
-PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20, 21: page21}
+def table(s, x0, y, cw, heads, rows, hh=.40, rh=.66, size=15):
+    """紫色表頭、淺紫交錯列（同第 20 頁）；第一欄粗體置中，其餘欄可含【】藍字。回傳表格底緣 y。"""
+    for k, (t, w) in enumerate(zip(heads, cw)):
+        xx = x0 + sum(cw[:k])
+        s.rect(xx, y, w, hh, d.PURPLE, d.WHITE, .65)
+        s.text(xx + .06, y, w - .12, hh, t, size, d.WHITE, True, "ctr" if k == 0 else "l", valign="ctr", spacing=105)
+    y += hh
+    for i, row in enumerate(rows):
+        bg = "E5D4E7" if i % 2 == 0 else "F1E9F2"
+        for k, w in enumerate(cw):
+            s.rect(x0 + sum(cw[:k]), y, w, rh, bg, d.WHITE, .65)
+        s.text(x0 + .04, y, cw[0] - .08, rh, row[0], size, INK, True, "ctr", valign="ctr", spacing=105)
+        for k in range(1, len(cw)):
+            rich(s, x0 + sum(cw[:k]) + .06, y, cw[k] - .12, rh, row[k], size, spacing=115, valign="ctr")
+        y += rh
+    return y
+
+
+def fig(s, path, x, y, w, cap, cap_w=None, cap_x=None):
+    """論文圖：依寬度等比縮放，圖下置中標題（不加 [n]）。回傳標題底緣 y。"""
+    from PIL import Image
+    wpx, hpx = Image.open(path).size
+    h = w * hpx / wpx
+    s.picture(path, x, y, w, h)
+    caption(s, x if cap_x is None else cap_x, y + h + .04, w if cap_w is None else cap_w, cap)
+    return y + h + .34
+
+
+def page21():
+    """動態障礙預測與避障（論文 3.4 節）：左表四層避障＋CBF 式，右側論文圖 3.3、3.4。"""
+    dirp = HERE / "第21頁"
+    s = frame("動態障礙預測與避障", 2, 21)
+    y = table(s, .55, 1.45, [1.62, 4.73], ["層次", "作法"],
+              [("障礙運動估測", "以【等速度卡爾曼模型】追蹤雷射群集\n的位置與速度"),
+               ("候選運動評估", "比較維持、調速、側移與退讓的\n未來最小間距，更新導航參考"),
+               ("QP 內 CBF", "把間距轉成【速度限制】，\n可加鬆弛並以平方成本懲罰"),
+               ("原始雷射防護", "處理未進入追蹤器的近距離回波，\n依停止距離限制接近速度")])
+    s.text(.60, y + .18, 6.2, .36, "CBF 避障限制（障礙表面樣本 ℓ）", 16, INK, True, "l", spacing=110)
+    formula(s, dirp / "式1_CBF避障限制.png", .70, y + .58, pt=20)
+    rx, rw = 7.15, 5.65
+    yy = fig(s, dirp / "右上_障礙追蹤卡爾曼循環.png", rx, 1.45, rw, "障礙追蹤之卡爾曼預測與量測更新循環")
+    fig(s, dirp / "右下_候選運動比較.png", rx, yy + .14, rw,
+        "候選運動比較：(a) 目前觀測　(b) 維持　(c) 降速　(d) 側移")
+    rich(s, .65, 6.10, 12.0, .80,
+         "　　命令再經平滑、雷射防護與【輪級限制】（平移與旋轉共用四輪輪速上限）後送出，實際輸入回授預測模型；"
+         "局部近似、離散更新與鬆弛限制了保證範圍，仍須核對實際間距與軌跡。", 16)
+    return s, dirp
+
+
+def page22():
+    """視覺目標估測（論文 3.5.1–3.5.2 節）：左論文圖 2.6 遮罩示例，右估測流程＋兩條式。"""
+    dirp = HERE / "第22頁"
+    s = frame("視覺目標估測", 2, 22)
+    fig(s, dirp / "左_六類目標預測遮罩示例.png", .55, 1.45, 6.25, "住宅實驗模型之六類目標預測遮罩示例（測試集影像）")
+    rx, rw = 7.10, 5.70
+    s.text(rx, 1.42, rw, .36, "目標估測流程", 16, INK, True, "l", spacing=110)
+    s.rect(rx, 1.84, rw, 1.80, "F3EEF7", "DCCFE8", .8)
+    items = ["1　以【Mask R-CNN】分割六類目標，線上只輸入 RGB",
+             "2　遮罩選出有效深度點，反投影成三維點",
+             "3　依物件形狀估測位置、方向或開度",
+             "4　以【觀測時刻】的機器人狀態轉到世界座標"]
+    rich(s, rx + .15, 1.90, rw - .25, 1.70, "\n".join(items), 15, spacing=160)
+    s.text(rx, 3.86, rw, .36, "深度反投影與時間對齊", 16, INK, True, "l", spacing=110)
+    fh = formula(s, dirp / "式1_深度反投影.png", rx + .15, 4.26)
+    formula(s, dirp / "式2_觀測時刻座標轉換.png", rx + .15, 4.26 + fh + .14)
+    rich(s, rx, 5.25, rw, .75, "　　用影像擷取當時的底盤位姿與手臂構型轉換，避免以現在的狀態轉換較舊的深度點。", 15)
+    rich(s, .65, 6.10, 12.0, .80,
+         "　　網路為 ResNet-50-FPN v2，以 COCO 權重初始化並用 Isaac Sim 影像微調；接近前檢查資料年齡、可見點數與幾何一致性，"
+         "短暫遮蔽時在有效期間保留估計，失效則重新觀測或停止推進。驗證範圍限於模擬影像。", 16)
+    return s, dirp
+
+
+def page23():
+    """底盤選位與移動中接近（論文 3.5.3–3.5.4、3.6.1 節）：左論文圖 3.6，右選位與接近參考。"""
+    dirp = HERE / "第23頁"
+    s = frame("底盤選位與移動中接近", 2, 23)
+    fig(s, dirp / "左_底盤選位候選篩選.png", .55, 1.45, 4.85, "底盤選位之候選篩選俯視示意")
+    rx, rw = 5.75, 7.05
+    s.text(rx, 1.42, rw, .36, "操作選位", 16, INK, True, "l", spacing=110)
+    rich(s, rx, 1.80, rw, 1.10,
+         "　　依目標與家具幾何產生候選，排除導航不可達、淨空不足、超出關節限制或沒有可行抓取構型者；"
+         "再依路程、【最小雅可比奇異值】、伸展程度與朝向評分。", 16)
+    formula(s, dirp / "式1_操作選位.png", rx + .15, 2.95)
+    s.text(rx, 3.62, rw, .36, "移動中接近", 16, INK, True, "l", spacing=110)
+    rich(s, rx, 4.00, rw, .75,
+         "　　底盤參考來自【導航路徑】；手臂由起始構型以五次平滑函數朝選位構型展開，後段再平滑併入世界抓取線。", 16)
+    formula(s, dirp / "式2_手臂展開參考.png", rx + .15, 4.82)
+    rich(s, .65, 6.10, 12.0, .80,
+         "　　末端位姿與底盤接近程度都符合條件才閉合夾爪；接近未完成時降低底盤速度或延後進度，"
+         "超出手臂可達窗口則停止並回報任務層。", 16)
+    return s, dirp
+
+
+def page24():
+    """門與抽屜操作（論文 3.6.2–3.6.3 節）：左論文圖 3.7＋條列，右固定抓持變換與把手運動模型。"""
+    dirp = HERE / "第24頁"
+    s = frame("門與抽屜操作", 2, 24)
+    y = fig(s, dirp / "左_門扇與抽屜操作俯視.png", .65, 1.45, 6.10, "門扇與抽屜操作之俯視示意")
+    items = ["• 門角是參考生成用的機構座標，不是 QP 的新增輸入",
+             "• 開門接觸段加入六維位姿容許範圍",
+             "• 回程關門：底盤繞鉸鏈共轉，末端保持底盤相對位姿",
+             "• 持物運送：改用【底盤相對目標】，底盤移動不改變相對誤差"]
+    rich(s, .65, y + .08, 6.3, 1.35, "\n".join(items), 15, spacing=140)
+    rx, rw = 7.25, 5.55
+    s.text(rx, 1.42, rw, .36, "固定抓持變換", 16, INK, True, "l", spacing=110)
+    fh = formula(s, dirp / "式1_固定抓持變換.png", rx + .15, 1.82)
+    rich(s, rx, 1.82 + fh + .10, rw, .75, "　　抓持成立時記下把手到末端的相對位姿，之後末端參考隨把手位姿更新。", 15)
+    yy = 1.82 + fh + .95
+    s.text(rx, yy, rw, .36, "把手運動模型", 16, INK, True, "l", spacing=110)
+    for lab, png in [("門扇", "式2_門扇把手圓弧.png"), ("抽屜", "式3_抽屜把手直線.png")]:
+        yy += .46
+        s.text(rx + .10, yy, .70, .36, lab, 15, INK, False, "l", valign="ctr", spacing=105)
+        formula(s, dirp / png, rx + .85, yy + .01)
+    rich(s, rx, yy + .55, rw, .75, "　　開門依量測門角推進參考；抽屜由 TCP 軸向位移估計開度，底盤同步調整手臂伸展。", 15)
+    rich(s, .65, 6.42, 12.0, .45,
+         "　　控制以抓持成立後的【固定相對位姿】為運動學前提，未將接觸力與滑移納入最佳化。", 16)
+    return s, dirp
+
+
+def page25():
+    """執行補償與控制流程（論文 3.7 節）：左延遲前推與補償兩條式，右論文圖 3.8。"""
+    dirp = HERE / "第25頁"
+    s = frame("執行補償與控制流程", 2, 25)
+    lx, lw = .60, 6.60
+    s.text(lx, 1.42, lw, .36, "命令延遲前推", 16, INK, True, "l", spacing=110)
+    rich(s, lx, 1.80, lw, .75,
+         "　　新命令生效前機器人仍依在途命令運動：先前推在途命令建立【預測起點】，參考也從生效時刻起算（住宅設定 0.08 s）。", 16)
+    fh = formula(s, dirp / "式1_在途命令前推.png", lx + .15, 2.62)
+    yy = 2.62 + fh + .18
+    s.text(lx, yy, lw, .36, "模型偏置與末端補償", 16, INK, True, "l", spacing=110)
+    rich(s, lx, yy + .38, lw, .75,
+         "　　【偏置估測】修正狀態預測（門把接近時更新、閉爪前凍結）；\n圓柱與抽屜接近末段另以有界 TCP 位置積分修正命令目標。", 16)
+    formula(s, dirp / "式2_有界TCP補償.png", lx + .15, yy + 1.20)
+    rx, rw = 7.40, 5.45
+    fig(s, dirp / "右_全身控制流程.png", rx, 1.42, rw, "全身預測控制之更新、求解與執行回授流程")
+    rich(s, .65, 6.45, 12.0, .45,
+         "　　手臂連桿淨空不列入 QP，執行前沿【停止軌跡】核對；停止判定採實際速度與保持時間。", 16)
+    return s, dirp
+
+
+PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
+         21: page21, 22: page22, 23: page23, 24: page24, 25: page25, "備用1": backup1}
 
 
 def main(n):
     d.SLIDES.clear()
     s, dirp = PAGES[n]()
+    tag = f"第{n:02d}頁" if isinstance(n, int) else n
     tmp = Path(tempfile.mkdtemp(prefix="slidepv_", dir="/tmp/claude-1000/s/661634897369/scratchpad"))
     d.OUT = tmp
     d.TOTAL_SLIDES = 1
-    d.DEST = tmp / f"預覽_第{n:02d}頁.pptx"
+    d.DEST = tmp / f"預覽_{tag}.pptx"
     real_number = s.number
     s.number = 1                      # 單頁檔案內部編號；頁碼文字已寫成 n/38
     d.write_deck()
@@ -301,10 +446,11 @@ def main(n):
     pdf = d.DEST.with_suffix(".pdf")
     subprocess.run(["pdftoppm", "-r", "150", "-png", "-singlefile", str(pdf), str(tmp / "pv")], check=True)
     shutil.copy(d.DEST, dirp / d.DEST.name)
-    shutil.copy(tmp / "pv.png", dirp / f"預覽_第{n:02d}頁.png")
+    shutil.copy(tmp / "pv.png", dirp / f"預覽_{tag}.png")
     shutil.rmtree(tmp)
-    print(dirp / f"預覽_第{n:02d}頁.png")
+    print(dirp / f"預覽_{tag}.png")
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]))
+    for a in sys.argv[1:]:
+        main(int(a) if a.isdigit() else a)
