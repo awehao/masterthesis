@@ -114,6 +114,10 @@ def page16():
     return divider(15, "研究方法", "Research Methodology", 16, 2), HERE / "第16頁"
 
 
+def page28():
+    return divider(24, "實驗成果", "Experimental Results", 28, 3), HERE / "第28頁"
+
+
 def formula(s, path, x, y, pt=22, src_pt=34, dpi=300):
     """公式圖以 src_pt 字級、dpi 解析度產生；依 pt 等比縮放，所有公式字級一致。"""
     from PIL import Image
@@ -553,7 +557,7 @@ def page27():
 
 
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
-         21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27,
+         21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28,
          "備用1": backup1, "備用2": backup2}
 
 
