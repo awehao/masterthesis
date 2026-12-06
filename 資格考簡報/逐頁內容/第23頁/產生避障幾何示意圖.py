@@ -35,7 +35,7 @@ for ax in (a, b):
 a.set_xlim(-0.20, 3.00); a.set_ylim(-0.35, 2.55)
 a.add_patch(FancyBboxPatch((1.97, 1.47), 0.60, 0.45, boxstyle="round,pad=0.01,rounding_size=0.07",
                            fc=OBJ, ec=GRAY, lw=1.0, zorder=2))
-a.text(2.30, 2.29, "移動障礙", fontsize=9.5, color=INK, ha="center", va="bottom")
+a.text(2.30, 2.29, "動態障礙物", fontsize=9.5, color=INK, ha="center", va="bottom")
 o = np.array([1.97, 1.52])
 rho = 0.70
 a.add_patch(Circle(o, rho, fc=PALE, ec=ACC, lw=1.1, ls=(0, (4, 2.5)), zorder=1))
