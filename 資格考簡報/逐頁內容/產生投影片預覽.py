@@ -15,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-TOTAL = 40                      # 12/06 原第 21 頁移到備用頁；底盤避障擴成第 21–23 頁，主流程 40 頁
+TOTAL = 39                      # 12/06 原第 21 頁移到備用頁；底盤避障擴成第 21–23 頁（40 頁）；12/06 晚實驗設定與手臂模型驗證合併為第 29 頁 ⇒ 39 頁
 
 spec = importlib.util.spec_from_file_location("tsai_format", ROOT / "預口試簡報/build_40_tsai_format.py")
 f = importlib.util.module_from_spec(spec)
@@ -300,12 +300,12 @@ def backup2():
     return s, dirp
 
 
-def table(s, x0, y, cw, heads, rows, hh=.40, rh=.66, size=15):
-    """紫色表頭、淺紫交錯列（同第 20 頁）；第一欄粗體置中，其餘欄可含【】藍字。回傳表格底緣 y。"""
+def table(s, x0, y, cw, heads, rows, hh=.40, rh=.66, size=15, align="l"):
+    """紫色表頭、淺紫交錯列（同第 20 頁）；第一欄粗體置中，其餘欄可含【】藍字（align 為其餘欄對齊）。回傳表格底緣 y。"""
     for k, (t, w) in enumerate(zip(heads, cw)):
         xx = x0 + sum(cw[:k])
         s.rect(xx, y, w, hh, d.PURPLE, d.WHITE, .65)
-        s.text(xx + .06, y, w - .12, hh, t, size, d.WHITE, True, "ctr" if k == 0 else "l", valign="ctr", spacing=105)
+        s.text(xx + .06, y, w - .12, hh, t, size, d.WHITE, True, "ctr" if k == 0 else align, valign="ctr", spacing=105)
     y += hh
     for i, row in enumerate(rows):
         bg = "E5D4E7" if i % 2 == 0 else "F1E9F2"
@@ -313,7 +313,7 @@ def table(s, x0, y, cw, heads, rows, hh=.40, rh=.66, size=15):
             s.rect(x0 + sum(cw[:k]), y, w, rh, bg, d.WHITE, .65)
         s.text(x0 + .04, y, cw[0] - .08, rh, row[0], size, INK, True, "ctr", valign="ctr", spacing=105)
         for k in range(1, len(cw)):
-            rich(s, x0 + sum(cw[:k]) + .06, y, cw[k] - .12, rh, row[k], size, spacing=115, valign="ctr")
+            rich(s, x0 + sum(cw[:k]) + .06, y, cw[k] - .12, rh, row[k], size, align=align, spacing=115, valign="ctr")
         y += rh
     return y
 
@@ -556,8 +556,47 @@ def page27():
     return s, dirp
 
 
+def page29():
+    """實驗設定與手臂模型驗證（論文 4.1、4.2 節）：12/06 晚 Howard「29 30 可以合併」，
+    逐頁大綱原第 26 頁（實驗設定與評估指標）與第 27 頁（手臂執行模型驗證）併成一頁。
+    左：表 4.2 精簡版＋共同設定與統計；右：論文圖 4.1＋表 4.3。"""
+    dirp = HERE / "第29頁"
+    s = frame("實驗設定與手臂模型驗證", 3, 29)
+    lx, lw = .55, 6.10
+    s.text(lx, 1.42, lw, .36, "實驗設計", 16, INK, True, "l", spacing=110)
+    y = table(s, lx, 1.82, [1.25, 2.70, 2.15], ["實驗", "比較條件", "評估重點"],
+              [["手臂模型", "三構型區域，各四段資料", "追蹤參數、短時預測"],
+               ["導航方法", "三布局 × 20 路線、四方法", "到達、碰撞、淨空、時間"],
+               ["導航模組", "20 條共同路線", "CBF、參考調整"],
+               ["操作策略", "兩空間、兩策略、10 組位置", "任務與分段時間"],
+               ["住宅整合", "兩格局、有／無行人、三配置", "完成情形、配置差異"]],
+              hh=.38, rh=.44, size=13)
+    s.text(lx, y + .18, lw, .36, "共同設定與統計", 16, INK, True, "l", spacing=110)
+    rich(s, lx, y + .56, lw, 1.70,
+         "• 物理步 0.01 s、控制週期 0.05 s、預測時域 1.0 s\n"
+         "• 導航用 Gazebo；手臂與住宅操作用 Isaac Sim\n"
+         "• 時間比較：配對的完成紀錄，Wilcoxon 符號秩檢定\n"
+         "• 到達比較：McNemar 精確檢定\n"
+         "• 位姿取自模擬器，未加里程漂移與感測雜訊", 15)
+    rx, rw = 6.95, 5.95
+    s.text(rx, 1.42, rw, .36, "手臂執行模型驗證", 16, INK, True, "l", spacing=110)
+    rich(s, rx, 1.80, rw, .62,
+         "　　三區時間常數 99.6–101.4 ms，共用 α＝0.09501；\n"
+         "偏置隨構型而變，忽略時伸展區最差軸比直接積分還差。", 14)
+    iw = 5.30
+    yy = fig(s, dirp / "右_手臂辨識結果.png", rx + (rw - iw) / 2, 2.48, iw, "不同構型區域之手臂辨識結果", cap_w=rw, cap_x=rx)
+    yy = table(s, rx, yy + .04, [2.35, 1.20, 1.20, 1.20], ["預測方式", "收合", "中間", "伸展"],
+               [["直接積分", "5.89/7.22", "5.36/6.53", "6.45/7.64"],
+                ["設定點模型，偏置為零", "1.08/3.60", "1.13/3.68", "2.37/【10.17】"],
+                ["設定點模型＋區域偏置", "【0.28/0.91】", "【0.19/0.60】", "【0.25/0.86】"]],
+               hh=.34, rh=.34, size=13, align="ctr")
+    s.text(rx, yy + .02, rw, .28, "50 ms 關節預測 RMSE，平均/最差軸，單位 mrad；已知命令、無負載的離線預測",
+           11, "555555", False, "ctr", spacing=105)
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
-         21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28,
+         21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29,
          "備用1": backup1, "備用2": backup2}
 
 
