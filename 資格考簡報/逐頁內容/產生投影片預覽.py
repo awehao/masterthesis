@@ -461,9 +461,19 @@ def page24():
     s.text(rx, 3.95, rw, .36, "時間對齊", 16, INK, True, "l", spacing=110)
     fh = formula(s, dirp / "式1_觀測時刻座標轉換.png", rx + .15, 4.40)
     rich(s, rx, 4.40 + fh + .22, rw, .75, "　　深度點以影像擷取當時的底盤位姿與手臂構型轉換，\n而不是目前狀態；機器人邊走邊看時目標才不會錯位。", 15)
-    rich(s, .65, 6.10, 12.0, .80,
-         "　　網路為 ResNet-50-FPN v2，以 COCO 權重初始化，再用 Isaac Sim 影像微調；驗證範圍限於模擬影像。\n"
-         "接近前確認估計夠新、可見點數足夠且幾何一致；短暫遮蔽時在有效期限內沿用估計，失效則重新觀測或停止接近。", 16)
+    # 底部：Mask R-CNN 簡化推論流程（12/06 晚 Howard：取代原底段文字；完整架構在備用 2）
+    s.text(.65, 6.00, 3.2, .36, "Mask R-CNN 推論流程", 16, INK, True, "l", spacing=110)
+    s.text(3.20, 6.02, 9.4, .34, "COCO 初始權重，以 Isaac Sim 影像微調；驗證限於模擬影像", 13, "555555", False, "l", spacing=110)
+    steps = ["RGB 影像\n480×640", "ResNet-50＋FPN\n多尺度特徵", "RPN\n候選框", "RoIAlign\n每框取固定大小特徵", "類別、外框\n與遮罩"]
+    aw, gap, y0, bh = .30, .06, 6.40, .62
+    bw = (12.0 - 4 * (aw + 2 * gap)) / 5
+    for k, t in enumerate(steps):
+        x = .65 + k * (bw + aw + 2 * gap)
+        last = k == len(steps) - 1
+        s.rect(x, y0, bw, bh, d.PURPLE if last else "F3EEF7", None if last else "DCCFE8", .8)
+        s.text(x, y0, bw, bh, t, 14, d.WHITE if last else INK, last, "ctr", valign="ctr", spacing=100)
+        if not last:
+            s.rect(x + bw + gap, y0 + (bh - .24) / 2, aw, .24, "B9A3C9", None, .5, geom="rightArrow")
     return s, dirp
 
 
