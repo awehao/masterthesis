@@ -1008,9 +1008,46 @@ def page37_deep():
     return s, dirp
 
 
+def page37_concise():
+    """未來工作精簡版（12/07 Howard「我也要精簡板的未來工作 ppt 有點設計感 不用跟學姐一樣」）：
+    路線圖設計——上方一行主軸（論文結語：逐步移轉至實際住宅環境），中間四張卡片（01 控制、02 抓持、03 感知、04 驗證，
+    內容同加深版表格的濃縮），下方一條由「本研究｜模擬住宅」指向「實際住宅環境」的箭頭，卡片以里程碑點接到箭頭上。
+    全用 PowerPoint 原生圖形，可直接編輯。"""
+    dirp = HERE / "第37頁"
+    s = frame("未來工作", 4, 37)
+    LIGHT, LINE = "D9C2DC", "E2D3E5"
+    s.text(.55, 1.42, 12.2, .45, "從模擬驗證，逐步移轉到實際住宅環境", 19, d.PURPLE, True, "l", spacing=110)
+    s.rect(.58, 1.92, 1.10, .045, d.PURPLE)                            # 主軸下的短色條
+    cards = [("01", "控制", "實機模型與即時控制", ["實機重新辨識追蹤與延遲", "控制更新在 50 ms 內"]),
+             ("02", "抓持", "真實抓持與接觸動態", ["摩擦、滑移與接觸力", "門與抽屜柔順控制"]),
+             ("03", "感知", "視覺感知與任務泛化", ["實體 RGB-D 影像", "線上估測門與抽屜機構"]),
+             ("04", "驗證", "補償與比較獨立驗證", ["補償項目獨立消融", "評估終態與未完成原因"])]
+    x0, gap, cw, top, ch = .75, .30, 2.725, 2.58, 2.42
+    ya = 5.75                                                          # 箭頭中心線
+    s.rect(.70, ya - .16, 11.95, .32, d.PURPLE, geom="rightArrow")
+    s.rect(.52, ya - .21, .42, .42, d.PURPLE, d.WHITE, 2.0, geom="ellipse")
+    for k, (num, key, sub, pts) in enumerate(cards):
+        x = x0 + k * (cw + gap)
+        cx = x + cw / 2
+        s.rect(cx - .012, top + ch, .024, ya - .17 - top - ch, LIGHT)  # 卡片到里程碑的細連線
+        s.rect(cx - .17, ya - .17, .34, .34, d.WHITE, d.PURPLE, 2.2, geom="ellipse")
+        s.rect(x, top, cw, ch, d.WHITE, LINE, 1.0)
+        s.rect(x, top, cw, .09, d.PURPLE)
+        s.text(x + .18, top + .22, 1.0, .62, num, 30, LIGHT, True, "l", spacing=100)
+        s.text(x + 1.05, top + .30, cw - 1.15, .50, key, 22, d.PURPLE, True, "l", spacing=100)
+        s.text(x + .18, top + .88, cw - .30, .30, sub, 12, "62616A", False, "l", spacing=105)
+        s.rect(x + .18, top + 1.24, cw - .36, .015, LINE)
+        for j, t in enumerate(pts):
+            s.rect(x + .20, top + 1.47 + j * .48, .08, .08, d.PURPLE, geom="ellipse")
+            s.text(x + .36, top + 1.34 + j * .48, cw - .45, .36, t, 14, d.DARK, False, "l", spacing=105)
+    s.text(.45, ya + .26, 3.5, .32, "本研究｜模擬住宅中的全身協同操作", 12, "62616A", False, "l", spacing=105)
+    s.text(9.40, ya + .26, 3.25, .34, "實際住宅環境", 15, d.PURPLE, True, "r", spacing=105)
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37六角形版": page37,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37,
          "備用1": backup1, "備用2": backup2}
 
 
