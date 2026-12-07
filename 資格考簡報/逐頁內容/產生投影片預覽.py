@@ -1021,15 +1021,16 @@ def page37_concise():
     s.rect(3.45, 1.55, .80, .28, LIGHT, geom="rightArrow")
     s.rect(4.40, 1.45, 2.40, .48, d.PURPLE, geom="roundRect")
     s.text(4.40, 1.45, 2.40, .48, "實際住宅環境", 15, d.WHITE, True, "ctr", "ctr", spacing=100)
-    s.text(7.00, 1.49, 5.6, .40, "以四個方向逐步移轉", 14, "62616A", False, "l", "ctr", spacing=100)
-    cards = [("01", "控制", "實機模型與即時控制", ["重新辨識追蹤與延遲", "控制更新在 50 ms 內"], "開門更新 p95 為 54.9 ms"),
+    s.text(7.00, 1.49, 5.6, .40, "補強控制、抓持與感知，最後部署實機", 14, "62616A", False, "l", "ctr", spacing=100)
+    cards = [("01", "控制", "完整控制流程即時化", ["矩陣重用與初值延續", "控制更新在 50 ms 內"], "開門更新 p95 為 54.9 ms"),
              ("02", "抓持", "真實抓持與接觸動態", ["摩擦、滑移與接觸力", "門與抽屜柔順控制"], "抓持後以固定連接持物"),
              ("03", "感知", "視覺感知與任務泛化", ["實體 RGB-D 影像", "線上估測門與抽屜機構"], "分割只用模擬影像訓練"),
-             ("04", "驗證", "補償與比較獨立驗證", ["補償項目獨立消融", "評估終態與未完成原因"], "個別補償未做配對消融")]
+             ("04", "部署實機", "實體平台整合與驗證", ["重新辨識追蹤與延遲", "輪式里程與實體感測"], "目前只在模擬中驗證")]   # 12/07 Howard「有一個要換成部屬實機」：取代原「驗證」
     x0, gap, cw, top, ch = .75, .30, 2.725, 2.45, 3.70
     for k, (num, key, sub, pts, now) in enumerate(cards):
         x = x0 + k * (cw + gap)
-        s.rect(x, top, cw, ch, d.WHITE, LINE, 1.0)
+        last = k == len(cards) - 1                                     # 部署實機＝接到「實際住宅環境」的最後一步：紫色外框強調
+        s.rect(x, top, cw, ch, d.WHITE, d.PURPLE if last else LINE, 2.0 if last else 1.0)
         s.rect(x, top, cw, .09, d.PURPLE)
         s.text(x + .18, top + .25, 1.0, .66, num, 32, LIGHT, True, "l", spacing=100)
         s.text(x + 1.08, top + .33, cw - 1.18, .52, key, 24, d.PURPLE, True, "l", spacing=100)
