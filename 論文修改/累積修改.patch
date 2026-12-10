@@ -31,7 +31,7 @@ index 809c974..2e2045d 100644
  
  \end{spacing}
 diff --git a/01_Introduction.tex b/01_Introduction.tex
-index 1aea1f4..4060b57 100644
+index 1aea1f4..8b0fd3c 100644
 --- a/01_Introduction.tex
 +++ b/01_Introduction.tex
 @@ -194,7 +194,7 @@ Du 等人\cite{du2026wholebody}提出分層全身 MPC，先規劃雙末端執行
@@ -43,8 +43,89 @@ index 1aea1f4..4060b57 100644
  
          反應式全身控制
          & Haviland 等人\cite{haviland2022holistic}（實機）
+@@ -243,5 +243,5 @@ Du 等人\cite{du2026wholebody}提出分層全身 MPC，先規劃雙末端執行
+ 第三章為研究方法，依序建立底盤 SE(2) 運動模型與全身運動學、手臂設定點追蹤之增廣預測模型、全身預測控制之目標函數與限制條件，再說明動態障礙預測與導航參考調整、視覺目標估測與任務參考生成、移動中操作與門及抽屜之機構約束，以及命令延遲與偏置之執行補償。
+ 第四章以模擬實驗驗證方法，包含手臂執行模型之辨識與預測驗證、動態導航與避障比較、移動中操作與停車操作之策略比較，以及兩種住宅格局下的整合任務，並分析計算效能、失敗案例與研究限制。
+ 第五章總結研究成果與貢獻，並提出實機移轉、真實抓持與接觸動態、視覺感知與任務泛化等未來研究方向。
+-\cref{c:appendix_params}列出住宅任務之控制參數。
++\cref{c:appendix_params}列出住宅任務之控制參數，以及障礙追蹤器與導航基線控制器的設定。
+ 
+diff --git a/02_ExpermentalSystem.tex b/02_ExpermentalSystem.tex
+index 283612b..748256b 100644
+--- a/02_ExpermentalSystem.tex
++++ b/02_ExpermentalSystem.tex
+@@ -14,7 +14,7 @@
+ 
+ 底盤採用四輪十字配置，四個全向輪以底盤中心為基準，沿前、左、後、右方向排列，相鄰輪之間相隔 $90^{\circ}$。各輪沿切向提供驅動速度，輪緣滾子允許側向運動，使底盤能夠在維持航向的情況下進行平面移動。
+ 
+-底盤控制輸入包含本體座標中的縱向速度 $v_x^B$、橫向速度 $v_y^B$ 與偏航角速度 $\omega_B$。由於平移與旋轉會共同影響各輪速度，底盤可執行的運動受到輪速及輪速變化限制。相關運動學關係與限制條件將於第三章說明。
++底盤控制輸入包含本體座標中的縱向速度 $v_x^B$、橫向速度 $v_y^B$ 與偏航角速度 $\omega_B$。由於平移與旋轉會共同影響各輪速度，底盤可執行的運動受到輪速及輪速變化限制。\cref{tab:robot_platform_specs}的加速度上限係由輪加速度上限換算的運動學值，未計入馬達扭矩、整機慣性與輪地摩擦，實機可達值仍需量測確認。相關運動學關係與限制條件將於第三章說明。
+ 
+ % ==================================================
+ % 2.1.2 六軸機械臂與夾爪
+@@ -45,7 +45,7 @@
+          & 輪加速度上限 $\bar a_w$ & $125$ rad/s$^2$ & 實機推導 \\
+          & 平移速度上限 & 各軸 $0.2775$ m/s；斜向 $0.392$ m/s & 由輪速推導 \\
+          & 偏航角速度上限 & $1.13$ rad/s & 由輪速推導 \\
+-         & 加速度上限 & 各軸 $6.25$ m/s$^2$；偏航 $25.5$ rad/s$^2$ & 由輪加速度推導 \\
++         & 運動學加速度上限 & 各軸 $6.25$ m/s$^2$；偏航 $25.5$ rad/s$^2$ & 由輪加速度推導 \\
+          & 參考速度 & $0.26$ m/s & 控制設定 \\
+          & 車身碰撞外形 & 圓柱，半徑 $0.30$ m & 模擬設定 \\
+         \hline
+diff --git a/03_ResearchMethodology.tex b/03_ResearchMethodology.tex
+index 7c1dafa..da8b843 100644
+--- a/03_ResearchMethodology.tex
++++ b/03_ResearchMethodology.tex
+@@ -80,17 +80,24 @@ $\xi_B=[v_x^B,v_y^B,\omega_B]^{\top}$，
+     \label{eq:ch3_geometric_tracking_error}
+ \end{equation}
+ 其中 $(\widehat{\cdot})$ 與 $(\cdot)^\vee$ 為速度向量及李代數矩陣間的映射。
+-由相對變換的微分，在小誤差下建立局部模型，
+-並以前向歐拉法離散化：
++由 $\dot X_r=X_r\widehat{\xi}_r$ 與 $\dot X_B=X_B\widehat{\xi}_B$，相對變換的微分為
++\[
++    \dot E_B=-\widehat{\xi}_rE_B+E_B\widehat{\xi}_B .
++\]
++在小誤差下取 $E_B\approx I+\widehat e_B$，代入 $\xi_B=\xi_r+\delta\xi$ 並忽略 $\widehat e_B\widehat{\delta\xi}$ 等二階項，得
++\[
++    \dot{\widehat e}_B\approx\widehat{\delta\xi}-[\widehat{\xi}_r,\widehat e_B],
++    \qquad
++    \dot e_B\approx-\operatorname{ad}(\xi_r)e_B+\delta\xi ,
++\]
++其中 $\operatorname{ad}(\xi)\eta=([\widehat\xi,\widehat\eta])^\vee$，$[A,B]=AB-BA$。
++再以前向歐拉法離散化：
+ \begin{equation}
+     e_{B,k+1}=A_{B,k}e_{B,k}+\Delta t\,\delta\xi_k,
+     \qquad
+     A_{B,k}=I_3-\Delta t\,\operatorname{ad}(\xi_{r,k}).
+     \label{eq:ch3_discrete_base_error_model}
+ \end{equation}
+-此處 $\operatorname{ad}(\xi)\eta=
+-([\widehat\xi,\widehat\eta])^\vee$，
+-$[A,B]=AB-BA$。
+ 控制器每次更新均由目前位姿重新計算誤差，
+ 其近似精度取決於追蹤偏差、控制週期及預測時域。
+ 
+@@ -438,6 +445,9 @@ $w_a,w_s$ 為調整係數，數值與啟用組合見第四章。
+     \label{eq:ch3_joint_command_limits}
+ \end{equation}
+ 實際位置與設定點分別約束目前構型及尚待追蹤的命令累積。
++手臂部分的命令限制作用於設定點變化率 $u_a$，並不等同實際關節速度上限；
++實際關節速度由式\eqref{eq:ch3_physics_step_arm_model}的追蹤動態決定，設定點與實際位置差距較大時可能與 $u_a$ 不同。
++若需直接限制預測的實際關節速度，可依同一仿射模型加入線性限制，本研究未另加此限制。
+ 依四輪十字配置的輪序與正向約定，
+ \begin{equation}
+     \dot q_w=\frac{1}{r_w}W\xi_B,\qquad
+@@ -570,6 +580,7 @@ $\Delta\tau$ 為追蹤更新間隔，$w_g,n_g$ 為雜訊。
+ 此近似未描述物件旋轉與變形。
+ 軌跡須達最少更新次數，且速度估計與時間窗內淨位移的平均速度皆超過門檻，才列為動態；
+ 未知靜物的速度估計可能因遮蔽與中心滑移偏大，但淨位移接近零，故列為靜態（\cref{fig:ch3_obstacle_static_weighting}(a)）。
++追蹤器參數列於\cref{tab:appendix_obstacle_tracker}。
+ 
+ \begin{figure}[htbp]
+     \centering
 diff --git a/04_ExperimentResults.tex b/04_ExperimentResults.tex
-index 5d0d2d4..92a9461 100644
+index 5d0d2d4..472571e 100644
 --- a/04_ExperimentResults.tex
 +++ b/04_ExperimentResults.tex
 @@ -178,7 +178,7 @@ TCP 位置積分的增益 $K_I^d$ 為每控制週期 $0.1$：
@@ -56,8 +137,17 @@ index 5d0d2d4..92a9461 100644
  $p<0.05$ 視為差異顯著。
  時間、淨空與防護介入比例等連續量的配對比較，採用 Wilcoxon 符號秩檢定（Wilcoxon signed-rank test）：
  先計算每一配對的差值，依差值絕對大小排序給秩，再比較正、負差值的秩和；
+@@ -344,7 +344,7 @@ $\alpha_j$ 與共用值 $0.09501$ 相差不到 $1.2\%$，因此後續各區共
+ 四者共用 $0.26$ m/s 合成平移速限、原始掃描防護與輪級限制，
+ 每條路線的時間上限為 $200$ s；
+ 本研究配置使用與住宅任務相同的導航與參考調整方法。
+-基線依 Nav2 對應設定加上共同速度限制，未逐一針對本場景充分調參。
++基線依 Nav2 對應設定加上共同速度限制，未逐一針對本場景充分調參，主要設定列於\cref{tab:appendix_nav_baselines}。
+ 
+ \subsection{不同導航方法之性能比較}
+ \label{subsec:navigation_method_performance}
 diff --git a/05_FutureWork.tex b/05_FutureWork.tex
-index 232da08..510663b 100644
+index 232da08..03f3740 100644
 --- a/05_FutureWork.tex
 +++ b/05_FutureWork.tex
 @@ -172,8 +172,8 @@ MPPI、DWB 與 RPP 的無碰撞到達數分別為 $31$、$34$ 與 $29$ 條。
@@ -71,3 +161,80 @@ index 232da08..510663b 100644
  以下依實機部署與即時控制、真實抓持及接觸動態、視覺感知與任務泛化三個方向說明，
  各方向皆需固定任務條件與控制配置，分別檢查預測誤差、操作精度、時間效率及幾何可行性，
  以釐清模型、控制與任務安排的個別影響。
+@@ -225,8 +225,9 @@ MPPI、DWB 與 RPP 的無碰撞到達數分別為 $31$、$34$ 與 $29$ 條。
+ 門扇與抽屜操作亦可加入力或柔順控制，
+ 降低機構幾何估測誤差與位置追蹤偏差造成的接觸負擔。
+ 
+-碰撞預測需進一步納入伸展手臂、夾爪及持物的掃掠範圍，
+-並處理收納盒內既有物件的接觸。
++目前全身 QP 的避障限制只作用於底盤平面位置，手臂連桿、夾爪與持物的淨空由執行前的幾何檢查核對。
++後續可將連桿、夾爪及持物至環境的距離函數於預測軌跡上局部線性化，作為屏障限制納入同一 QP，
++使伸展手臂的掃掠範圍與自碰撞也能在求解中考量，並處理收納盒內既有物件的接觸。
+ 對細長物件及不同尺寸的把手，
+ 需重新檢查接近方向、可用夾持範圍與操作姿態，
+ 使選位與全身控制能共同考量物件尺寸及接觸條件。
+diff --git a/10_Appendix.tex b/10_Appendix.tex
+index 5f6f5d9..598665f 100644
+--- a/10_Appendix.tex
++++ b/10_Appendix.tex
+@@ -14,7 +14,7 @@
+ % 參考文獻後直接接續附錄，不另插入空白頁
+ \makeatletter\@openrightfalse\makeatother
+ 
+-\chapter{住宅任務之控制參數}
++\chapter{控制與比較參數}
+ \label{c:appendix_params}
+ 
+ 本附錄列出第四章住宅任務使用的成本參數，各符號定義見第三章。
+@@ -115,3 +115,51 @@ $r_{a,j}=w_a/\bar u_a^2$、$\sigma_{a,j}=w_s/\bar u_a^2$；
+ 
+ 上述設定點變化率及其變化上限用於約束命令，
+ 實際關節響應仍由設定點追蹤模型描述。
++
++障礙追蹤器的參數如\cref{tab:appendix_obstacle_tracker}，住宅任務與動態導航比較共用同一設定。
++動態導航比較中三種 Nav2 基線控制器的主要設定如\cref{tab:appendix_nav_baselines}；
++表列速度上限另受四者共用的 $0.26$ m/s 合成平移速限約束。
++
++\begin{table}[htbp]
++ \centering
++ \caption{障礙追蹤器參數}
++ \label{tab:appendix_obstacle_tracker}
++ \begingroup
++ \small
++ \renewcommand{\arraystretch}{1.2}
++ \begin{tabular}{p{0.36\textwidth} p{0.53\textwidth}}
++ \hline
++ 項目 & 設定 \\
++ \hline
++ 群集分割 & 相鄰回波距離大於 $0.30$ m 即分割；至少 $2$ 點 \\
++ 牆面回波排除 & 距地圖牆面 $0.50$ m 內的回波不形成群集；群集半徑大於 $1.20$ m 者捨棄 \\
++ 資料關聯 & 群集中心與既有軌跡以匈牙利法配對，距離門檻 $0.80$ m \\
++ 卡爾曼濾波雜訊 & 過程雜訊參數（位置／速度）$0.01$／$0.40$；量測雜訊標準差 $0.05$ m；初始速度變異 $1.0$ \\
++ 軌跡發布與移除 & 至少更新 $3$ 次後發布；未觀測超過 $0.60$ s 即移除 \\
++ 動態判定 & 速度估計不低於 $0.10$ m/s，且 $2.0$ s 時間窗內淨位移之平均速度不低於 $0.05$ m/s \\
++ 動態障礙外形 & 每群集至多 $4$ 個表面樣本，間距至少 $0.20$ m，僅取 $2.5$ m 內；群集半徑下限 $0.25$ m \\
++ 牆面靜態樣本 & 底盤 $1.2$ m 內至多 $4$ 點，樣本半徑 $0.05$ m \\
++ \hline
++ \end{tabular}
++ \endgroup
++\end{table}
++
++\begin{table}[htbp]
++ \centering
++ \caption{動態導航比較之 Nav2 基線控制器設定}
++ \label{tab:appendix_nav_baselines}
++ \begingroup
++ \small
++ \renewcommand{\arraystretch}{1.2}
++ \begin{tabular}{p{0.11\textwidth} p{0.78\textwidth}}
++ \hline
++ 方法 & 主要設定 \\
++ \hline
++ 共同 & 控制頻率 $20$ Hz；局部代價地圖 $4\times4$ m、解析度 $0.05$ m，機器人半徑 $0.33$ m，膨脹半徑 $0.45$ m、衰減係數 $3.0$；速度平滑器平移加速度上限 $6.25$ m/s$^2$、偏航 $25.51$ rad/s$^2$ \\
++ MPPI & 全向運動模型；預測 $56$ 步、步長 $0.05$ s（$2.8$ s）；每次 $2000$ 條取樣軌跡、迭代 $1$ 次，溫度 $0.3$；偏航角速度上限 $1.13$ rad/s；評分項為限制、障礙、目標位置、目標朝向、路徑對齊、路徑跟隨與路徑朝向 \\
++ DWB & 全向取樣：$v_x$、$v_y$ 各 $11$ 個、角速度 $20$ 個取樣，模擬時間 $1.7$ s；偏航角速度上限 $1.13$ rad/s；評分項為目標旋轉、振盪、障礙、目標對齊、路徑對齊、路徑距離與目標距離 \\
++ RPP & 前視距離固定 $0.6$ m；原地轉向角速度 $1.13$ rad/s、角加速度上限 $3.2$ rad/s$^2$；啟用曲率調速與碰撞預檢（$1.0$ s）；不使用側向速度 \\
++ \hline
++ \end{tabular}
++ \endgroup
++\end{table}
