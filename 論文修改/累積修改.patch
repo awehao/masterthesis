@@ -1,0 +1,39 @@
+diff --git a/01_Introduction.tex b/01_Introduction.tex
+index 8b0fd3c..b245e92 100644
+--- a/01_Introduction.tex
++++ b/01_Introduction.tex
+@@ -133,7 +133,7 @@
+ \subsection{全身模型預測控制與移動中操作}
+ \label{subsec:wholebody_mpc_motm}
+ 
+-全身控制將底盤與手臂視為共同參與任務的系統，使其運動能夠依末端目標與平台限制進行協調。Minniti 等人\cite{minniti2019wholebody}提出全身 MPC，將操作、平衡與環境互動納入同一最佳控制問題，預測末端追蹤及接觸行為對系統平衡的影響，並於球式平衡移動機械臂上驗證末端位姿追蹤與開門任務。此研究展示全身預測對動態協調的作用，其模型涵蓋平台平衡與互動動力學，與本文全向底盤及手臂設定點追蹤模型的研究範圍有所不同。
++全身控制將底盤與手臂視為共同參與任務的系統，使其運動能夠依末端目標與平台限制進行協調。Minniti 等人\cite{minniti2019wholebody}提出全身 MPC，將操作、平衡與環境互動納入同一最佳控制問題，預測末端追蹤及接觸行為對系統平衡的影響，並於球式平衡移動機械臂上驗證末端位姿追蹤與開門任務。此研究展示全身預測對動態協調的作用，其模型涵蓋平台平衡與互動動力學，與本文全向底盤及手臂設定點追蹤模型的研究範圍有所不同。Pankert 與 Hutter\cite{pankert2020perceptive}提出感知式 MPC，以滾動時域追蹤任務空間參考軌跡，利用視覺資訊避開障礙並以觸覺感測控制互動力，同時滿足機械穩定與關節限制，並於多種移動機械臂平台完成實機驗證；該研究著重環境感知與互動力控制，本文則著重位置命令介面下的設定點追蹤與在途命令預測。
+ 
+ 在反應式全身控制方面，Haviland 等人\cite{haviland2022holistic}提出 Holistic 方法，以二次規劃依當下末端誤差同時求解底盤與手臂速度，並將可操作度與關節限制納入成本及限制，使底盤與手臂能共同完成反應式接近與抓取。在任務效率方面，Burgess-Limerick 等人\cite{burgess2023motm}提出反應式移動中操作架構，使底盤在手臂執行操作時，仍可朝後續任務目標前進，並透過移動抓取與放置實驗評估多步驟任務的執行表現。其後續研究\cite{burgess2024reactive}進一步處理含有靜態與動態障礙物的環境，展示機器人在持續操作的同時，調整底盤運動以避讓工作空間中的其他移動機器人。
+ 
+diff --git a/thesis.bib b/thesis.bib
+index ca08d7d..4b8c13b 100644
+--- a/thesis.bib
++++ b/thesis.bib
+@@ -265,6 +265,21 @@
+   note    = {doi: 10.1109/\allowbreak LRA.2019.2927955}
+ }
+ 
++% 感知式 MPC 與連續移動操作
++@article{pankert2020perceptive,
++  author  = {Pankert, Johannes and
++             Hutter, Marco},
++  title   = {Perceptive Model Predictive Control for Continuous Mobile Manipulation},
++  journal = {IEEE Robotics and Automation Letters},
++  year    = {2020},
++  month   = oct,
++  volume  = {5},
++  number  = {4},
++  pages   = {6177--6184},
++  doi     = {10.1109/LRA.2020.3010721},
++  note    = {doi: 10.1109/\allowbreak LRA.2020.3010721}
++}
++
+ % 動態環境中的移動中操作與反應式底盤控制
+ @article{burgess2024reactive,
+   author  = {Burgess-Limerick, Ben and
