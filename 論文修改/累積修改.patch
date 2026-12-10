@@ -1,0 +1,95 @@
+diff --git a/00_abstract.tex b/00_abstract.tex
+index ba1e16a..b0f8ab1 100644
+--- a/00_abstract.tex
++++ b/00_abstract.tex
+@@ -8,7 +8,7 @@
+ 
+ 本研究以物理模擬進行驗證，以獨立資料檢查手臂模型的短時預測誤差，並於多房間、辦公室走廊與倉儲貨架三種室內布局，與 Nav2 的 MPPI、DWB 及 RPP 控制器比較動態導航表現。住宅整合任務包含開門通行、圓柱移動中抓取與車尾收納、開抽屜取筆收納與關抽屜，以及回程通行、關門與返回起點。一般及受限空間比較移動中操作與停車操作；另於兩種住宅格局及有、無行人條件下，加入依 Holistic 方法移植的反應式全身控制作比較，分析任務時間、操作完成狀態與幾何受限情形。
+ 
+-結果顯示，加入區域偏置的增廣模型，其 $50$ ms 關節預測誤差由直接積分的 $5.36$--$6.45$ mrad 降至 $0.19$--$0.28$ mrad；動態導航於 $60$ 條路線中到達 $58$ 條、無碰撞到達 $52$ 條，皆多於三種基線控制器。移動中操作相較停車操作，在一般與受限空間分別縮短平均任務時間 $15.0\%$ 與 $13.8\%$，於住宅整合任務的四種條件中平均縮短 $23.6$ 至 $65.8$ s。與反應式全身控制相比，兩者的成功任務時間相近，但本研究方法於預測中納入家具間距限制，接近家具時主動保留底盤間距，並於各條件皆完成全部圓柱位置配置。
++結果顯示，加入區域偏置的增廣模型，其 $50$ ms 關節預測 RMSE 由直接積分的 $5.36$--$6.45$ mrad 降至 $0.19$--$0.28$ mrad；動態導航於 $60$ 條路線中到達 $58$ 條、無碰撞到達 $52$ 條，皆多於三種基線控制器。移動中操作相較停車操作，在一般與受限空間分別縮短平均任務時間 $15.0\%$ 與 $13.8\%$，於住宅整合任務的四種條件中平均縮短 $23.6$ 至 $65.8$ s。與反應式全身控制相比，兩者的完成時間未呈現顯著差異，但本研究方法於預測中納入家具間距限制，接近家具時主動保留底盤間距，並於各條件皆完成全部圓柱位置配置。
+ 
+ 綜合上述模擬結果，考量設定點追蹤動態的增廣模型可降低手臂短時預測誤差，而在共同全身控制架構下，移動中操作可縮短所測住宅任務的完成時間。後續將以實機部署為目標，以實機資料重新辨識模型，並驗證即時控制、真實抓持與實體感測下的表現。
+ \vspace{-9pt}
+@@ -25,7 +25,7 @@ Navigation combines obstacle motion prediction, prediction-based adjustment of t
+ 
+ All evaluations are conducted in physics-based simulation. The arm model is validated on independent data for short-term prediction, and dynamic navigation is compared with the MPPI, DWB, and RPP controllers of Nav2 in three indoor layouts: multi-room, office corridor, and warehouse shelving. The residential task includes door opening and traversal, cylinder pickup during motion and rear-bin storage, drawer opening, pen retrieval and storage, drawer closing, return-trip door traversal and closing, and return to the starting point. Manipulation on the move (MotM) is compared with parked manipulation in general and constrained spaces, and a reactive whole-body controller adapted from the Holistic method is additionally compared across two residential layouts with and without pedestrians, in terms of task duration, task completion states, and geometric limitations.
+ 
+-Results show that the augmented model with region-identified bias reduces the 50 ms joint prediction error from 5.36--6.45 mrad with direct integration to 0.19--0.28 mrad. In dynamic navigation, the proposed configuration reached 58 of 60 routes, 52 of them without collision, more than all three baselines. Compared with parked manipulation, MotM reduced the mean task time by 15.0\% and 13.8\% in the general and constrained spaces, respectively, and by 23.6 to 65.8 s across the four residential conditions. Compared with the reactive controller, the successful task durations were similar, while the proposed method, which includes furniture clearance constraints in its prediction, actively kept clearance from furniture and completed the task for all cylinder positions in every condition.
++Results show that the augmented model with region-identified bias reduces the 50 ms joint prediction RMSE from 5.36--6.45 mrad with direct integration to 0.19--0.28 mrad. In dynamic navigation, the proposed controller reached the goal on 58 of 60 routes, 52 of them without collision, more than all three baselines. Compared with parked manipulation, MotM reduced the mean task time by 15.0\% and 13.8\% in the general and constrained spaces, respectively, and by 23.6 to 65.8 s across the four residential conditions. Compared with the reactive controller, completion times showed no significant difference, while the proposed method, which includes furniture clearance constraints in its prediction, actively kept clearance from furniture and completed the task for all cylinder positions in every condition.
+ 
+ Overall, the simulation results indicate that the augmented model with setpoint-tracking dynamics reduces short-term arm prediction error, and that, under the shared whole-body controller, MotM shortens the completion time of the tested residential tasks. Future work will focus on deployment on the physical robot, re-identifying the model with real data and validating real-time control, physical grasping, and real sensing.
+ \keyworden{Mobile manipulators, Geometric model predictive control, Whole-body coordination, Constrained manipulation, Dynamic obstacle avoidance}
+diff --git a/01_Introduction.tex b/01_Introduction.tex
+index b245e92..b402105 100644
+--- a/01_Introduction.tex
++++ b/01_Introduction.tex
+@@ -196,6 +196,12 @@ Du 等人\cite{du2026wholebody}提出分層全身 MPC，先規劃雙末端執行
+         & 集合不變性、控制限制及 CBF 與 MPC 的結合。
+         & 於預測時域各步配置 CBF 限制並用於移動機械臂導航，配合障礙運動估測與原始雷射防護處理動態障礙。 \\
+ 
++        全身模型預測控制
++        & Minniti 等人\cite{minniti2019wholebody}（實機）、
++          Pankert 與 Hutter\cite{pankert2020perceptive}（模擬、實機）
++        & 全身預測、平台平衡、環境互動與任務空間軌跡追蹤。
++        & 針對底盤速度與手臂位置設定點的混合命令介面，於預測納入實際關節位置、設定點與在途命令。 \\
++
+         反應式全身控制
+         & Haviland 等人\cite{haviland2022holistic}（實機）
+         & 依當下末端誤差以二次規劃同時求解底盤與手臂速度。
+diff --git a/02_ExpermentalSystem.tex b/02_ExpermentalSystem.tex
+index 8ed4960..d6651d2 100644
+--- a/02_ExpermentalSystem.tex
++++ b/02_ExpermentalSystem.tex
+@@ -92,7 +92,7 @@ Gazebo 的模擬光達亦未另設雜訊模型。這些條件與實體光達的
+ 
+ 住宅操作使用手腕與機身 RGB-D 相機，提供彩色影像及對應深度。
+ 手腕相機支援近距離目標定位，機身相機提供較廣視角的區域觀測，依任務階段取用。
+-影像解析度為 $640\times480$，手腕相機的外參隨手臂構型改變，機身相機外參則固定於底盤。
++影像解析度為 $640\times480$，手腕相機相對末端的外參固定，相對底盤的位姿隨手臂構型改變，機身相機外參則固定於底盤。
+ 影像與深度保留擷取時間及來源相機，使用同時刻的底盤與關節狀態完成座標轉換，
+ 再由分割遮罩選取深度點並估計操作目標。
+ 影像與深度均來自模擬渲染，尚未以實體相機的標定誤差及量測特性驗證。
+diff --git a/03_ResearchMethodology.tex b/03_ResearchMethodology.tex
+index 16de402..d7b6b85 100644
+--- a/03_ResearchMethodology.tex
++++ b/03_ResearchMethodology.tex
+@@ -271,9 +271,7 @@ $\epsilon_j^n=s_{a,j}^n-q_{a,j}^n$，依命令實際作用區間對齊量測後
+     \label{eq:ch3_arm_parameter_identification}
+ \end{equation}
+ $\mathcal I_{\mathrm{est}}$ 為估計資料的取樣步索引集合，估計後檢查 $0<\hat\alpha_j<1$，
+-並以時間分離資料驗證單步與多步誤差。
+-多步結果分為兩種：使用後續實際記錄設定點的重播，
+-以及僅依起始狀態與當時可用命令推進的預測。
++並以時間分離資料驗證一個控制週期後的預測誤差。
+ 
+ % ==================================================
+ % 3.3 全身預測控制之目標函數與限制條件
+diff --git a/04_ExperimentResults.tex b/04_ExperimentResults.tex
+index 7eac576..affd60f 100644
+--- a/04_ExperimentResults.tex
++++ b/04_ExperimentResults.tex
+@@ -740,8 +740,8 @@ $p=0.014$，防護介入比例的成對中位差為 $+0.042$，$p=0.002$。
+ 開抽屜取筆段平均快 $0.9$--$4.2$ s，其中格局一無行人達顯著。
+ 反應式控制僅在圓柱取放段快 $1.1$--$3.0$ s，但其底盤沿共同參考貼近家具，
+ 茶几旁底盤淨空不足亦是其未完成任務的主要原因。
+-本研究方法於預測中納入家具最近點屏障，接近家具時底盤會主動保留間距，實測與家具的最近距離約 $118$ mm，高於 $100$ mm 的幾何檢查門檻；
+-反應式控制停止軌跡預測的淨空則多落在此門檻附近。
++本研究方法於預測中納入家具最近點屏障，接近家具時底盤會主動保留間距；
++反應式控制未於 QP 中加入相同限制，部分案例因停止軌跡預測的淨空未達 $100$ mm 門檻而無法繼續推進。
+ 因此本研究方法能在維持相近任務時間的同時，較穩定地通過接近階段的幾何檢查。
+ 控制配置與任務幾何條件的關係於第 4.6 節進一步討論。
+ 
+diff --git a/05_FutureWork.tex b/05_FutureWork.tex
+index 76a2f93..79e1885 100644
+--- a/05_FutureWork.tex
++++ b/05_FutureWork.tex
+@@ -107,7 +107,7 @@ MPPI、DWB 與 RPP 的無碰撞到達數分別為 $31$、$34$ 與 $29$ 條。
+ 
+ \cref{sec:execution_model_validation}以收合、中間與伸展三構型區域的獨立資料驗證模型。
+ 在 $50$ ms 預測中，直接積分的平均關節 RMSE 為 $5.36$--$6.45$ mrad，
+-設定點模型結合對應區域的訓練偏置後，降為 $0.19$--$0.28$ mrad。
++設定點模型加入區域偏置後，降為 $0.19$--$0.28$ mrad。
+ 不同構型的偏置方向與大小亦有差異，
+ 顯示命令介面動態與持續追蹤偏差均會影響短時預測。
+ 模型驗證限於無負載與固定驅動增益，
