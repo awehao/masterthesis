@@ -1,0 +1,106 @@
+diff --git a/01_Introduction.tex b/01_Introduction.tex
+index b402105..d704089 100644
+--- a/01_Introduction.tex
++++ b/01_Introduction.tex
+@@ -165,7 +165,7 @@ Du 等人\cite{du2026wholebody}提出分層全身 MPC，先規劃雙末端執行
+ \subsection{現有研究比較與研究缺口}
+ \label{subsec:research_comparison_gap}
+ 
+-綜合前述文獻，移動機械臂之相關研究涵蓋幾何預測追蹤、安全限制、全身控制、移動中操作、視覺感知及命令執行特性等方向。各類方法依據研究平台與任務需求，採用不同的模型與控制策略，其代表文獻、驗證方式、主要處理內容及本研究之差異整理於\cref{tab:related_research_comparison}。
++綜合前述文獻，移動機械臂之相關研究涵蓋幾何預測追蹤、安全限制、全身控制、移動中操作、視覺感知及命令執行特性等方向。各類方法依據研究平台與任務需求，採用不同的模型與控制策略，其代表文獻、驗證方式、主要處理內容及本研究之差異整理於表~\ref{tab:related_research_comparison}。
+ 
+ \begin{table}[!t]
+     \centering
+diff --git a/02_ExpermentalSystem.tex b/02_ExpermentalSystem.tex
+index d6651d2..8af8779 100644
+--- a/02_ExpermentalSystem.tex
++++ b/02_ExpermentalSystem.tex
+@@ -4,7 +4,7 @@
+ \section{移動機械臂平台}
+ \label{sec:robot_platform}
+ 
+-本研究之移動機械臂由四輪十字配置全向底盤、UFACTORY Lite 6 六軸機械臂與平行夾爪組成，主要規格如\cref{tab:robot_platform_specs}。手臂列出製造商官方規格\cite{ufactorylite6specs,ufactorylite6manual}；底盤與末端執行器取自實機硬體參數，包含馬達規格推導與秤重結果；模擬模型的設定另行標示。
++本研究之移動機械臂由四輪十字配置全向底盤、UFACTORY Lite 6 六軸機械臂與平行夾爪組成，主要規格如表~\ref{tab:robot_platform_specs}。手臂列出製造商官方規格\cite{ufactorylite6specs,ufactorylite6manual}；底盤與末端執行器取自實機硬體參數，包含馬達規格推導與秤重結果；模擬模型的設定另行標示。
+ 
+ % ==================================================
+ % 2.1.1 全向移動底盤
+diff --git a/03_ResearchMethodology.tex b/03_ResearchMethodology.tex
+index d7b6b85..a870195 100644
+--- a/03_ResearchMethodology.tex
++++ b/03_ResearchMethodology.tex
+@@ -578,7 +578,7 @@ $\Delta\tau$ 為追蹤更新間隔，$w_g,n_g$ 為雜訊。
+ 此近似未描述物件旋轉與變形。
+ 軌跡須達最少更新次數，且速度估計與時間窗內淨位移的平均速度皆達門檻，才列為動態；
+ 未知靜物的速度估計可能因遮蔽與中心滑移偏大，但淨位移接近零，故列為靜態（\cref{fig:ch3_obstacle_static_weighting}(a)）。
+-追蹤器參數列於\cref{tab:appendix_obstacle_tracker}。
++追蹤器參數列於表~\ref{tab:appendix_obstacle_tracker}。
+ 
+ \begin{figure}[htbp]
+     \centering
+@@ -757,7 +757,7 @@ ResNet-50-FPN v2 以 COCO 權重初始化，以 Isaac Sim RGB 影像及語意標
+ 分割結果與深度配對，不以語意真值替代線上推論。
+ 資料與誤差見第二、四章，驗證限於模擬影像。
+ 
+-網路採 Torchvision 提供之 Mask R-CNN ResNet-50-FPN v2 模型實作\cite{torchvisionmaskrcnnv2}，如\cref{fig:ref_mask_rcnn_framework}。
++網路採 Torchvision 提供之 Mask R-CNN ResNet-50-FPN v2 模型實作\cite{torchvisionmaskrcnnv2}，如圖~\ref{fig:ref_mask_rcnn_framework}。
+ ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，區域候選網路（Region Proposal Network, RPN）產生候選框。
+ 偵測與遮罩分支輸出類別、外框及遮罩，類別共七類（六個前景類別與背景）。
+ 
+@@ -815,7 +815,7 @@ ResNet-50\cite{he2016resnet}結合 FPN\cite{lin2017fpn}建立多尺度特徵，
+ 其中 $b=[x_B,y_B,\theta_B]^\top$ 為候選底盤位姿，$q_a$ 為對應的手臂構型。
+ 評分考量進入與後續路程、沿路構型的最小雅可比奇異值、手臂伸展程度及底盤朝向。
+ 路程在有地圖時以 Dijkstra\cite{dijkstra1959note}估計，否則採直線距離。
+-候選篩選如\cref{fig:ch3_base_selection_topview}：
++候選篩選如圖~\ref{fig:ch3_base_selection_topview}：
+ 未滿足手臂可達或底盤淨空條件的候選先行排除，再於可行候選中依評分選定操作位姿。
+ 各任務依需求選用權重；接近路徑仍由導航前端更新。
+ 
+diff --git a/04_ExperimentResults.tex b/04_ExperimentResults.tex
+index affd60f..22cee54 100644
+--- a/04_ExperimentResults.tex
++++ b/04_ExperimentResults.tex
+@@ -54,7 +54,7 @@ Gazebo 採未另設雜訊模型的模擬光達。
+ 取樣時依各類別出現頻率加權，使少見類別有足夠的訓練機會。
+ 訓練過程定期以驗證集計算六類平均遮罩 IoU，並保留驗證集最佳的權重作為實驗模型；測試集不參與權重選擇。
+ 
+-主要控制設定如\cref{tab:ch4_execution_settings}。
++主要控制設定如表~\ref{tab:ch4_execution_settings}。
+ 控制器輸出手臂設定點變化率，執行端每個取樣週期將其積分為關節位置設定點，再交由位置驅動追蹤；
+ 底盤與手臂的參考採共同時間基準。
+ 本章的操作時間採模擬時鐘，計算耗時採主機時鐘，兩者分別報告。
+@@ -344,7 +344,7 @@ $\alpha_j$ 與共用值 $0.09501$ 相差不到 $1.2\%$，因此後續各區共
+ 四者共用 $0.26$ m/s 合成平移速限、原始掃描防護與輪級限制，
+ 每條路線的時間上限為 $200$ s；
+ 本研究配置使用與住宅任務相同的導航與參考調整方法。
+-基線依 Nav2 對應設定加上共同速度限制，未逐一針對本場景充分調參，主要設定列於\cref{tab:appendix_nav_baselines}。
++基線依 Nav2 對應設定加上共同速度限制，未逐一針對本場景充分調參，主要設定列於表~\ref{tab:appendix_nav_baselines}。
+ 
+ \subsection{不同導航方法之性能比較}
+ \label{subsec:navigation_method_performance}
+@@ -464,7 +464,7 @@ DWB 於 $44$ 對中快約 $9.4$ s，RPP 於 $48$ 對中快約 $10.5$ s，
+  \endgroup
+ \end{table}
+ 
+-各配置的到達、淨空與防護介入結果列於\cref{tab:ch4_navigation_ablation}。
++各配置的到達、淨空與防護介入結果列於表~\ref{tab:ch4_navigation_ablation}。
+ 移除 CBF 與參考調整後，每條路線最小淨空的成對中位差為 $-0.061$ m，
+ $p=0.014$；防護介入比例的成對中位差為 $+0.062$，$p=0.003$。
+ 這表示在共用防護下，兩項機制合併有助於維持間距，並減少較晚才由執行防護修正命令的情形。
+@@ -658,7 +658,7 @@ $p=0.014$，防護介入比例的成對中位差為 $+0.042$，$p=0.002$。
+ 各格局與行人條件均設定 $10$ 組圓柱位置，時間比較僅使用完成任務的紀錄。
+ 格局二有行人的反應式控制包含 $8$ 個可用完成樣本，
+ 與其他策略比較時，僅使用相同情境下雙方皆完成任務的紀錄。
+-各條件的成功時間列於\cref{tab:ch4_residential_strategy_times}，
++各條件的成功時間列於表~\ref{tab:ch4_residential_strategy_times}，
+ 其分布如\cref{fig:ch4_residential_strategy_comparison}所示。
+ 
+ \begin{table}[htbp]
+@@ -801,7 +801,7 @@ $p=0.014$，防護介入比例的成對中位差為 $+0.042$，$p=0.002$。
+ 
+ 住宅任務同時執行物理模擬、感知、規劃與控制。
+ 以第 4.5 節代表案例的門把接近與開門階段為例，
+-由狀態送入至控制結果取得的耗時如\cref{tab:ch4_control_runtime}。
++由狀態送入至控制結果取得的耗時如表~\ref{tab:ch4_control_runtime}。
+ 此量測包含模型與參考處理、求解及幾何核對，
+ 範圍大於單一次 QP 求解，兩者不混稱。
+ 
