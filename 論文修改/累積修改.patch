@@ -1,0 +1,73 @@
+diff --git a/00_abstract.tex b/00_abstract.tex
+index 809c974..2e2045d 100644
+--- a/00_abstract.tex
++++ b/00_abstract.tex
+@@ -6,11 +6,11 @@
+ 
+ 在系統整合方面，導航結合障礙運動預測、依預測調整參考速度與側向偏移、控制屏障函數（Control Barrier Function, CBF）條件與原始雷射掃描防護；操作部分則以實例分割模型配合深度量測，結合機器人狀態及已知物件機構資訊，建立目標位姿與接近參考。系統依任務階段更新追蹤目標與約束，延續共同控制核心及命令狀態，銜接導航、接近、抓持與物件操作。
+ 
+-本研究以獨立資料檢查手臂模型的短時預測誤差，並於多房間、辦公室走廊與倉儲貨架三種室內布局，與 Nav2 的 MPPI、DWB 及 RPP 控制器比較動態導航表現。住宅整合任務包含開門通行、圓柱移動中抓取與車尾收納、開抽屜取筆收納與關抽屜，以及回程通行、關門與返回起點。一般及受限空間比較移動中操作與停車操作；另於兩種住宅格局及有、無行人條件下，加入依 Holistic 方法移植的反應式全身控制作比較，分析任務時間、操作完成狀態與幾何受限情形。
++本研究以物理模擬進行驗證，以獨立資料檢查手臂模型的短時預測誤差，並於多房間、辦公室走廊與倉儲貨架三種室內布局，與 Nav2 的 MPPI、DWB 及 RPP 控制器比較動態導航表現。住宅整合任務包含開門通行、圓柱移動中抓取與車尾收納、開抽屜取筆收納與關抽屜，以及回程通行、關門與返回起點。一般及受限空間比較移動中操作與停車操作；另於兩種住宅格局及有、無行人條件下，加入依 Holistic 方法移植的反應式全身控制作比較，分析任務時間、操作完成狀態與幾何受限情形。
+ 
+ 結果顯示，增廣模型的 $50$ ms 關節預測誤差由直接積分的 $5.36$--$6.45$ mrad 降至 $0.19$--$0.28$ mrad；動態導航於 $60$ 條路線中到達 $58$ 條、無碰撞到達 $52$ 條，皆多於三種基線控制器。移動中操作相較停車操作，在一般與受限空間分別縮短平均任務時間 $15.0\%$ 與 $13.8\%$，於住宅整合任務的四種條件中平均縮短 $23.6$ 至 $65.8$ s。與反應式全身控制相比，兩者的成功任務時間相近，但本研究方法於預測中納入家具間距限制，在家具旁保留較大的底盤間距，並於各條件皆完成全部圓柱位置配置。
+ 
+-本研究結果顯示，將命令執行特性納入預測模型，並以共同控制核心銜接導航與操作，可使移動機械臂在動態住宅環境中以移動中操作縮短任務時間。後續將以實機部署為目標，以實機資料重新辨識模型，並驗證即時控制、真實抓持與實體感測下的表現。
++綜合上述模擬結果，考量設定點追蹤動態的增廣模型可降低手臂短時預測誤差，而在共同全身控制架構下，移動中操作可縮短所測住宅任務的完成時間。後續將以實機部署為目標，以實機資料重新辨識模型，並驗證即時控制、真實抓持與實體感測下的表現。
+ \vspace{-9pt}
+ \keywordzh{移動機械臂、幾何模型預測控制、全身協同控制、受約束操作、動態避障}
+ \end{abstractzh}
+@@ -23,11 +23,11 @@ An augmented whole-body model combines planar base motion with measured joint po
+ 
+ Navigation combines obstacle motion prediction, prediction-based adjustment of the reference speed and lateral offset, control barrier functions (CBFs), and safety protection using raw LiDAR scans. Manipulation uses an instance segmentation model with depth measurements, robot states, and known object kinematics to generate target poses and approach references. The same controller updates task references and constraints across navigation, approach, grasping, and object manipulation while maintaining continuity of its internal command states.
+ 
+-The arm model is validated on independent data for short-term prediction, and dynamic navigation is compared with the MPPI, DWB, and RPP controllers of Nav2 in three indoor layouts: multi-room, office corridor, and warehouse shelving. The residential task includes door opening and traversal, cylinder pickup during motion and rear-bin storage, drawer opening, pen retrieval and storage, drawer closing, return-trip door traversal and closing, and return to the starting point. Manipulation on the move (MotM) is compared with parked manipulation in general and constrained spaces, and a reactive whole-body controller adapted from the Holistic method is additionally compared across two residential layouts with and without pedestrians, in terms of task duration, task completion states, and geometric limitations.
++All evaluations are conducted in physics-based simulation. The arm model is validated on independent data for short-term prediction, and dynamic navigation is compared with the MPPI, DWB, and RPP controllers of Nav2 in three indoor layouts: multi-room, office corridor, and warehouse shelving. The residential task includes door opening and traversal, cylinder pickup during motion and rear-bin storage, drawer opening, pen retrieval and storage, drawer closing, return-trip door traversal and closing, and return to the starting point. Manipulation on the move (MotM) is compared with parked manipulation in general and constrained spaces, and a reactive whole-body controller adapted from the Holistic method is additionally compared across two residential layouts with and without pedestrians, in terms of task duration, task completion states, and geometric limitations.
+ 
+ Results show that the augmented model reduces the 50 ms joint prediction error from 5.36--6.45 mrad with direct integration to 0.19--0.28 mrad. In dynamic navigation, the proposed configuration reached 58 of 60 routes, 52 of them without collision, more than all three baseline controllers. Compared with parked manipulation, MotM reduced the mean task time by 15.0\% and 13.8\% in the general and constrained spaces, respectively, and by 23.6 to 65.8 s across the four residential conditions. Compared with the reactive controller, the successful task durations were similar, while the proposed method, which includes furniture clearance constraints in its prediction, maintained larger base clearance near furniture and completed all cylinder placements in every condition.
+ 
+-These results indicate that incorporating command-execution characteristics into the prediction model and linking navigation and manipulation through a shared controller enable a mobile manipulator to shorten task time through MotM in dynamic residential environments. Future work will focus on deployment on the physical robot, re-identifying the model with real data and validating real-time control, physical grasping, and real sensing.
++Overall, the simulation results indicate that the augmented model with setpoint-tracking dynamics reduces short-term arm prediction error, and that, under the shared whole-body controller, MotM shortens the completion time of the tested residential tasks. Future work will focus on deployment on the physical robot, re-identifying the model with real data and validating real-time control, physical grasping, and real sensing.
+ \keyworden{Mobile manipulators, Geometric model predictive control, Whole-body coordination, Constrained manipulation, Dynamic obstacle avoidance}
+ 
+ \end{spacing}
+diff --git a/01_Introduction.tex b/01_Introduction.tex
+index 1aea1f4..4060b57 100644
+--- a/01_Introduction.tex
++++ b/01_Introduction.tex
+@@ -194,7 +194,7 @@ Du 等人\cite{du2026wholebody}提出分層全身 MPC，先規劃雙末端執行
+         & Ames 等人\cite{ames2019cbf}（理論與應用回顧）、
+           Zeng 等人\cite{zeng2021mpccbf}（模擬）
+         & 集合不變性、控制限制及 CBF 與 MPC 的結合。
+-        & 將離散 CBF 用於移動機械臂導航，配合障礙運動估測與原始雷射防護處理動態障礙。 \\
++        & 於預測時域各步配置 CBF 限制並用於移動機械臂導航，配合障礙運動估測與原始雷射防護處理動態障礙。 \\
+ 
+         反應式全身控制
+         & Haviland 等人\cite{haviland2022holistic}（實機）
+diff --git a/04_ExperimentResults.tex b/04_ExperimentResults.tex
+index 5d0d2d4..92a9461 100644
+--- a/04_ExperimentResults.tex
++++ b/04_ExperimentResults.tex
+@@ -178,7 +178,7 @@ TCP 位置積分的增益 $K_I^d$ 為每控制週期 $0.1$：
+ 操作策略與住宅整合任務的時間比較，以完整完成任務的紀錄為樣本。
+ 在相同空間或格局、行人條件及物件位置配置下，
+ 各策略選取一筆完成紀錄建立配對。
+-本章的檢定皆為雙尾，$p$ 值表示若兩方法實際無差異、仍觀察到至少此程度差異的機率，
++本章的檢定皆為雙尾，$p$ 值表示在兩方法無差異的虛無假設下，取得與觀測結果同等或更極端之檢定統計量的機率，
+ $p<0.05$ 視為差異顯著。
+ 時間、淨空與防護介入比例等連續量的配對比較，採用 Wilcoxon 符號秩檢定（Wilcoxon signed-rank test）：
+ 先計算每一配對的差值，依差值絕對大小排序給秩，再比較正、負差值的秩和；
+diff --git a/05_FutureWork.tex b/05_FutureWork.tex
+index 232da08..510663b 100644
+--- a/05_FutureWork.tex
++++ b/05_FutureWork.tex
+@@ -172,8 +172,8 @@ MPPI、DWB 與 RPP 的無碰撞到達數分別為 $31$、$34$ 與 $29$ 條。
+ 
+ 本研究的下一步以實機移轉為首要目標，將模擬中完成的住宅連續任務部署至實體移動機械臂與實際住宅環境。
+ 本研究的控制架構即依實體平台的命令介面設計：底盤接收平面速度命令，手臂接收關節位置設定點，
+-並以實測資料辨識設定點追蹤與命令延遲，因此控制器與任務流程可沿用至實機；
+-移轉的重點在於以實機資料重新建立模型參數，並驗證即時計算、實體感測與真實接觸下的表現。
++因此控制架構與任務流程可沿用至實機；目前的設定點追蹤參數由模擬資料辨識，
++移轉的重點在於以實機量測資料重新辨識設定點追蹤與命令延遲，並驗證即時計算、實體感測與真實接觸下的表現。
+ 以下依實機部署與即時控制、真實抓持及接觸動態、視覺感知與任務泛化三個方向說明，
+ 各方向皆需固定任務條件與控制配置，分別檢查預測誤差、操作精度、時間效率及幾何可行性，
+ 以釐清模型、控制與任務安排的個別影響。
