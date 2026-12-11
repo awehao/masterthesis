@@ -1181,10 +1181,56 @@ def page37_all():
 
 
 def backup5():
-    """備用頁 5（12/12）：學習式底盤與手臂分工。論文沒有寫（Howard：不改論文內容），只在問答被問到後續方向時用。
-    內容取自 ~/masterthesis/未來工作.md 第一部分。左：分層架構（學習層調權重 → W-GMPC 凸 QP → 命令）；右：調哪些權重、為何限制不變、怎麼評估。"""
+    """備用頁 5（12/12 重做）：學習式底盤與手臂分工。論文沒有寫（Howard：不改論文內容），只在問答被問到後續方向時用。
+    Howard「學習式分工那一頁做的不怎麼樣」「不要寫後續延伸」⇒ 標題去掉前綴；左改成分工俯視示意（產生分工示意圖.py）
+    ＋各階段希望的分工，右為精簡分層流程＋兩個重點。舊版在 備用5_學習式分工/舊版/（"備用5舊版"）。"""
     dirp = HERE / "備用5_學習式分工"
     dirp.mkdir(exist_ok=True)
+    s = frame("學習式底盤與手臂分工", 4, "備用 5")
+    LINE = "E2D3E5"
+    rich(s, .65, 1.38, 12.0, .62,
+         "　　底盤與手臂誰多動，目前由成本函數的【固定權重】決定，每個任務階段都用同一組比例；"
+         "後續加一層學習，依情境調整權重，命令仍由 W-GMPC 求解。", 16)
+    # 左上：分工示意圖
+    lx, lw = .70, 6.00
+    y = fig(s, dirp / "左_分工示意.png", lx, 2.30, lw, "同一次移動中抓取的兩種分工（俯視示意）")
+    # 左下：各階段希望的分工
+    y += .12
+    s.text(lx + .10, y, lw, .34, "各階段希望的分工不同", 15, d.PURPLE, True, "l", spacing=100)
+    y += .42
+    rows = [("移動中抓取", "底盤維持前進，手臂多動"),
+            ("開門、開抽屜", "底盤跟著門弧與抽屜方向，手臂保留姿勢餘裕"),
+            ("持物穿越門口", "手臂收緊，底盤主導")]
+    for k, (a, b) in enumerate(rows):
+        s.rect(lx + .10, y, lw - .10, .40, d.PALE if k % 2 == 0 else d.WHITE, None, .5)
+        s.text(lx + .25, y, 1.75, .40, a, 14, d.PURPLE, True, "l", "ctr", spacing=100)
+        s.text(lx + 2.00, y, lw - 2.0, .40, b, 14, d.DARK, False, "l", "ctr", spacing=100)
+        y += .40
+    # 右：分層流程
+    rx, rw = 7.05, 5.55
+    cx = rx + rw / 2
+    s.rect(rx, 2.30, rw, .80, d.PALE, LINE, 1.0, geom="roundRect")
+    s.text(rx, 2.34, rw, .36, "情境", 15, d.PURPLE, True, "ctr", spacing=100)
+    s.text(rx, 2.70, rw, .34, "任務階段、目標距離、關節餘裕、障礙距離、是否持物", 14, d.DARK, False, "ctr", spacing=100)
+    down(s, cx, 3.18)
+    s.rect(rx, 3.42, rw, .80, d.WHITE, d.PURPLE, 1.5, geom="roundRect")
+    s.text(rx, 3.45, rw, .40, "學習式分工層（約 2 Hz）", 17, d.PURPLE, True, "ctr", spacing=100)
+    s.text(rx, 3.83, rw, .34, "調整底盤追蹤、命令成本比、構型引導的權重倍率", 14, d.DARK, False, "ctr", spacing=100)
+    down(s, cx, 4.30)
+    s.rect(rx, 4.54, rw, .80, d.PURPLE, None, 1.0, geom="roundRect")
+    s.text(rx, 4.57, rw, .40, "W-GMPC（20 Hz）", 17, d.WHITE, True, "ctr", spacing=100)
+    s.text(rx, 4.95, rw, .34, "凸 QP；關節、輪級、CBF 限制不變 → 命令", 14, d.WHITE, False, "ctr", spacing=100)
+    # 右下：兩個重點
+    ky = 5.60
+    s.rect(rx, ky, rw, 1.08, d.PALE, LINE, 1.0)
+    rich(s, rx + .25, ky + .12, rw - .40, .40, "只調權重、不改限制：每次仍是【凸 QP】，最壞只是分工不佳", 14, spacing=118)
+    rich(s, rx + .25, ky + .56, rw - .40, .40, "對照【最佳化後的固定權重】，證明價值在依情境切換", 14, spacing=118)
+    return s, dirp
+
+
+def backup5_v1():
+    """備用頁 5 第一版（12/12）：左分層架構、右三段文字。Howard 嫌做得不好，已由 backup5 取代。"""
+    dirp = HERE / "備用5_學習式分工"
     s = frame("後續延伸｜學習式底盤與手臂分工", 4, "備用 5")
     LINE = "E2D3E5"
     rich(s, .65, 1.38, 12.0, .62,
@@ -1231,7 +1277,7 @@ def backup6():
     左：側視示意（備用6_三維光達與手臂避障/產生側視示意圖.py）；右：兩顆分工、手臂納入避障、安裝注意。"""
     dirp = HERE / "備用6_三維光達與手臂避障"
     dirp.mkdir(exist_ok=True)
-    s = frame("後續延伸｜三維光達與手臂動態避障", 4, "備用 6")
+    s = frame("三維光達與手臂動態避障", 4, "備用 6")
     LINE = "E2D3E5"
     rich(s, .65, 1.38, 12.0, .62,
          "　　目前動態避障只用離地約 0.27 m 的【2D 掃描面】，CBF 只約束底盤；手臂伸展時，桌緣、懸空物與行人上半身不在掃描面上。"
@@ -1263,7 +1309,7 @@ def backup6():
 
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5, "備用6": backup6,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5, "備用5舊版": backup5_v1, "備用6": backup6,
          "備用1": backup1, "備用2": backup2}
 
 
