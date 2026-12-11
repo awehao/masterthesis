@@ -1307,9 +1307,60 @@ def backup6():
     return s, dirp
 
 
+def backup5_merged():
+    """備用頁 5（12/12 合併版）：Howard「分工跟 3d lidar 合成一頁」⇒ 原備用 5（學習式分工）與備用 6（三維光達）合成一頁。
+    版面比照第 37 頁整合版卡片：左 01 學習式分工（俯視分工示意）、右 02 三維光達與手臂避障（側視示意），
+    卡內：圖＋圖說＋三點＋現況帶；底部灰字前置條件。不寫「凸 QP」（Howard：不用特別強調）。
+    單頁版保留：\"備用5分工單頁\"（備用5_學習式分工/）、\"備用6單頁\"（備用6_三維光達與手臂避障/）。"""
+    dirp = HERE / "備用5_分工與三維光達"
+    dirp.mkdir(exist_ok=True)
+    s = frame("學習式分工與三維光達避障", 4, "備用 5")
+    LIGHT, LINE, GREY = "D9C2DC", "E2D3E5", "62616A"
+    cards = [("01", "學習式底盤與手臂分工", HERE / "備用5_學習式分工" / "左_分工示意.png",
+              "以移動中抓取為例（俯視示意）",
+              ["學習層（約 2 Hz）依任務階段調整權重倍率", "只調權重，限制條件不變", "對照最佳化後的固定權重"],
+              "分工由固定權重決定，各階段都用同一組比例"),
+             ("02", "三維光達與手臂動態避障", HERE / "備用6_三維光達與手臂避障" / "左_側視示意.png",
+              "側視示意（高度依模擬模型；三維光達位置為建議）",
+              ["加裝三維光達於車尾立柱，保留 2D 光達", "手臂與持物到障礙的距離納入 CBF 限制", "濾除自身手臂點雲，立柱納入碰撞模型"],
+              "2D 光達只掃描離地 0.27 m 的平面，避障只約束底盤")]
+    from PIL import Image
+    x0, W, gap = .75, 11.8, .35
+    w2 = (W - gap) / 2
+    y0, fw = 1.35, 5.20
+    hs = []
+    for c in cards:
+        wpx, hpx = Image.open(c[2]).size
+        hs.append(fw * hpx / wpx)
+    fh = max(hs)
+    step, band = .38, .44
+    h = .70 + fh + .36 + .12 + 3 * step + .10 + band
+    for k, (num, key, img, cap, pts, now) in enumerate(cards):
+        x = x0 + k * (w2 + gap)
+        s.rect(x, y0, w2, h, d.WHITE, LINE, 1.0)
+        s.rect(x, y0, w2, .07, d.PURPLE)
+        s.text(x + .16, y0 + .12, .70, .46, num, 22, LIGHT, True, "l", spacing=100)
+        s.text(x + .74, y0 + .15, w2 - .90, .40, key, 18, d.PURPLE, True, "l", spacing=100)
+        s.rect(x + .16, y0 + .60, w2 - .32, .015, LINE)
+        fx = x + (w2 - fw) / 2
+        fy = y0 + .70 + (fh - hs[k]) / 2
+        s.picture(img, fx, fy, fw, hs[k])
+        caption(s, x, y0 + .70 + fh + .04, w2, cap)
+        py = y0 + .70 + fh + .48
+        for j, t in enumerate(pts):
+            s.rect(x + .20, py + .15 + j * step, .08, .08, d.PURPLE, geom="ellipse")
+            s.text(x + .36, py + j * step, w2 - .48, .36, t, 15, d.DARK, False, "l", spacing=105)
+        s.rect(x + .01, y0 + h - band, w2 - .02, band - .01, d.PALE)
+        s.text(x + .16, y0 + h - band + .09, .55, .26, "現況", 11, d.PURPLE, True, "l", spacing=100)
+        s.text(x + .70, y0 + h - band + .05, w2 - .82, band - .10, now, 13, d.DARK, False, "l", "ctr", spacing=105)
+    s.text(x0, y0 + h + .10, W, .30, "02 讓手臂與持物納入避障，也是 01 以整機安全為前提調整分工的前置條件",
+           12, GREY, False, "ctr", spacing=100)
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5, "備用5舊版": backup5_v1, "備用6": backup6,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5_merged, "備用5分工單頁": backup5, "備用5舊版": backup5_v1, "備用6單頁": backup6,
          "備用1": backup1, "備用2": backup2}
 
 

@@ -25,7 +25,7 @@ ax.set_aspect("equal")
 ax.axis("off")
 ax.set_xlim(-1.02, 2.93)
 ax.set_ylim(-0.24, 1.76)
-FS = 10.5
+FS = 11.5
 
 # 地面與高度尺
 ax.plot([-0.74, 2.90], [0, 0], color=GRAY, lw=1.2)
