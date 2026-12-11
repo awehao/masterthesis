@@ -1086,6 +1086,43 @@ def page37_three():
     return s, dirp
 
 
+def page37_extend():
+    """未來工作延伸版（12/12 Howard「我想要未來工作就是提到學習式分工跟3d lidar的內容」）。
+    內容取自 ~/masterthesis/未來工作.md 第一、二部分（論文 5.2 未寫學習式分工；手臂避障 5.2.2 有寫）。
+    兩張卡片：01 學習式底盤與手臂分工、02 三維光達與手臂動態避障；底部一行說明 02 是 01 談整機安全的前置條件。
+    三維光達型號與安裝位置未定，只寫「高於手臂」。"""
+    dirp = HERE / "第37頁"
+    s = frame("未來工作", 4, 37)
+    LIGHT, LINE = "D9C2DC", "E2D3E5"
+    rich(s, .75, 1.36, 11.8, .45, "在 W-GMPC 全身協同架構上延伸：以【學習】調整底盤與手臂分工，以【三維感測】補上手臂高度的避障。", 16)
+    cards = [("01", "學習式分工", "學習式底盤與手臂分工",
+              ["學習層（約 2 Hz）調整權重倍率", "依任務階段、目標距離與關節餘裕", "只改正權重：仍為凸 QP、限制不變",
+               "對照最佳化後的固定權重"],
+              "分工由成本函數的固定權重決定\n接近、拉門、持物都用同一組比例"),
+             ("02", "三維光達", "三維光達與手臂動態避障",
+              ["加裝三維光達，安裝高度高於手臂", "保留 2D 光達處理近距低矮障礙", "濾除自身手臂點雲並完成外參標定",
+               "手臂與持物距離納入 CBF 限制"],
+              "2D 光達只掃描離地 0.27 m 的平面\n避障限制只作用於底盤")]
+    x0, gap, cw, top, ch, band = .75, .40, 5.70, 2.00, 4.50, 1.00
+    for k, (num, key, sub, pts, now) in enumerate(cards):
+        x = x0 + k * (cw + gap)
+        s.rect(x, top, cw, ch, d.WHITE, LINE, 1.0)
+        s.rect(x, top, cw, .09, d.PURPLE)
+        s.text(x + .20, top + .22, 1.0, .66, num, 32, LIGHT, True, "l", spacing=100)
+        s.text(x + 1.10, top + .30, cw - 1.25, .52, key, 24, d.PURPLE, True, "l", spacing=100)
+        s.text(x + .20, top + .90, cw - .35, .30, sub, 13, "62616A", False, "l", spacing=105)
+        s.rect(x + .20, top + 1.28, cw - .40, .015, LINE)
+        for j, t in enumerate(pts):
+            s.rect(x + .22, top + 1.62 + j * .50, .09, .09, d.PURPLE, geom="ellipse")
+            s.text(x + .40, top + 1.48 + j * .50, cw - .55, .38, t, 15, d.DARK, False, "l", spacing=105)
+        s.rect(x + .01, top + ch - band, cw - .02, band - .01, d.PALE)
+        s.text(x + .20, top + ch - band + .07, 1.2, .28, "現況", 11, d.PURPLE, True, "l", spacing=100)
+        s.text(x + .20, top + ch - band + .33, cw - .35, .62, now, 14, d.DARK, False, "l", spacing=112)
+    s.text(.75, top + ch + .10, 11.8, .34, "02 讓手臂與持物納入避障，是 01 以整機安全為前提調整分工的前置條件",
+           13, "62616A", False, "ctr", spacing=100)
+    return s, dirp
+
+
 def backup5():
     """備用頁 5（12/12）：學習式底盤與手臂分工。論文沒有寫（Howard：不改論文內容），只在問答被問到後續方向時用。
     內容取自 ~/masterthesis/未來工作.md 第一部分。左：分層架構（學習層調權重 → W-GMPC 凸 QP → 命令）；右：調哪些權重、為何限制不變、怎麼評估。"""
@@ -1133,7 +1170,7 @@ def backup5():
 
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "備用5": backup5,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "備用5": backup5,
          "備用1": backup1, "備用2": backup2}
 
 
