@@ -1123,6 +1123,63 @@ def page37_extend():
     return s, dirp
 
 
+def page37_all():
+    """未來工作整合版（12/12 Howard「還要包含原本的 就是未來工作.md的內容放成一頁」）。
+    ~/masterthesis/未來工作.md 三部分放同一頁：上排 01 學習式分工（第一部分）、02 三維光達與手臂避障（第二部分）；
+    下排 03–05＝第三部分（論文 5.2.1–5.2.3）。手臂避障只放 02，04 不重複。
+    兩排上方各一行說明（延伸方向／實機移轉）；卡片內不放小標（第一版小標擠到下排標題換行）。"""
+    dirp = HERE / "第37頁"
+    s = frame("未來工作", 4, 37)
+    LIGHT, LINE, GREY = "D9C2DC", "E2D3E5", "62616A"
+
+    def card(x, y, w, h, num, key, pts, now, band, psize, step):
+        s.rect(x, y, w, h, d.WHITE, LINE, 1.0)
+        s.rect(x, y, w, .07, d.PURPLE)
+        s.text(x + .16, y + .12, .70, .46, num, 22, LIGHT, True, "l", spacing=100)
+        s.text(x + .74, y + .15, w - .90, .40, key, 18, d.PURPLE, True, "l", spacing=100)
+        s.rect(x + .16, y + .60, w - .32, .015, LINE)
+        for j, t in enumerate(pts):
+            s.rect(x + .20, y + .83 + j * step, .08, .08, d.PURPLE, geom="ellipse")
+            s.text(x + .36, y + .68 + j * step, w - .48, .36, t, psize, d.DARK, False, "l", spacing=105)
+        s.rect(x + .01, y + h - band, w - .02, band - .01, d.PALE)
+        s.text(x + .16, y + h - band + .08, .55, .26, "現況", 11, d.PURPLE, True, "l", spacing=100)
+        s.text(x + .70, y + h - band + .05, w - .82, band - .10, now, 13, d.DARK, False, "l", spacing=112)
+
+    def caption_row(y, head, rest):
+        s.text(.75, y, 1.30, .30, head, 14, d.PURPLE, True, "l", spacing=100)
+        s.text(2.00, y + .01, 10.5, .30, rest, 13, GREY, False, "l", spacing=100)
+
+    top = [("01", "學習式底盤與手臂分工",
+            ["學習層（約 2 Hz）依任務情境調整權重倍率", "只改正權重：仍為凸 QP，限制條件不變", "對照固定權重與最佳化後的固定權重"],
+            "分工由固定權重決定，接近、拉門、持物都用同一組比例"),
+           ("02", "三維光達與手臂動態避障",
+            ["加裝三維光達，安裝高度高於手臂", "保留 2D 光達處理近距低矮障礙", "手臂與持物到障礙的距離納入 CBF 限制"],
+            "2D 光達只掃描離地 0.27 m 的平面，避障只約束底盤")]
+    bottom = [("03", "實機部署與即時控制",
+               ["實機重新辨識設定點追蹤與延遲", "完整控制更新在 50 ms 內", "輪式里程與實體光達、相機"],
+               "只在模擬中驗證\n開門更新 p95 為 54.9 ms"),
+              ("04", "真實抓持與接觸",
+               ["摩擦、接觸位置與相對滑移", "以夾爪位置與接觸力判定抓持", "門與抽屜加入力或柔順控制"],
+               "抓持後以固定連接持物\n門與抽屜以位置追蹤操作"),
+              ("05", "視覺感知與任務泛化",
+               ["實體 RGB-D 影像與標定誤差", "不確定性傳到選位與接近參考", "線上機構估測、更多格局與行人"],
+               "分割只用模擬影像訓練\n機構與物件尺寸為既定先驗")]
+    x0, W = .75, 11.8
+    caption_row(1.30, "延伸方向", "在 W-GMPC 全身協同架構上，以學習調整分工、以三維感測補上手臂高度的避障")
+    gap = .35
+    w2 = (W - gap) / 2
+    for k, c in enumerate(top):
+        card(x0 + k * (w2 + gap), 1.64, w2, 2.22, *c, band=.40, psize=15, step=.37)
+    caption_row(3.98, "實機移轉", "論文第 5.2 節：以實機移轉為首要目標")
+    gap3 = .30
+    w3 = (W - 2 * gap3) / 3
+    for k, c in enumerate(bottom):
+        card(x0 + k * (w3 + gap3), 4.32, w3, 2.42, *c, band=.64, psize=14, step=.37)
+    s.text(x0, 6.82, W, .30, "02 讓手臂與持物納入避障，也是 01 以整機安全為前提調整分工的前置條件",
+           12, GREY, False, "ctr", spacing=100)
+    return s, dirp
+
+
 def backup5():
     """備用頁 5（12/12）：學習式底盤與手臂分工。論文沒有寫（Howard：不改論文內容），只在問答被問到後續方向時用。
     內容取自 ~/masterthesis/未來工作.md 第一部分。左：分層架構（學習層調權重 → W-GMPC 凸 QP → 命令）；右：調哪些權重、為何限制不變、怎麼評估。"""
@@ -1170,7 +1227,7 @@ def backup5():
 
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "備用5": backup5,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5,
          "備用1": backup1, "備用2": backup2}
 
 
