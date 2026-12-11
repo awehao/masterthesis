@@ -1225,9 +1225,45 @@ def backup5():
     return s, dirp
 
 
+def backup6():
+    """備用頁 6（12/12）：三維光達與手臂動態避障。論文沒有寫，只在問答被問到後續方向時用。
+    內容取自 ~/masterthesis/未來工作.md 第二部分（12/12 決定：2D 與三維光達先兩顆都留）。
+    左：側視示意（備用6_三維光達與手臂避障/產生側視示意圖.py）；右：兩顆分工、手臂納入避障、安裝注意。"""
+    dirp = HERE / "備用6_三維光達與手臂避障"
+    dirp.mkdir(exist_ok=True)
+    s = frame("後續延伸｜三維光達與手臂動態避障", 4, "備用 6")
+    LINE = "E2D3E5"
+    rich(s, .65, 1.38, 12.0, .62,
+         "　　目前動態避障只用離地約 0.27 m 的【2D 掃描面】，CBF 只約束底盤；手臂伸展時，桌緣、懸空物與行人上半身不在掃描面上。"
+         "後續加裝三維光達，讓手臂與持物也納入避障限制。", 16)
+    # 右：三段說明
+    rx, rw = 6.75, 5.85
+    blocks = [("兩顆分工（先兩顆都留）", "2D：近距低矮障礙、原始雷射防護、定位，沿用已驗證設定\n三維：桌緣、懸空物、行人上半身等手臂高度的障礙"),
+              ("手臂納入避障", "手臂連桿、夾爪與持物到障礙的距離局部線性化，\n作為【CBF 限制】與底盤放在同一個 QP"),
+              ("安裝注意", "依關節角濾除自身手臂的點雲；立柱納入碰撞模型；\n立柱剛性與晃動；時間同步與外參標定")]
+    y = 2.30
+    for head, body in blocks:
+        n = body.count("\n") + 1
+        h = .48 + n * .34
+        s.rect(rx, y, rw, h, d.PALE, LINE, 1.0)
+        s.text(rx + .25, y + .07, rw - .40, .34, head, 15, d.PURPLE, True, "l", spacing=100)
+        rich(s, rx + .25, y + .42, rw - .40, n * .34, body, 14, spacing=118)
+        y += h + .18
+    s.text(rx, y + .02, rw, .60, "也是學習式分工（備用 5）的前置條件",
+           13, "62616A", False, "l", spacing=110)
+    # 左：側視示意，與右欄垂直置中
+    lw = 5.80
+    from PIL import Image
+    wpx, hpx = Image.open(dirp / "左_側視示意.png").size
+    fh = lw * hpx / wpx
+    fy = 2.30 + max(0, (y - .18 - 2.30) - (fh + .34)) / 2
+    fig(s, dirp / "左_側視示意.png", .70, fy, lw, "側視示意（高度依模擬模型；三維光達位置為建議）")
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5, "備用6": backup6,
          "備用1": backup1, "備用2": backup2}
 
 
