@@ -15,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-TOTAL = 38                      # 12/06 晚操作策略設計與結果併為第 31 頁 ⇒ 38 頁； 12/06 原第 21 頁移到備用頁；底盤避障擴成第 21–23 頁（40 頁）；12/06 晚實驗設定與手臂模型驗證合併為第 29 頁 ⇒ 39 頁
+TOTAL = 37                      # 12/12 依 Howard 簡報 proporsal_chen.pptx（37 頁）； 12/06 晚操作策略設計與結果併為第 31 頁 ⇒ 38 頁； 12/06 原第 21 頁移到備用頁；底盤避障擴成第 21–23 頁（40 頁）；12/06 晚實驗設定與手臂模型驗證合併為第 29 頁 ⇒ 39 頁
 
 spec = importlib.util.spec_from_file_location("tsai_format", ROOT / "預口試簡報/build_40_tsai_format.py")
 f = importlib.util.module_from_spec(spec)
@@ -68,8 +68,7 @@ def frame(title, section, number):
         if r and abs(r[1]) < .01:
             if tx == "實驗場域":
                 f.replace_text(sp, "研究系統")
-            if tx == "小結與未來工作":
-                f.replace_text(sp, "結論與未來工作")
+            # 12/12：Howard 簡報導覽列用「小結與未來工作」，不再改成「結論與未來工作」
         if tx == "/40":                 # 備用頁的頁碼為字串（如「備用 1」），不顯示總頁數
             f.replace_text(sp, "" if isinstance(number, str) else f"/{TOTAL}", 12, color="8B8B8B", bold=False)
         if isinstance(number, str) and tx == number and r:   # 備用頁頁碼文字較長：頁碼框往左加寬，避免直排
@@ -1045,9 +1044,96 @@ def page37_concise():
     return s, dirp
 
 
+def page37_three():
+    """未來工作三方向版（12/12）：照論文 5.2 改成三張卡片，實機部署排第一（5.2 導言：以實機移轉為首要目標）。
+    01＝5.2.1 實機部署、模型辨識與即時控制（併入舊精簡版的 01 控制與 04 部署實機）；
+    02＝5.2.2 真實抓持與接觸（手臂避障也在 5.2.2，對應 未來工作.md 第二部分；三維光達口頭補充）；
+    03＝5.2.3 視覺感知與任務泛化。現況帶各寫兩行。"""
+    dirp = HERE / "第37頁"
+    s = frame("未來工作", 4, 37)
+    LIGHT, LINE = "D9C2DC", "E2D3E5"
+    s.rect(.75, 1.45, 2.55, .48, d.PALE, LINE, 1.0, geom="roundRect")
+    s.text(.75, 1.45, 2.55, .48, "本研究｜模擬住宅", 15, d.PURPLE, True, "ctr", "ctr", spacing=100)
+    s.rect(3.45, 1.55, .80, .28, LIGHT, geom="rightArrow")
+    s.rect(4.40, 1.45, 2.40, .48, d.PURPLE, geom="roundRect")
+    s.text(4.40, 1.45, 2.40, .48, "實際住宅環境", 15, d.WHITE, True, "ctr", "ctr", spacing=100)
+    s.text(7.00, 1.49, 5.6, .40, "以實機移轉為首要目標，沿用同一控制架構", 14, "62616A", False, "l", "ctr", spacing=100)
+    cards = [("01", "部署實機", "實機部署、模型辨識與即時控制",
+              ["重新辨識設定點追蹤與延遲", "控制更新在 50 ms 內", "輪式里程與實體光達、相機"],
+              "只在模擬中驗證\n開門更新 p95 為 54.9 ms"),
+             ("02", "抓持與接觸", "真實抓持、接觸動態與手臂避障",
+              ["摩擦、滑移與接觸力", "門與抽屜柔順控制", "手臂與持物納入避障限制"],
+              "抓持後以固定連接持物\n避障限制只作用於底盤"),
+             ("03", "感知與泛化", "視覺感知與任務泛化",
+              ["實體 RGB-D 影像與標定誤差", "線上估測門與抽屜機構", "更多格局與行人互動"],
+              "分割只用模擬影像訓練\n機構與物件尺寸為既定先驗")]
+    x0, gap, cw, top, ch, band = .75, .35, 3.70, 2.30, 4.30, 1.15
+    for k, (num, key, sub, pts, now) in enumerate(cards):
+        x = x0 + k * (cw + gap)
+        first = k == 0                                                  # 實機部署＝首要目標：紫色外框強調
+        s.rect(x, top, cw, ch, d.WHITE, d.PURPLE if first else LINE, 2.0 if first else 1.0)
+        s.rect(x, top, cw, .09, d.PURPLE)
+        s.text(x + .18, top + .25, 1.0, .66, num, 32, LIGHT, True, "l", spacing=100)
+        s.text(x + 1.08, top + .33, cw - 1.18, .52, key, 24, d.PURPLE, True, "l", spacing=100)
+        s.text(x + .18, top + .98, cw - .30, .30, sub, 13, "62616A", False, "l", spacing=105)
+        s.rect(x + .18, top + 1.38, cw - .36, .015, LINE)
+        for j, t in enumerate(pts):
+            s.rect(x + .20, top + 1.70 + j * .55, .09, .09, d.PURPLE, geom="ellipse")
+            s.text(x + .38, top + 1.56 + j * .55, cw - .46, .38, t, 15, d.DARK, False, "l", spacing=105)
+        s.rect(x + .01, top + ch - band, cw - .02, band - .01, d.PALE)
+        s.text(x + .18, top + ch - band + .08, 1.2, .28, "現況", 11, d.PURPLE, True, "l", spacing=100)
+        s.text(x + .18, top + ch - band + .38, cw - .30, .70, now, 14, d.DARK, False, "l", spacing=115)
+    return s, dirp
+
+
+def backup5():
+    """備用頁 5（12/12）：學習式底盤與手臂分工。論文沒有寫（Howard：不改論文內容），只在問答被問到後續方向時用。
+    內容取自 ~/masterthesis/未來工作.md 第一部分。左：分層架構（學習層調權重 → W-GMPC 凸 QP → 命令）；右：調哪些權重、為何限制不變、怎麼評估。"""
+    dirp = HERE / "備用5_學習式分工"
+    dirp.mkdir(exist_ok=True)
+    s = frame("後續延伸｜學習式底盤與手臂分工", 4, "備用 5")
+    LINE = "E2D3E5"
+    rich(s, .65, 1.38, 12.0, .62,
+         "　　目前底盤與手臂的分工由成本函數的【固定權重】隱含決定，接近、拉門、持物與穿越狹窄處都用同一組比例；"
+         "後續以學習層依情境調整權重，命令仍由 W-GMPC 求解。", 16)
+    # 左：分層架構（原生圖形）
+    lx, lw = .75, 5.55
+    s.rect(lx, 2.30, lw, .95, "F3EEF7", "DCCFE8", .8)
+    s.text(lx + .15, 2.33, lw - .30, .36, "狀態", 14, d.PURPLE, True, "l", spacing=100)
+    s.text(lx + .15, 2.66, lw - .30, .55, "任務階段、目標距離、末端誤差、\n關節餘裕、最近障礙距離、是否持物",
+           14, d.DARK, False, "l", spacing=110)
+    down(s, lx + lw / 2, 3.33)
+    s.rect(lx, 3.57, lw, .80, d.WHITE, d.PURPLE, 1.5, geom="roundRect")
+    s.text(lx, 3.60, lw, .40, "學習式分工層（約 2 Hz）", 17, d.PURPLE, True, "ctr", spacing=100)
+    s.text(lx, 3.98, lw, .34, "輸出：有界正權重倍率（0.25–4 倍）", 14, d.DARK, False, "ctr", spacing=100)
+    down(s, lx + lw / 2, 4.45)
+    s.rect(lx, 4.69, lw, .80, d.PURPLE, None, 1.0, geom="roundRect")
+    s.text(lx, 4.72, lw, .40, "W-GMPC（20 Hz）", 17, d.WHITE, True, "ctr", spacing=100)
+    s.text(lx, 5.10, lw, .34, "凸 QP；關節、輪級、CBF 限制不變", 14, d.WHITE, False, "ctr", spacing=100)
+    down(s, lx + lw / 2, 5.57)
+    s.rect(lx, 5.81, lw, .55, d.PALE, LINE, 1.0, geom="roundRect")
+    s.text(lx, 5.81, lw, .55, "原始雷射防護 → 底盤與手臂命令", 15, d.DARK, False, "ctr", "ctr", spacing=100)
+    # 右：三段說明
+    rx, rw = 6.75, 5.85
+    blocks = [("調整的權重", "底盤追蹤、底盤與手臂命令成本比、構型引導；\n可選：移動中操作的伸手起始距離"),
+              ("限制條件不變", "只改正權重，每次仍為【凸 QP】、可行集合不變；\n最壞情況是分工不佳，不會使命令越過限制"),
+              ("評估方式", "固定權重／【最佳化後的固定權重】／學習式分工；\n比較任務時間、末端誤差、底盤與手臂行程比例、\n命令平順度與最小間距")]
+    y = 2.30
+    for head, body in blocks:
+        n = body.count("\n") + 1
+        h = .48 + n * .34
+        s.rect(rx, y, rw, h, d.PALE, LINE, 1.0)
+        s.text(rx + .25, y + .07, rw - .40, .34, head, 15, d.PURPLE, True, "l", spacing=100)
+        rich(s, rx + .25, y + .42, rw - .40, n * .34, body, 14, spacing=118)
+        y += h + .18
+    s.text(rx, y + .02, rw, .60, "前置條件：手臂與持物先納入動態避障限制（三維光達）",
+           13, "62616A", False, "l", spacing=110)
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "備用5": backup5,
          "備用1": backup1, "備用2": backup2}
 
 
