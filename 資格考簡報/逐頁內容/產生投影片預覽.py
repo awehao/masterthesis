@@ -1358,9 +1358,64 @@ def backup5_merged():
     return s, dirp
 
 
+def backup5_detail():
+    """備用頁 5（12/12 詳細版）：Howard「可以寫更詳細小字」⇒ 合併頁改兩列：每列左圖、右邊小字（11.5 pt）逐項說明。
+    01 學習式分工（俯視分工示意）／02 三維光達與手臂避障（側視示意）。內容取自 ~/masterthesis/未來工作.md 第一、二部分。
+    上一版（左右兩卡、三點＋現況）＝ backup5_merged，"備用5卡片版"，預覽在 備用5_分工與三維光達/舊版/。"""
+    import math
+    from PIL import Image
+    dirp = HERE / "備用5_分工與三維光達"
+    dirp.mkdir(exist_ok=True)
+    s = frame("學習式分工與三維光達避障", 4, "備用 5")
+    LIGHT, LINE = "D9C2DC", "E2D3E5"
+    FS, LH, IG = 11.5, .20, .10          # 字級、行高（吋）、項目間距
+
+    def units(t):
+        return sum(.5 if ord(ch) < 0x2E80 else 1.0 for ch in t)
+
+    rows = [("01", "學習式底盤與手臂分工", HERE / "備用5_學習式分工" / "左_分工示意.png", 4.50, [
+                ("現況", "分工由成本函數的固定權重決定，接近、拉門、持物、穿越窄處都用同一組比例"),
+                ("做法", "學習層約 2 Hz 依任務階段、目標距離、關節餘裕、障礙距離調整權重倍率；\nW-GMPC 仍以 20 Hz 求解，限制條件不變"),
+                ("權重", "底盤追蹤（越大越貼導航路徑）、命令成本比（哪邊貴哪邊少動）、\n構型引導（越大手臂越維持參考姿勢）"),
+                ("分工", "移動中抓取：底盤維持前進、手臂多動；開門開抽屜：底盤跟著門弧；\n持物穿門：手臂收緊、底盤主導"),
+                ("評估", "輕量模擬分段訓練，再回住宅任務；對照固定權重與最佳化後的固定權重")]),
+            ("02", "三維光達與手臂動態避障", HERE / "備用6_三維光達與手臂避障" / "左_側視示意.png", 4.30, [
+                ("現況", "2D 光達只掃描離地約 0.27 m 的平面；動態障礙 CBF 只約束底盤，\n手臂只做執行前的幾何檢查"),
+                ("安裝", "車尾立柱約 1.1–1.3 m（建議位置，型號未定）：高過手臂，\n水平 360° 幾乎不被遮；車體中央正上方是手臂基座"),
+                ("兩顆", "2D：近距低矮障礙、原始雷射防護、定位；\n三維：桌緣、懸空物、行人上半身；高處有近距盲區，所以不取代 2D"),
+                ("避障", "手臂、夾爪與持物到障礙的距離局部線性化，作為 CBF 限制與底盤放在同一 QP"),
+                ("注意", "濾除自身手臂點雲；立柱納入碰撞模型；立柱剛性；時間同步與外參標定"),
+                ("關係", "手臂納入避障後，01 才能以整機安全為前提調整分工")])]
+    x0, W, y = .75, 11.8, 1.30
+    for num, key, img, fw, items in rows:
+        wpx, hpx = Image.open(img).size
+        fh = fw * hpx / wpx
+        tx = x0 + .15 + fw + .30
+        tw = x0 + W - .20 - tx
+        lead = .62
+        cpl = (tw - lead) / (FS / 72 * 1.0)          # 每行可容納的全形字數
+        hs = [sum(max(1, math.ceil(units(seg) / cpl)) for seg in b.split("\n")) * LH for _, b in items]
+        text_h = sum(hs) + IG * (len(items) - 1)
+        h = max(.55 + fh + .08, .20 + text_h + .14)
+        s.rect(x0, y, W, h, d.WHITE, LINE, 1.0)
+        s.rect(x0, y, W, .07, d.PURPLE)
+        s.text(x0 + .16, y + .12, .70, .46, num, 22, LIGHT, True, "l", spacing=100)
+        s.text(x0 + .74, y + .15, fw, .40, key, 18, d.PURPLE, True, "l", spacing=100)
+        s.picture(img, x0 + .15, y + .55 + (h - .63 - fh) / 2, fw, fh)
+        s.rect(tx - .15, y + .20, .012, h - .34, LINE)
+        ty = y + .20 + (h - .34 - text_h) / 2
+        for (a, b), hh in zip(items, hs):
+            s.text(tx, ty, lead, LH, a, FS, d.PURPLE, True, "l", spacing=100)
+            s.text(tx + lead, ty, tw - lead, hh, b, FS, d.DARK, False, "l", spacing=100)
+            ty += hh + IG
+        y += h + .12
+    print("bottom", round(y - .12, 2))
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
-         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5_merged, "備用5分工單頁": backup5, "備用5舊版": backup5_v1, "備用6單頁": backup6,
+         32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5_detail, "備用5卡片版": backup5_merged, "備用5分工單頁": backup5, "備用5舊版": backup5_v1, "備用6單頁": backup6,
          "備用1": backup1, "備用2": backup2}
 
 
