@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """第 19 頁右圖：單軸設定點追蹤的時間響應（依論文一階模型計算的示意，非量測資料）。
-參數依論文：追蹤係數 α = 0.09501（第四章辨識之共用值）、物理步長 Δt_p = 0.01 s、控制週期 Δt = 0.05 s（m = 5）；偏置設為 0。
-上：設定點變化率命令 u_a（每個控制週期內保持固定）；下：設定點 s_a（每物理步積分）與實際位置 q_a（每物理步縮小差距 α 比例）。
+參數依論文：追蹤係數 α = 0.09501（第四章辨識之共用值）、取樣週期 Δt_p = 0.01 s（模擬中與物理步長相同）、控制週期 Δt = 0.05 s（m = 5）；偏置設為 0。
+上：設定點變化率命令 u_a（每個控制週期內保持固定）；下：設定點 s_a（每取樣步積分）與實際位置 q_a（每取樣步縮小差距 α 比例）。
 """
 from pathlib import Path
 import numpy as np
@@ -23,7 +23,7 @@ ALPHA, DTP, M = 0.09501, 0.01, 5
 u_cycles = [0.30, 0.50, 0.60, 0.60, 0.45, 0.25, 0, 0, 0, 0, 0, 0, 0]   # 每個控制週期的命令（rad/s）
 N = len(u_cycles) * M
 
-u = np.repeat(u_cycles, M)                       # 物理步上的命令（週期內保持）
+u = np.repeat(u_cycles, M)                       # 取樣步上的命令（週期內保持）
 s = np.zeros(N + 1); q = np.zeros(N + 1)
 for n in range(N):
     q[n + 1] = (1 - ALPHA) * q[n] + ALPHA * s[n]
@@ -53,10 +53,10 @@ a1.text(t_stop + 0.008, 0.58, r"命令停止（$u_a=0$）", fontsize=9.5, color=
 y0 = 0.22                                        # 控制週期標註放在命令為 0 的區段
 a1.annotate("", xy=(0.35, y0), xytext=(0.40, y0),
             arrowprops=dict(arrowstyle="<->", lw=0.9, color=INK, shrinkA=0, shrinkB=0))
-a1.text(0.405, y0, r"控制週期（5 個物理步）", fontsize=9, color=INK, va="center")
+a1.text(0.405, y0, r"控制週期（5 個取樣步）", fontsize=9, color=INK, va="center")
 
 # 下：設定點與實際位置
-a2.step(t, s, where="post", color=GRAY, lw=1.3, label=r"設定點 $s_a$（每物理步積分）")
+a2.step(t, s, where="post", color=GRAY, lw=1.3, label=r"設定點 $s_a$（每取樣步積分）")
 a2.plot(t, q, color=PURPLE, lw=1.7, label=r"實際位置 $q_a$", zorder=3)
 a2.plot(t[::1], q[::1], "o", ms=1.9, color=PURPLE, zorder=4)
 a2.set_ylabel("關節角 (rad)", fontsize=9.5, color=INK)
