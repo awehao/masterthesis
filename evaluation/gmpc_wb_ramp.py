@@ -1915,6 +1915,15 @@ class GMPC:
                     ub_total = np.concatenate([ub_total, np.full(len(lob), np.inf)])
                     arm_info['ob'] = (Aob, lob)
                 arm_info['planes'], arm_info['by_body'], arm_info['row_body'] = planes, by_body, row_body
+            exr = arm.get('extra_rows')
+            if exr is not None:                                 # （後續研究 A，2026-12-14；預設 None＝原問題）呼叫端外掛下界列 A·z ≥ l：用同一組名目預測（底盤沿參考＋e_nom、手臂 U0）線性化
+                A_x, l_x, tag_x = exr(dict(K=Kk, N=N, dt=dt, n=n, nz=nz, n_arm=n_arm, Nm=Nm, U0=U0, Mq=Mq, cq=cq, Gamma=Gamma, X_ref_win=X_ref_win, e_nom=e_nom,
+                                           pose_from_err=_pose_from_err, pose_jac=_pose_jac, FastChain=FastChain, point_jac=point_jac))
+                if A_x is not None and len(l_x):
+                    A_total = sparse.vstack([A_total, sparse.csc_matrix(A_x)], format='csc')
+                    lb_total = np.concatenate([lb_total, np.asarray(l_x, float)])
+                    ub_total = np.concatenate([ub_total, np.full(len(l_x), np.inf)])
+                    arm_info['ex'] = (np.asarray(A_x, float), np.asarray(l_x, float), list(tag_x))
 
         # 6. OSQP solve（耦合問題先用對偶作用集法，未得解才走 OSQP；底盤問題維持封存設定）
         t0 = time.perf_counter()
@@ -2031,6 +2040,14 @@ class GMPC:
                     for b_, g_ in zip(arm_info['row_body'], r_ob_):
                         if g_ <= 1e-6:
                             arm_info['bind'][b_] = arm_info['bind'].get(b_, 0) + 1
+                ex_info = None
+                if 'ex' in arm_info:                  # 外掛列也進回傳核對：違反走既有退回路徑
+                    r_ex_ = arm_info['ex'][0] @ np.asarray(res.x)[:arm_info['nz'] + n_arm] - arm_info['ex'][1]
+                    viol = max(viol, float(np.max(-r_ex_)))
+                    ex_info = dict(rows=int(len(r_ex_)), min_res=float(r_ex_.min()), bind={})
+                    for b_, g_ in zip(arm_info['ex'][2], r_ex_):
+                        if g_ <= 1e-6:
+                            ex_info['bind'][b_] = ex_info['bind'].get(b_, 0) + 1
                 ct_info = None
                 if 'ct' in arm_info:                  # 接觸管道列也進回傳核對：違反走既有退回路徑
                     Act, rct, ec_, cc_ = arm_info['ct']
@@ -2044,6 +2061,8 @@ class GMPC:
                 arm_check = dict(max_violation=max(viol, float((qp_info or {}).get('all_rows_viol', 0.0))), finite=bool(np.isfinite(ua).all()), rows=int(arm_rows), qp=qp_info, ob_rows=int(len(arm_info['ob'][1])) if 'ob' in arm_info else 0, ob_planes=arm_info.get('planes'), ob_by_body=arm_info.get('by_body'), ob_bind=arm_info.get('bind'))
                 if ct_info is not None:
                     arm_check['ct'] = ct_info
+                if ex_info is not None:
+                    arm_check['ex'] = ex_info
             else:
                 u_arm_seq = np.zeros((N, ARM_N))
                 arm_check = dict(max_violation=float('nan'), finite=False, rows=int(arm_rows), qp=qp_info, note='底盤煞停路徑：手臂命令歸零（未求得序列）')

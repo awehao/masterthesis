@@ -98,6 +98,9 @@ sys.path.insert(0, os.path.join(HERE, 'far_dry'))
 import world_node as WN                                              # noqa: E402
 sys.path.insert(0, os.path.join(HERE, 'motm_dry'))
 from world_ahead_node import leaf_cast                               # noqa: E402
+if os.environ.get('ARM_AVOID', '0') == '1':                          # 後續研究 A：手臂動態避障（arm_avoid/arm_obst.py 包裝 GMPC.solve）；未設＝不匯入、行為與原本相同
+    from arm_avoid import arm_obst as _AA                            # noqa: E402
+    _AA.install()
 
 START = np.array([float(x) for x in os.environ.get('D2_START', '1.5,-2.8,1.5708,-0.0128,-0.0519,0.086,0.0116,-1.6249,-0.0018').split(',')], float)
 RTF = float(os.environ.get('D2_RTF', '0.3'))
