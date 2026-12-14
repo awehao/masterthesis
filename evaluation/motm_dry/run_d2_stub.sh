@@ -18,7 +18,9 @@ export D2_RTF="${D2_RTF:-0.3}" B_RTF="${D2_RTF:-0.3}" B_SWEEP_S="${B_SWEEP_S:-0.
 export D2_PLANT=isaac D2_LENIENT=0 B_APP_HO=1 B_DEADLINE_MS="${B_DEADLINE_MS:-150}" AHEAD_DIAG_DEADLINE_MS="${AHEAD_DIAG_DEADLINE_MS:-150}" CAND_STREAM="${CAND_STREAM:-0}"   # 介面替身核對：與 run_d2_isaac.sh 同設定（不寬鬆）
 if [ "${D2_LENIENT:-0}" = "1" ]; then export B_DEADLINE_MS="${B_DEADLINE_MS:-150}" AHEAD_DIAG_DEADLINE_MS="${AHEAD_DIAG_DEADLINE_MS:-150}" CAND_STREAM="${CAND_STREAM:-0}"; fi   # 寬鬆模式：先成功後驗證（期限 150 ms 牆鐘＜RTF 0.3 一拍 167 ms，物理仍不等計算）
 export DOOR_BASE_CLEAR_M=0.10 DOOR_BASE_CLEAR_PLAN_M=0.12 GRASP_TAIL_CERT=${GRASP_TAIL_CERT:-0} TAIL_CERT=${TAIL_CERT:-1} POOL_N=${POOL_N:-6} CAND_STREAM_CHUNK=${CAND_STREAM_CHUNK:-4} AHEAD_GC_FREEZE=${AHEAD_GC_FREEZE:-1} SHARED_POOL=1 DOOR_ARM_MODE="${DOOR_ARM_MODE:-qp}" DOOR_WHEEL_FRAC="${DOOR_WHEEL_FRAC:-0.95,0.75}"
-setsid taskset -c "${WORLD_CPUS:-4,12,5,13,6,14}" $PYS -u evaluation/motm_dry/world_d2_node.py "$OUT" "$TEND" > "$OUT.world.log" 2>&1 < /dev/null & PIDS+=( $! ); WPID=$!
+# 後續研究（求解過長，12/14）：WORLD_BLAS＝OpenBLAS 函式庫資料夾 ⇒ 只有控制伺服器（含 fork 出的池／停法程序）改用 OpenBLAS、單執行緒；未設＝原本的系統 BLAS
+WENV=(env); [ -n "${WORLD_BLAS:-}" ] && WENV=(env "LD_LIBRARY_PATH=$WORLD_BLAS:${LD_LIBRARY_PATH:-}" OPENBLAS_NUM_THREADS=1)
+setsid taskset -c "${WORLD_CPUS:-4,12,5,13,6,14}" "${WENV[@]}" $PYS -u evaluation/motm_dry/world_d2_node.py "$OUT" "$TEND" > "$OUT.world.log" 2>&1 < /dev/null & PIDS+=( $! ); WPID=$!
 for i in $(seq 240); do grep -q "world_ready" "$OUT.world.log" 2>/dev/null && break; kill -0 "$WPID" 2>/dev/null || { echo "世界節點提前結束"; tail -20 "$OUT.world.log"; exit 3; }; sleep 1; done
 grep -q "world_ready" "$OUT.world.log" || { echo "世界節點未就緒"; exit 3; }
 setsid taskset -c "${STUB_CPUS:-0,8,1,9}" $PYS -u evaluation/motm_dry/stub_isaac_d2.py "$OUT" "$TEND" > "$OUT.stub.log" 2>&1 < /dev/null & PIDS+=( $! )

@@ -90,7 +90,9 @@ if [ "$ok" = "1" ]; then
   if ! grep -q "velocity_smoother active" "$DIR/ros.side/lifecycle.txt" || ! grep -q "planner_server active" "$DIR/ros.side/lifecycle.txt" || ! grep -q "amcl active" "$DIR/ros.side/lifecycle.txt"; then
     say "導航節點未就緒（$(tr '\n' ';' < "$DIR/ros.side/lifecycle.txt")）⇒ 不啟動監督節點，結束模擬"; kill -TERM "${P:-$SIM}" 2>/dev/null
   else
-    setsid taskset -c "$WORLD_CPUS" $PYS -u evaluation/motm_dry/world_d2_node.py "$DIR/d2" 99999 > "$DIR/world.log" 2>&1 < /dev/null & PIDS+=( $! ); WP=$!
+    # 後續研究（求解過長，12/14）：WORLD_BLAS＝OpenBLAS 函式庫資料夾 ⇒ 只有控制伺服器（含 fork 出的池／停法程序）改用 OpenBLAS、單執行緒；未設＝原本的系統 BLAS
+    WENV=(env); [ -n "${WORLD_BLAS:-}" ] && WENV=(env "LD_LIBRARY_PATH=$WORLD_BLAS:${LD_LIBRARY_PATH:-}" OPENBLAS_NUM_THREADS=1)
+    setsid taskset -c "$WORLD_CPUS" "${WENV[@]}" $PYS -u evaluation/motm_dry/world_d2_node.py "$DIR/d2" 99999 > "$DIR/world.log" 2>&1 < /dev/null & PIDS+=( $! ); WP=$!
     for i in $(seq 180); do grep -q "world_ready" "$DIR/world.log" 2>/dev/null && break; kill -0 "$WP" 2>/dev/null || break; sleep 1; done
     if ! grep -q "world_ready" "$DIR/world.log"; then say "控制伺服器未就緒 ⇒ 結束模擬"; kill -TERM "${P:-$SIM}" 2>/dev/null; fi
     setsid taskset -c "$SUP_CPUS" $PYS -u evaluation/motm_b/b_d2_node.py "$DIR/sup" > "$DIR/sup.log" 2>&1 < /dev/null & PIDS+=( $! )

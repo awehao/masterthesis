@@ -293,6 +293,8 @@ def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
     """Goldfarb–Idnani 對偶作用集法：min ½xᵀPx＋qᵀx s.t. l ≤ Ax ≤ u（P 正定）。實驗用，尚未定版。
     耦合問題的主求解器：CBF slack 懲罰使 P 對角跨 0.2–2e8，OSQP 在作用集轉變時要數千至數萬次迭代（max 381 ms、D1 到迭代上限），本實作於該批難題 max 5.1 ms。
     回傳 (x, y, info)；x 為 None 表示未得解或未過 qp_kkt_check，一律交由 OSQP 備援，不接受可疑解。回傳 infeasible 只代表本實作未找到解，不作不可行證明。"""
+    if WB_FAST:
+        return _qp_dual_active_fast(P, q, A, l, u, tol=tol, max_steps=max_steps, deadline=deadline)
     from scipy.linalg import cho_factor, cho_solve
     Pd = P.toarray()
     try:
@@ -300,9 +302,6 @@ def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
     except np.linalg.LinAlgError:
         return None, None, dict(ok=False, why='P_not_pd', solver='gi')
     As = A.tocsr()
-    if WB_FAST:
-        As.sum_duplicates()                                           # 正規化（值不變），之後取列直接讀 CSR 陣列
-        _ip, _ix, _dv, _nc = As.indptr, As.indices, As.data, As.shape[1]
     x = -cho_solve(cf, q)
     act, sgn, Nr, PiN, mu = [], [], [], [], np.zeros(0)
     Minv, Mm, n_upd = None, None, 0
@@ -315,10 +314,7 @@ def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
         if max(vl[il], vu[iu]) <= tol:
             break
         i, sg = (il, 1.0) if vl[il] >= vu[iu] else (iu, -1.0)         # 列寫成 n·x ≥ b
-        if WB_FAST:
-            n = np.zeros(_nc); n[_ix[_ip[i]:_ip[i + 1]]] = _dv[_ip[i]:_ip[i + 1]]; n = sg * n
-        else:
-            n = sg * np.asarray(As[i].todense()).ravel()
+        n = sg * np.asarray(As[i].todense()).ravel()
         b = sg * (l[i] if sg > 0 else u[i])
         Hn = cho_solve(cf, n)
         up = 0.0
@@ -394,6 +390,146 @@ def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
     ck = qp_kkt_check(P, q, A, l, u, x, y)
     if not ck['ok'] and act:                            # 作用集固定做殘差精修：剛性座標（P 對角 1e8）上 x 差 1e-8 就是站立性殘差 1；不改作用集、不放寬驗收
         N_ = np.array(Nr)
+        b_ = np.array([sg * (l[i] if sg > 0 else u[i]) for i, sg in zip(act, sgn)])
+        S_ = N_ @ cho_solve(cf, N_.T)
+        for _ in range(3):
+            rd, rp = Pd @ x + q - N_.T @ mu, N_ @ x - b_
+            dm = np.linalg.lstsq(S_, N_ @ cho_solve(cf, rd) - rp, rcond=None)[0]
+            x = x + cho_solve(cf, N_.T @ dm - rd)
+            mu = mu + dm
+        y = np.zeros(A.shape[0])
+        for i, sg, m in zip(act, sgn, mu):
+            y[i] = -sg * m
+        ck = qp_kkt_check(P, q, A, l, u, x, y)
+    if not ck['ok']:
+        return None, None, dict(ck, ok=False, why='verify:' + str(ck['why']), steps=step, solver='gi')
+    return x, y, dict(ck, steps=step, n_active=len(act), solver='gi')
+
+
+def _qp_dual_active_fast(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
+    """qp_dual_active 的同式版本（WB_FAST）：迭代、分支、每一個浮點運算與原函式相同，只改資料搬移——
+    作用列與 P⁻¹nᵀ 放預配置緩衝（取前 k 列的視圖與原本 np.array(清單) 同形狀同記憶體排列）、取列直接讀 CSR、
+    np.block 改預配置填值、cho_solve 改直接呼叫同一個 LAPACK potrs（省輸入檢查）、比值檢驗向量化（同樣取第一個最小值）。"""
+    from scipy.linalg import cho_factor, cho_solve
+    from scipy.linalg.lapack import dpotrs
+    Pd = P.toarray()
+    try:
+        cf = cho_factor(Pd)
+    except np.linalg.LinAlgError:
+        return None, None, dict(ok=False, why='P_not_pd', solver='gi')
+    c_f, low_f = cf
+
+    def _cs(b_):
+        x_, info_ = dpotrs(c_f, b_, lower=low_f, overwrite_b=False)
+        if info_ != 0:
+            raise ValueError('potrs info %d' % info_)
+        return x_
+    As = A.tocsr()
+    As.sum_duplicates()
+    ip_, ix_, dv_ = As.indptr, As.indices, As.data
+    nc = As.shape[1]
+    x = -_cs(q)
+    act, sgn, mu = [], [], np.zeros(0)
+    cap = nc + 8
+    Nb, Pb = np.empty((cap, nc)), np.empty((cap, nc))
+    Minv, Mm, n_upd = None, None, 0
+    for step in range(max_steps):
+        if deadline is not None and time.perf_counter() > deadline:
+            return None, None, dict(ok=False, why='time_budget', steps=step, solver='gi')
+        z = As @ x
+        vl, vu = l - z, z - u
+        il, iu = int(np.argmax(vl)), int(np.argmax(vu))
+        if max(vl[il], vu[iu]) <= tol:
+            break
+        i, sg = (il, 1.0) if vl[il] >= vu[iu] else (iu, -1.0)
+        row_ = np.zeros(nc); row_[ix_[ip_[i]:ip_[i + 1]]] = dv_[ip_[i]:ip_[i + 1]]
+        n = sg * row_
+        b = sg * (l[i] if sg > 0 else u[i])
+        Hn = _cs(n)
+        up = 0.0
+        while True:
+            k = len(act)
+            if k and GI_INC:
+                N_, Pi = Nb[:k], Pb[:k].T
+                if Minv is None or Minv.shape[0] != k or Mm is None or Mm.shape[0] != k:
+                    Mm = N_ @ Pi
+                    try:
+                        Minv = np.linalg.inv(Mm)
+                    except np.linalg.LinAlgError:
+                        return None, None, dict(ok=False, why='singular', steps=step, solver='gi')
+                bb = N_ @ Hn
+                r = Minv @ bb
+                for _ in range(2):
+                    r = r + Minv @ (bb - Mm @ r)
+                if not np.isfinite(r).all():
+                    Minv = Mm = None
+                    try:
+                        r = np.linalg.solve(N_ @ Pi, bb)
+                    except np.linalg.LinAlgError:
+                        return None, None, dict(ok=False, why='singular', steps=step, solver='gi')
+                zd = Hn - Pi @ r
+            elif k:
+                N_, Pi = Nb[:k], Pb[:k].T
+                try:
+                    r = np.linalg.solve(N_ @ Pi, N_ @ Hn)
+                except np.linalg.LinAlgError:
+                    return None, None, dict(ok=False, why='singular', steps=step, solver='gi')
+                zd = Hn - Pi @ r
+            else:
+                r, zd = np.zeros(0), Hn
+            nz = float(n @ zd)
+            t2 = (b - float(n @ x)) / nz if nz > 1e-12 * float(n @ Hn) else float('inf')
+            t1, drop = float('inf'), None
+            r_tol = 1e-12 * max(float(np.abs(r).max()), 1e-300) if r.size else 0.0
+            if r.size:
+                ok_ = r > r_tol
+                if ok_.any():
+                    with np.errstate(divide='ignore', invalid='ignore'):
+                        rat_ = np.where(ok_, mu / np.where(ok_, r, 1.0), np.inf)
+                    rat_ = np.where(rat_ < np.inf, rat_, np.inf)       # 原迴圈：NaN／+inf 比值永不被選（嚴格小於 t1＝inf）
+                    j_ = int(np.argmin(rat_))
+                    if rat_[j_] < np.inf:
+                        t1, drop = mu[j_] / r[j_], j_
+            t = min(t1, t2)
+            if not np.isfinite(t):
+                return None, None, dict(ok=False, why='infeasible', steps=step, solver='gi')
+            if np.isfinite(t2):
+                x = x + t * zd
+            mu = mu - t * r
+            up += t
+            if t2 <= t1:
+                if GI_INC:
+                    c_ = Nb[:k] @ Hn if k else np.zeros(0)
+                    d_ = float(n @ Hn)
+                    Minv = _gi_inv_add(Minv, c_, d_, n_upd)
+                    if Mm is not None and Mm.shape[0] == k and k:
+                        Mn_ = np.empty((k + 1, k + 1)); Mn_[:k, :k] = Mm; Mn_[:k, k] = c_; Mn_[k, :k] = c_; Mn_[k, k] = d_
+                        Mm = Mn_
+                    else:
+                        Mm = None
+                    n_upd += 1
+                if k >= Nb.shape[0]:
+                    Nb = np.vstack([Nb, np.empty_like(Nb)]); Pb = np.vstack([Pb, np.empty_like(Pb)])
+                act.append(i); sgn.append(sg); Nb[k] = n; Pb[k] = Hn; mu = np.r_[mu, up]
+                break
+            if GI_INC:
+                Minv = _gi_inv_drop(Minv, drop, n_upd)
+                if Mm is not None and Mm.shape[0] == k:
+                    kp_ = np.r_[0:drop, drop + 1:Mm.shape[0]]
+                    Mm = Mm[np.ix_(kp_, kp_)]
+                else:
+                    Mm = None
+                n_upd += 1
+            act.pop(drop); sgn.pop(drop); mu = np.delete(mu, drop)
+            Nb[drop:k - 1] = Nb[drop + 1:k].copy(); Pb[drop:k - 1] = Pb[drop + 1:k].copy()
+    else:
+        return None, None, dict(ok=False, why='steps', steps=max_steps, solver='gi')
+    y = np.zeros(A.shape[0])
+    for i, sg, m in zip(act, sgn, mu):
+        y[i] = -sg * m
+    ck = qp_kkt_check(P, q, A, l, u, x, y)
+    if not ck['ok'] and act:
+        N_ = Nb[:len(act)].copy()
         b_ = np.array([sg * (l[i] if sg > 0 else u[i]) for i, sg in zip(act, sgn)])
         S_ = N_ @ cho_solve(cf, N_.T)
         for _ in range(3):
