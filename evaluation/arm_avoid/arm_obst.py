@@ -27,7 +27,7 @@ LINKS = tuple(x for x in os.environ.get('ARM_AVOID_LINKS', 'link3,link4,link5').
 FURN_SKIP = float(os.environ.get('ARM_AVOID_FURN_SKIP', '0.15'))
 SLOPE, D_ACT, STRIDE = 0.5, 0.60, 2
 MODE = os.environ.get('ARM_AVOID_MODE', 'cyl')                 # cyl＝逐步預測圓柱列（外掛列）；box＝時域掃掠箱（既有 body_obst，單拍核對會無解，僅留對照）
-GAMMA = float(os.environ.get('ARM_AVOID_GAMMA', '0.2'))        # 離散時間 CBF 衰減率（每步）：h_k ≥ (1−γ)^(k+1)·h_now，h＝淨空−D
+GAMMA = float(os.environ.get('ARM_AVOID_GAMMA', '0.1'))        # 離散時間 CBF 衰減率（每步）：h_k ≥ (1−γ)^(k+1)·h_now，h＝淨空−D
 PRUNE = float(os.environ.get('ARM_AVOID_PRUNE', '0.15'))       # 名目淨空比下界大超過此值的列不加
 R_ACT = float(os.environ.get('ARM_AVOID_R_ACT', '1.6'))        # 障礙中心離底盤超過此距離不考慮
 LOG = os.environ.get('ARM_AVOID_LOG')
@@ -129,27 +129,83 @@ def _bodies(K):
     return [('link_tcp', 'grip', _grip_corners(K))] + [(n_, n_, _link_aabb(n_)) for n_ in LINKS]
 
 
-def extra_rows(obstacles, X_now, q_arm, K):
-    """逐步預測圓柱列：第 k 步（狀態在 (k+1)·dt）手臂各點到行人預測中心的水平距離 − 半徑 ≥ d_k。
+class _Cyl:
+    """直立圓柱（行人等動態障礙）：水平距離；中心等速預測。"""
+    def __init__(self, c, v, r):
+        self.c, self.v, self.r = np.asarray(c, float), np.asarray(v, float), float(r)
+
+    def mg(self, p, t):
+        d = p[:2] - (self.c + self.v * t)
+        dist = float(np.linalg.norm(d))
+        if dist < 1e-6:
+            return None
+        return dist - self.r, np.r_[d / dist, 0.0]
+
+
+class _Box:
+    """靜態有向箱（桌上雜物、層板等手臂高度障礙）：三維有號距離與梯度（世界座標）。"""
+    def __init__(self, c, half, R=None):
+        self.c, self.h = np.asarray(c, float), np.asarray(half, float)
+        self.R = np.eye(3) if R is None else np.asarray(R, float)
+
+    def mg(self, p, t):
+        pl = self.R.T @ (p - self.c)
+        dd = np.abs(pl) - self.h
+        out = np.maximum(dd, 0.0)
+        no = float(np.linalg.norm(out))
+        if no > 1e-9:
+            g = np.sign(pl) * out / no
+            return no, self.R @ g
+        a = int(np.argmax(dd))                                  # 在箱內：最淺的面
+        g = np.zeros(3); g[a] = 1.0 if pl[a] >= 0 else -1.0
+        return float(dd[a]), self.R @ g
+
+
+def static_boxes():
+    """ARM_AVOID_BOXES＝json 檔：[{"c":[x,y,z],"s":[sx,sy,sz],"yaw":deg}, ...]（模擬中用真值；三維光達接上後由量測產生）。"""
+    path = os.environ.get('ARM_AVOID_BOXES')
+    if not path:
+        return []
+    out = []
+    for b in json.load(open(path)):
+        y = math.radians(float(b.get('yaw', 0.0)))
+        R = np.array([[math.cos(y), -math.sin(y), 0.0], [math.sin(y), math.cos(y), 0.0], [0.0, 0.0, 1.0]])
+        out.append(_Box(b['c'], np.asarray(b['s'], float) / 2.0, R))
+    return out
+
+
+_STATIC = None
+
+
+def extra_rows(obstacles, X_now, q_arm, K, boxes=None):
+    """逐步預測障礙列：第 k 步（狀態在 (k+1)·dt）手臂各本體到障礙的淨空 ≥ d_k。
+    動態障礙＝直立圓柱（水平距離、等速預測中心）；靜態障礙＝有向箱（三維有號距離）。
     離散時間 CBF：h_k ≥ (1−γ)^(k+1)·h_now，h＝淨空−D_BODY；h_now≥0 時允許以有界速率接近邊界，h_now<0 時要求指數恢復（不要求瞬間跳出）。
-    回傳 (函式, 目前最小淨空)；沒有鄰近動態障礙回 (None, None)。"""
+    每個本體、每步、每個障礙只取名目最近的角點一列。回傳 (函式, 目前最小淨空)；附近沒有障礙回 (None, None)。"""
+    global _STATIC
+    if boxes is None:
+        if _STATIC is None:
+            _STATIC = static_boxes()
+        boxes = _STATIC
     p0 = np.asarray(X_now[:2, 2], float)
-    obs = [o for o in dyn_obstacles(obstacles) if float(np.linalg.norm(o[0] - p0)) - o[2] < R_ACT]
+    obs = [_Cyl(c, v, r) for c, v, r in dyn_obstacles(obstacles) if float(np.linalg.norm(c - p0)) - r < R_ACT]
+    obs += [b for b in boxes if float(np.linalg.norm(b.c[:2] - p0)) - float(np.linalg.norm(b.h[:2])) < R_ACT]
     if not obs:
         return None, None
     import gmpc_wb_ramp as GW                                   # 住宅任務全身求解核心（gmpc_wb.py 的版本化複本；封存原檔不動）
     th = math.atan2(X_now[1, 0], X_now[0, 0])
     q_now = np.r_[p0, th, np.asarray(q_arm, float)]
     bodies = _bodies(K)
-    m_now = {}
+    m_body = {}
     for link, name, pts in bodies:
         T, J = GW.FastChain.of(K, link).fk_jac(q_now)
-        for i_p, off in enumerate(pts):
-            pw, _ = GW.point_jac(T, J, off)
-            for j_o, (c, v, r) in enumerate(obs):
-                m_now[(name, i_p, j_o)] = float(np.linalg.norm(pw[:2] - c)) - r
-    m_min = min(m_now.values())
-    m_body = {(name, j_o): min(v_ for (nm_, _, jo_), v_ in m_now.items() if nm_ == name and jo_ == j_o) for _, name, _ in bodies for j_o in range(len(obs))}
+        P = [GW.point_jac(T, J, off)[0] for off in pts]
+        for j_o, o in enumerate(obs):
+            ms = [mg[0] for mg in (o.mg(p, 0.0) for p in P) if mg is not None]
+            m_body[(name, j_o)] = min(ms) if ms else D_ACT
+    m_min = min(m_body.values())
+    if m_min > D_ACT + 0.5:                                     # 全部很遠：不加列
+        return None, None
 
     def build(ctx):
         N, n, nz, n_arm, Nm = ctx['N'], ctx['n'], ctx['nz'], ctx['n_arm'], ctx['Nm']
@@ -164,25 +220,21 @@ def extra_rows(obstacles, X_now, q_arm, K):
             for link, name, pts in bodies:
                 T, J = ctx['FastChain'].of(ctx['K'], link).fk_jac(qf)
                 PJ = [ctx['point_jac'](T, J, off) for off in pts]
-                for j_o, (c, v, r) in enumerate(obs):
-                    ck = c + v * tk
-                    # 每個本體、每步、每個障礙只取名目最近的角點一列（列數 ÷8；求解時間）
+                for j_o, o in enumerate(obs):
                     dk = D_BODY + (1.0 - GAMMA) ** (k + 1) * (m_body[(name, j_o)] - D_BODY)   # 目前淨空取該本體最近角點（每步選的角點可不同；保守）
                     best = None
                     for pw, Jp in PJ:
-                        d = pw[:2] - ck
-                        dist = float(np.linalg.norm(d))
-                        mnom = dist - r
-                        if dist < 1e-6:
+                        mg = o.mg(pw, tk)
+                        if mg is None:
                             continue
-                        if best is None or dk - mnom > best[0]:
-                            best = (dk - mnom, d / dist, Jp, mnom)
+                        if best is None or dk - mg[0] > best[0]:
+                            best = (dk - mg[0], mg[1], Jp, mg[0])
                     if best is None or best[0] < -PRUNE:
                         continue
                     _, nv, Jp, mnom = best
                     row = np.zeros(nz + n_arm)
-                    row[:Nm] = nv @ Jp[:2, :3] @ BG
-                    row[nz:] = nv @ Jp[:2, 3:] @ Mk
+                    row[:Nm] = nv @ Jp[:, :3] @ BG
+                    row[nz:] = nv @ Jp[:, 3:] @ Mk
                     rows.append(row); ls.append(dk - mnom + float(row[nz:] @ U0)); tags.append(name)
         if not rows:
             return None, [], []
@@ -212,6 +264,8 @@ def install():
         if arm is None or arm.get('mode') != 'active' or arm.get('_inner') or arm.get('body_obst') is not None:
             return orig(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, **kw)
         STATS['calls'] += 1
+        if STATS['calls'] % 200 == 1:                              # 定期記呼叫數：區分「有掛上但附近沒障礙」與「沒掛上」
+            _write(dict(what='stats', t=round(time.time(), 1), **STATS))
         t0 = time.perf_counter()
         p = X_now[:2, 2]
         if MODE == 'box':
