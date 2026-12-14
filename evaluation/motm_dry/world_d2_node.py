@@ -39,6 +39,7 @@ PARK_TOL_M_W, PARK_TOL_YAW_W = float(os.environ.get('PARK_TOL_M', '0.03')), floa
 PARK_SETTLE_S_W, PARK_WAIT_MAX_S_W = float(os.environ.get('PARK_SETTLE_S', '0.3')), float(os.environ.get('PARK_WAIT_MAX_S', '12.0'))
 FS_PRED_GOAL = os.environ.get('D2_FS_PRED_GOAL', '1') == '1'         # 首段預測底盤＝接近封包的抓取底盤位（停止）
 FS_RETRY_LEAD = float(os.environ.get('D2_FS_RETRY_LEAD', '0.5'))
+FS_ASYNC_IK = os.environ.get('D2_FS_ASYNC_IK', '0') == '1'           # 12/14 求解過長：首段預測 IK 在規劃程序算（主迴圈不同步卡住）；預設關＝原路徑
 FS_RETRY_MAX = int(os.environ.get('D2_FS_RETRY_MAX', '3'))   # 首段重送：預計結果可用所需模擬時間（RTF 0.2 下規劃約 1 s 牆鐘＝0.2 s 模擬，留餘量）
 R_REM = int(os.environ.get('D2_R_REM', str(D_STEPS - NPH)))   # 放行收到後到執行器套用的剩餘延遲（步）：總延遲 D＝安全鏈一個 GUARD 週期（NPH）＋剩餘
 REL_EXEC = os.environ.get('D2_REL_EXEC', '1') == '1'          # B（Codex 150510）：執行與預測用安全鏈實際放行值
@@ -482,6 +483,13 @@ class WorldD2(Node):
                 r = FSP.poll()
                 if r is not None:
                     rid, Xd, feas, failed, fin, wall, info = r
+                    if self.fs.get('async_ik') and isinstance(info, dict) and info.get('pred_ik_fail'):   # 非同步預測 IK 失敗：同原路徑（不重送、記 first_segment_pred_ik_fail）
+                        self.fs = dict(pending=False, feasible=False, failed=['pred_ik'], info=dict(why=info.get('why'), ik_res_m=info.get('ik_res_m')), t_req=self.fs['t_req'], t_ready_rel=self.fs['t_ready_rel'], async_ik=True)
+                        self.ev('first_segment_pred_ik_fail', ik_res_m=round(float(info.get('ik_res_m') or 9.0), 5), async_ik=True)
+                        r = None
+                    elif self.fs.get('async_ik') and isinstance(info, dict) and info.get('x_pred') is not None:
+                        self.fs['x_pred'] = np.asarray(info.pop('x_pred'), float)
+                if r is not None:
                     self.fs.update(pending=False, feasible=bool(feas), wall_s=round(wall, 3), t_done=round(self.t, 3), failed=failed, info=info)
                     self.ev('first_segment_result', feasible=bool(feas), wall_s=round(wall, 3), t_avail_rel=round(self.t - self.t_h, 3), failed=failed)
                     if not feas and getattr(self, 'fs_retries', 0) < FS_RETRY_MAX and getattr(self, 'fs_plan', None) is not None:   # 首段不可行 ⇒ 以最新狀態重送（最多 FS_RETRY_MAX 次；s34 r2 第一次重送時手臂仍在接近）；READY 預測自重送時刻起算；sigma_ok 等條件不放寬
@@ -757,6 +765,15 @@ class WorldD2(Node):
         if bg_ is not None and t_rel_now > 0.0:                      # Howard 11/25「車到 TCP 到」：接近提早到 1.0 m、底盤 0.26 m/s 時送首段，直線外推過頭 0.5 m ⇒ 預測 IK 殘差 4.9 cm（第 133 趟）⇒ 預測＝底盤停在抓取底盤位（同一控制器等減速收斂到此）、速度 0
             b_pred = np.asarray(bg_, float)[:3].copy(); vw_ = np.zeros(2)
         Tg_ = T_at(T_ref, float(os.environ.get('B_S_FINAL', '0.0015')))   # Codex 192427：首段預測用與接近目標相同的名目抓姿（含深度留量）
+        if FS_ASYNC_IK:                                              # 12/14 求解過長：預測 IK 搬到首段規劃程序（同一段程式、同一組輸入）；主程序只送快照，不再同步卡 47–53 ms（542／419 晚到收尾）
+            T_HE_pred = np.linalg.inv(T_ref) @ Tg_
+            W_.set_model(phi0=phi_b, finger_q=FQ)                    # 主程序模型狀態與原路徑相同（量測用 clear_door）
+            FSP.submit(1, dict(pred=dict(q=np.asarray(q, float).copy(), b_pred=np.asarray(b_pred, float).copy(), vw=np.asarray(vw_, float).copy(), Tg=Tg_),
+                               T_WH0=T_ref, T_HE=T_HE_pred, x0=None, v0=None, H=H, goal=GOAL, fq=FQ, phi_model=phi_b, try_final=False))
+            self.fs = dict(pending=True, T_plan=T_ref, T_HE_pred=T_HE_pred, x_pred=None, t_ready_rel=t_ready_rel, t_req=round(self.t, 3), async_ik=True)
+            fp['pending_submit'] = False
+            self.ev('first_segment_request', t_rel=round(t_rel_now, 3), async_ik=True)
+            return
         qa_pred, res_ = None, 9.0
         for seed0 in (q[3:], np.array([-0.354, -0.088, 1.435, -1.421, -0.358, -0.157])):   # 預測底盤離目前較遠：底盤分段前推、逐步接續種子（c30：一步解殘差 3.1 cm）
             qa_ = np.asarray(seed0, float).copy()

@@ -37,6 +37,30 @@ def _serve(conn):
         rid, sn = msg
         t0 = time.perf_counter()
         try:
+            pr, x_pred_ = sn.get('pred'), None
+            if pr is not None:                                        # 12/14 D2_FS_ASYNC_IK：首段預測 IK 在本程序算（與 world_d2_node.submit_first 原路徑同一段程式、同一組輸入）
+                import door_ahead_case as CASE                       # fork 前主程序已載入 ⇒ 不重算模組
+                q_, b_pred, vw_, Tg_ = np.asarray(pr['q'], float), np.asarray(pr['b_pred'], float), np.asarray(pr['vw'], float), np.asarray(pr['Tg'], float)
+                qa_pred, res_ = None, 9.0
+                for seed0 in (q_[3:], np.array([-0.354, -0.088, 1.435, -1.421, -0.358, -0.157])):
+                    qa_ = np.asarray(seed0, float).copy()
+                    for f_ in np.linspace(0.0, 1.0, 7)[1:]:
+                        qa_ = CASE.ik(q_[:3] + f_ * (b_pred - q_[:3]), Tg_, qa_)
+                    r_ = float(np.linalg.norm(CASE.K.fk(np.r_[b_pred, qa_], 'link_tcp')[:3, 3] - Tg_[:3, 3]))
+                    if r_ < res_:
+                        qa_pred, res_ = qa_, r_
+                    if r_ < 1e-6:
+                        break
+                x_pred_ = np.r_[b_pred, qa_pred, sn['phi_model']]
+                WB.set_model(phi0=sn['phi_model'], finger_q=sn['fq'])
+                try:
+                    hp = WB.DoorWBOpt(sn['T_WH0'], np.eye(4), x_pred_, sn['goal'], N=2, dt=0.2, T_HE=sn['T_HE'], project_start=False)
+                except ValueError as e_:
+                    conn.send((rid, None, False, ['pred_ik'], False, time.perf_counter() - t0, dict(pred_ik_fail=True, why=str(e_)[:120], ik_res_m=res_)))
+                    continue
+                v_pred = np.r_[vw_, 0.0, hp.closure_velocity(x_pred_, np.r_[vw_, 0.0], 0.0), 0.0]
+                sn = dict(sn, x0=x_pred_, v0=v_pred)
+                ik_ms = (time.perf_counter() - t0) * 1e3
             WB.set_model(phi0=sn['phi_model'], finger_q=sn['fq'])
             out, fin, warm_used = None, False, None
             if sn.get('try_final', True):
@@ -59,7 +83,10 @@ def _serve(conn):
                     out = P2.plan_seg(sn['T_WH0'], sn['T_HE'], sn['x0'], sn['v0'], sn['H'], sn['goal'], sn['fq'], sn['phi_model'])
                     warm_used = False
             Xd, h, _ = out[0].dense_reference(4)
-            conn.send((rid, Xd, bool(out[2]['feasible']), out[2]['failed'], fin, time.perf_counter() - t0, dict(warm_used=warm_used, why=out[1]['why'], iters=out[1]['iters'], phi_end_deg=out[2]['phi_end_deg'], min_clear=out[2]['min_clear_m'])))
+            inf_ = dict(warm_used=warm_used, why=out[1]['why'], iters=out[1]['iters'], phi_end_deg=out[2]['phi_end_deg'], min_clear=out[2]['min_clear_m'])
+            if x_pred_ is not None:
+                inf_.update(x_pred=x_pred_.tolist(), ik_ms=round(ik_ms, 2))
+            conn.send((rid, Xd, bool(out[2]['feasible']), out[2]['failed'], fin, time.perf_counter() - t0, inf_))
         except Exception as e:                                        # noqa: BLE001
             conn.send((rid, None, False, ['exception:' + repr(e)[:200]], False, time.perf_counter() - t0, None))
 
