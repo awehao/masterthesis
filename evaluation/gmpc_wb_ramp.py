@@ -126,6 +126,46 @@ class FastChain:
                 self.steps.append((pend, ax / (np.linalg.norm(ax) if j.jtype != 'prismatic' else 1.0), ax, j.jtype, K.dof_names.index(jn)))
                 pend = np.eye(4)
         self.tail = pend
+        self.steps_fast = []                            # WB_FAST：每個關節的 Rodrigues 常數（K_、K_²）預算；值與 fk_jac 逐拍現算的相同
+        for O, k, ax, jt, i in self.steps:
+            K_ = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]])
+            self.steps_fast.append((O, O[:3, :3], O[:3, 3], ax, jt == 'prismatic', i, K_, K_ @ K_))
+
+    def fk_jac_batch(self, Q):
+        """WB_FAST：多個構型一次算（Q：(M, n)）⇒ T (M,4,4)、J (M,6,n)。與逐一 fk_jac 同式，差異只有浮點捨入。"""
+        Q = np.asarray(Q, float)
+        M = Q.shape[0]
+        R = np.broadcast_to(np.eye(3), (M, 3, 3)).copy()
+        p = np.zeros((M, 3))
+        cols = []
+        for O, RO, pO, ax, pri, i, K_, K2 in self.steps_fast:
+            Rj = R @ RO
+            pj = np.einsum('mij,j->mi', R, pO) + p
+            axw = Rj @ ax
+            cols.append((i, pri, axw, pj))
+            if pri:
+                p = np.einsum('mij,mj->mi', Rj, ax[None, :] * Q[:, i:i + 1]) + pj
+                R = Rj
+            else:
+                sn, cs = np.sin(Q[:, i]), np.cos(Q[:, i])
+                Bm = np.eye(3)[None] + (sn[:, None, None] * K_[None] + (1.0 - cs)[:, None, None] * K2[None])
+                R = Rj @ Bm
+                p = pj
+        T = np.zeros((M, 4, 4)); T[:, 3, 3] = 1.0
+        T[:, :3, :3] = R @ self.tail[:3, :3]
+        T[:, :3, 3] = np.einsum('mij,j->mi', R, self.tail[:3, 3]) + p
+        pe = T[:, :3, 3]
+        J = np.zeros((M, 6, self.n))
+        for i, pri, a, pp in cols:
+            if pri:
+                J[:, :3, i] = a
+            else:
+                r = pe - pp
+                J[:, 0, i] = a[:, 1] * r[:, 2] - a[:, 2] * r[:, 1]
+                J[:, 1, i] = a[:, 2] * r[:, 0] - a[:, 0] * r[:, 2]
+                J[:, 2, i] = a[:, 0] * r[:, 1] - a[:, 1] * r[:, 0]
+                J[:, 3:, i] = a
+        return T, J
 
     def fk_jac(self, q):
         T = np.eye(4)
@@ -195,6 +235,24 @@ SLOW_QP_MS = float(os.environ.get('GMPC_SLOW_QP_MS', '100'))         # 慢成功
 
 GI_INC = os.environ.get('GMPC_GI_INC', '1') == '1'
 GI_REFRESH = 64                                                       # 每隔幾次增量更新改回直接求反（控制累積誤差）
+# （後續研究：求解過長，2026-12-14；預設 0＝原程式逐行不變）同一個 QP 的較快組裝／求解路徑：
+#   運動鏈常數預算、手臂平滑項用快取的 DᵀD、TCP 代價一次矩陣乘、GI 取列不經稀疏切片、OSQP 建構的演算法檢查快取。
+#   只改計算方式不改問題；與原路徑的差異只有浮點捨入（solve_speed/replay.py 對實跑擷取逐筆核對狀態、退回原因與解）。
+WB_FAST = os.environ.get('WB_FAST', '0') == '1'
+WB_PAR = os.environ.get('WB_PAR', '0') == '1'                        # hold 底盤問題與耦合問題並行（見 GMPC.solve 外層）
+_DTD_CACHE = {}
+_HOLD_POOL = []
+
+
+def _hold_pool():
+    if not _HOLD_POOL:
+        import concurrent.futures as _cf
+        _HOLD_POOL.append(_cf.ThreadPoolExecutor(max_workers=1, thread_name_prefix='gmpc_hold'))
+    return _HOLD_POOL[0]
+if WB_FAST:                                                           # OSQP() 每次建構都重新嘗試匯入 cuda／mkl 版（失敗的匯入不被快取，ROS 的長 sys.path 每次全掃）⇒ 預設演算法只判一次，選到的演算法不變
+    import osqp.interface as _OI
+    _OSQP_ALG = _OI.default_algebra()
+    _OI.default_algebra = lambda: _OSQP_ALG
 
 
 def _gi_inv_add(Minv, c, d, n_upd):
@@ -242,6 +300,9 @@ def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
     except np.linalg.LinAlgError:
         return None, None, dict(ok=False, why='P_not_pd', solver='gi')
     As = A.tocsr()
+    if WB_FAST:
+        As.sum_duplicates()                                           # 正規化（值不變），之後取列直接讀 CSR 陣列
+        _ip, _ix, _dv, _nc = As.indptr, As.indices, As.data, As.shape[1]
     x = -cho_solve(cf, q)
     act, sgn, Nr, PiN, mu = [], [], [], [], np.zeros(0)
     Minv, Mm, n_upd = None, None, 0
@@ -254,7 +315,10 @@ def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
         if max(vl[il], vu[iu]) <= tol:
             break
         i, sg = (il, 1.0) if vl[il] >= vu[iu] else (iu, -1.0)         # 列寫成 n·x ≥ b
-        n = sg * np.asarray(As[i].todense()).ravel()
+        if WB_FAST:
+            n = np.zeros(_nc); n[_ix[_ip[i]:_ip[i + 1]]] = _dv[_ip[i]:_ip[i + 1]]; n = sg * n
+        else:
+            n = sg * np.asarray(As[i].todense()).ravel()
         b = sg * (l[i] if sg > 0 else u[i])
         Hn = cho_solve(cf, n)
         up = 0.0
@@ -386,6 +450,45 @@ def _pose_from_err(X_ref, e):
     from ammr_wholebody_mpc.se2 import exp_
     X = X_ref @ exp_(e)
     return np.array([X[0, 2], X[1, 2], math.atan2(X[1, 0], X[0, 0])])
+
+
+def _pose_from_err_batch(Xr, E):
+    """WB_FAST：_pose_from_err 的批次版（Xr：(M,3,3) 參考位姿、E：(M,3) 誤差）⇒ (M,3)。SE(2) exp 同 se2.exp_（含小角泰勒分支）。"""
+    vx, vy, w = E[:, 0], E[:, 1], E[:, 2]
+    s, c = np.sin(w), np.cos(w)
+    small = np.abs(w) < 1e-8                                          # se2._SMALL
+    ws = np.where(small, 1.0, w)
+    a = np.where(small, 1.0, s / ws)
+    b = np.where(small, w / 2.0, (1.0 - c) / ws)
+    px, py = a * vx - b * vy, b * vx + a * vy                         # V(w)·(vx, vy)：V＝[[a, −b], [b, a]]
+    X00 = Xr[:, 0, 0] * c + Xr[:, 0, 1] * s
+    X10 = Xr[:, 1, 0] * c + Xr[:, 1, 1] * s
+    X02 = Xr[:, 0, 0] * px + Xr[:, 0, 1] * py + Xr[:, 0, 2]
+    X12 = Xr[:, 1, 0] * px + Xr[:, 1, 1] * py + Xr[:, 1, 2]
+    return np.stack([X02, X12, np.arctan2(X10, X00)], axis=1)
+
+
+def _pose_jac_batch(Xr, E, h=1e-7):
+    """WB_FAST：_pose_jac 的批次版（同一中央差分、θ 差取 wrap）⇒ (M,3,3)。"""
+    M = E.shape[0]
+    J = np.zeros((M, 3, 3))
+    for i in range(3):
+        d = np.zeros(3); d[i] = h
+        dd = _pose_from_err_batch(Xr, E + d) - _pose_from_err_batch(Xr, E - d)
+        dd[:, 2] = np.arctan2(np.sin(dd[:, 2]), np.cos(dd[:, 2]))
+        J[:, :, i] = dd / (2 * h)
+    return J
+
+
+def _rot_err_world_batch(Rc, Rd):
+    """WB_FAST：_rot_err_world 的批次版 ⇒ (M,3)。"""
+    Re = np.swapaxes(Rc, 1, 2) @ Rd
+    c = np.clip((np.trace(Re, axis1=1, axis2=2) - 1.0) * 0.5, -1.0, 1.0)
+    th = np.arccos(c)
+    small = th < 1e-9
+    f = np.where(small, 0.0, th / (2.0 * np.sin(np.where(small, 1.0, th))))
+    w = np.stack([Re[:, 2, 1] - Re[:, 1, 2], Re[:, 0, 2] - Re[:, 2, 0], Re[:, 1, 0] - Re[:, 0, 1]], axis=1) * f[:, None]
+    return np.einsum('mij,mj->mi', Rc, w)
 
 
 def _pose_jac(X_ref, e, h=1e-7):
@@ -1473,7 +1576,16 @@ class GMPC:
             #   底盤不可行（煞停）⇒ 照封存版煞停、手臂歸零；耦合問題未完全收斂（status ≠ solved）⇒ 退回 hold 底盤解、手臂保持。
             #   動機：硬 k0 過近案封存版判 primal infeasible 煞停，耦合問題卻在迭代上限回傳朝障礙前進的命令（CBF 殘差 −0.55）。
             import dataclasses as _dc
-            r_hold = self.solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm={'mode': 'hold'}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
+            par_ = WB_PAR and not arm.get('body_obst')
+            if par_:                                                  # WB_PAR：hold 問題在背景執行緒（OSQP 求解時釋放 GIL）與耦合問題同時算；兩者互不依賴，取用順序與判定同下方原流程
+                fut_ = _hold_pool().submit(self.solve, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm={'mode': 'hold'}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
+                try:
+                    r_par, e_par = self.solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm=dict(arm, _inner=True), xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows), None
+                except Exception as e_:                               # noqa: BLE001  耦合問題的例外延到 hold 判定之後才拋（原流程 hold 煞停時根本不解耦合問題）
+                    r_par, e_par = None, e_
+                r_hold = fut_.result()
+            else:
+                r_hold = self.solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm={'mode': 'hold'}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
             N_ = self.cfg.N
             def _fb(why, coupled_status=None, qp=None):
                 U_s, ck = arm_stop_sequence(arm, N_, self.cfg.dt)
@@ -1488,7 +1600,12 @@ class GMPC:
             bo0 = arm.get('body_obst')
             pref = bool(bo0) and bo0.get('face_rule') == 'pref'
             arm_i = dict(arm, _inner=True, body_obst=dict(bo0, face_stage='primary', _picks={})) if pref else dict(arm, _inner=True)
-            r = self.solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm=arm_i, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
+            if par_:
+                if e_par is not None:
+                    raise e_par
+                r = r_par
+            else:
+                r = self.solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm=arm_i, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
             face_stage = 'primary'
             if pref and r.status != 'solved':                          # （候選）選面主選不可行 ⇒ 退回已滿足面重解一次（固定預算 2 次），仍不可行照原路徑停止
                 arm_i = dict(arm, _inner=True, body_obst=dict(bo0, face_stage='fallback', _picks={}))
@@ -1759,7 +1876,31 @@ class GMPC:
             rel_base = bool(arm.get('tcp_rel_base'))      # True：T_seq 是底盤座標目標，TCP 任務與底盤解耦（持瓶相對底盤）；世界座標代價會讓 QP 以為動底盤能消除誤差
             ct = arm.get('contact_tube')                  # （候選，預設 None）{'e': 逐軸界 m, 'n': 前幾個未來控制步}：TCP 世界位置偏差硬列，只在世界座標模式；k＝0 是 u_0 作用後的第一個未來步，目前狀態不受此列約束
             ct_L, ct_r, ct_c, ct_Lr, ct_rr = [], [], [], [], []
-            for k in range(N):
+            if WB_FAST:                                   # 同式批次版：N 步一起算 FK／Jacobian／位姿 Jacobian，TCP 代價一次矩陣乘（Wt 對角）
+                Xr_ = np.asarray(X_ref_win[1:N + 1], float)
+                XB_ = np.zeros((N, 3)) if rel_base else _pose_from_err_batch(Xr_, e_nom)
+                QA_ = np.einsum('kij,j->ki', Mq, U0) + cq
+                QF_ = np.hstack([XB_, QA_])
+                Tc_, J_ = FastChain.of(Kk, tcp).fk_jac_batch(QF_)
+                Td_ = T_seq[1:N + 1]
+                EK_ = np.hstack([Td_[:, :3, 3] - Tc_[:, :3, 3], _rot_err_world_batch(Tc_[:, :3, :3], Td_[:, :3, :3])])
+                LL_ = np.zeros((N, 6, nz + n_arm))
+                if not rel_base:
+                    BK_ = _pose_jac_batch(Xr_, e_nom)
+                    LL_[:, :, :Nm] = (J_[:, :, :3] @ BK_) @ Gamma[:N * n, :].reshape(N, n, Nm)
+                LL_[:, :, nz:] = J_[:, :, 3:] @ Mq
+                R0_ = EK_ + np.einsum('kij,j->ki', LL_[:, :, nz:], U0)
+                if ct is not None and not rel_base:
+                    for k in range(min(int(ct['n']), N)):
+                        ct_L.append(LL_[k, :3].copy()); ct_r.append(R0_[k, :3].copy()); ct_c.append((QF_[k].copy(), EK_[k, :3].copy()))
+                        if ct.get('e_rot') is not None:
+                            ct_Lr.append(LL_[k, 3:6].copy()); ct_rr.append(R0_[k, 3:6].copy())
+                Lf_ = LL_.reshape(N * 6, nz + n_arm)
+                wv_ = np.tile(np.diag(Wt), N)
+                LtW_ = Lf_.T * wv_
+                Pzz += 2.0 * (LtW_ @ Lf_)
+                qz += -2.0 * (LtW_ @ R0_.reshape(-1))
+            for k in (() if WB_FAST else range(N)):
                 xb = np.zeros(3) if rel_base else _pose_from_err(X_ref_win[k + 1], e_nom[k])
                 qa = Mq[k] @ U0 + cq[k]
                 qf = np.r_[xb, qa]
@@ -1783,17 +1924,30 @@ class GMPC:
             if arm.get('q_post') is not None and float(arm.get('w_q', 0.0)) > 0.0:   # （主線修正 11/17）關節姿態偏好：只引導分支（門旁抓取分支），權重小於 TCP 任務；None＝原檔逐值相同
                 Qp = np.asarray(arm['q_post'], float).reshape(-1, ARM_N)
                 wq_ = float(arm['w_q'])
-                for k in range(N):
+                if WB_FAST:
+                    Mf_ = Mq.reshape(N * ARM_N, n_arm)
+                    Qk_ = Qp[np.minimum(np.arange(N), len(Qp) - 1)]
+                    Pzz[nz:, nz:] += 2.0 * wq_ * (Mf_.T @ Mf_)
+                    qz[nz:] += -2.0 * wq_ * (Mf_.T @ (Qk_ - cq).reshape(-1))
+                for k in (() if WB_FAST else range(N)):
                     qpk = Qp[min(k, len(Qp) - 1)]
                     Pzz[nz:, nz:] += 2.0 * wq_ * Mq[k].T @ Mq[k]
                     qz[nz:] += -2.0 * wq_ * Mq[k].T @ (qpk - cq[k])
             va = float(arm['v_arm'])
-            Ra = np.eye(n_arm) * (float(arm['w_a']) / va ** 2)
             D = np.eye(n_arm) - np.eye(n_arm, k=-ARM_N)
-            Sa = np.eye(n_arm) * (float(arm['w_s']) / va ** 2)
             f0 = np.zeros(n_arm); f0[:ARM_N] = -np.asarray(arm['u_arm_prev'], float)
-            Pzz[nz:, nz:] += 2.0 * (Ra + D.T @ Sa @ D)
-            qz[nz:] += 2.0 * D.T @ Sa @ f0
+            if WB_FAST:                                   # Sa＝s·I ⇒ DᵀSaD＝s·DᵀD（D 元素 0／±1，乘積與和皆精確）；DᵀD 依 n_arm 快取
+                DtD_ = _DTD_CACHE.get(n_arm)
+                if DtD_ is None:
+                    DtD_ = _DTD_CACHE[n_arm] = D.T @ D
+                sa_ = float(arm['w_s']) / va ** 2
+                Pzz[nz:, nz:] += 2.0 * (np.eye(n_arm) * (float(arm['w_a']) / va ** 2) + sa_ * DtD_)
+                qz[nz:] += D.T @ ((2.0 * sa_) * f0)
+            else:
+                Ra = np.eye(n_arm) * (float(arm['w_a']) / va ** 2)
+                Sa = np.eye(n_arm) * (float(arm['w_s']) / va ** 2)
+                Pzz[nz:, nz:] += 2.0 * (Ra + D.T @ Sa @ D)
+                qz[nz:] += 2.0 * D.T @ Sa @ f0
             P_new = np.zeros((nz + n_arm, nz + n_arm)); P_new[:nz, :nz] = P_dense
             P_dense = P_new + Pzz
             q_vec = np.concatenate([q_vec, np.zeros(n_arm)]) + qz
