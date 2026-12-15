@@ -33,6 +33,10 @@ MULT = parse(os.environ['B_W']) if os.environ.get('B_W') else None
 STATS = dict(calls=0, arm_active=0, wq=0)
 CTX = dict(mode=None, phase=None)                                     # 工作程序每拍寫入（段落策略用）
 RAMP_CALLS = int(os.environ.get('B_W_RAMP', '10'))
+ONCE = os.environ.get('B_W_ONCE', '0') == '1'                       # 12/15 更正：手臂作用模式時 GMPC.solve 會遞迴呼叫 self.solve（底盤保持解＋耦合問題），原包裝每層都再乘一次
+                                                                     # ⇒ 作用模式（取物 APPROACH～VERIFY、CARRY、收臂）實際倍率＝名目²，保持模式（穿門 DRIVE）＝名目。
+                                                                     # B_W_ONCE=1：只在最外層套一次（內層沿用已縮放的 cfg 與 arm）、排程只按外層呼叫前進。預設 0＝12/15 搜尋用的原語意（勿中途改）。
+_DEPTH = [0]
 GROUPS = ('drive', 'reach', 'carry')
 
 
@@ -117,6 +121,9 @@ def install(mult=None):
     orig = GW.GMPC.solve
 
     def solve(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=None, arm=None, **kw):
+        if ONCE and _DEPTH[0] > 0:                                    # 內層（底盤保持解、耦合問題）：cfg 與 arm 已在外層縮放過
+            STATS['inner'] = STATS.get('inner', 0) + 1
+            return orig(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, **kw)
         m = m0 if sched is None else sched()
         STATS['calls'] += 1
         if STATS['calls'] in (1, 1000) or STATS['calls'] % 5000 == 0:       # 確認包裝在控制工作程序內生效（印到世界節點紀錄）
@@ -126,7 +133,11 @@ def install(mult=None):
         try:
             c.Q, c.Qf = np.asarray(sv[0], float) * m['kq'], np.asarray(sv[1], float) * m['kq']
             c.R, c.S = np.asarray(sv[2], float) * m['kb'], np.asarray(sv[3], float) * m['kb']
-            return orig(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, scaled_arm(arm, m), **kw)
+            _DEPTH[0] += 1
+            try:
+                return orig(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, scaled_arm(arm, m), **kw)
+            finally:
+                _DEPTH[0] -= 1
         finally:
             c.Q, c.Qf, c.R, c.S = sv
 
