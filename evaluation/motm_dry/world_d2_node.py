@@ -108,7 +108,7 @@ def seg_table_ctrl(c, pk):
 if os.environ.get('ARM_AVOID', '0') == '1':                          # （12/14 更正：須在下方 fork 控制工作程序之前安裝，否則只包到主程序、工作程序不受影響）後續研究 A：手臂動態避障（arm_avoid/arm_obst.py 包裝 GMPC.solve）；未設＝不匯入、行為與原本相同
     from arm_avoid import arm_obst as _AA                            # noqa: E402
     _AA.install()
-if os.environ.get('B_W'):                                             # 後續研究 B：W-GMPC 權重倍率（b_weight/weights.py 包裝 GMPC.solve；fork 前安裝）；未設＝不匯入、行為與原本相同
+if os.environ.get('B_W') or os.environ.get('B_W_POLICY'):            # 後續研究 B：W-GMPC 權重倍率（B_W 固定、B_W_POLICY 依段落）（b_weight/weights.py 包裝 GMPC.solve；fork 前安裝）；未設＝不匯入、行為與原本相同
     from b_weight import weights as _BW                              # noqa: E402
     _BW.install()
 if os.environ.get('SOLVE_CAPTURE'):                                   # 後續研究（求解過長）：擷取全身求解呼叫供離線重播（solve_speed/capture.py）；未設＝不匯入
@@ -173,7 +173,7 @@ class WorldD2(Node):
                          obs_noise=dict(pos_mm=OBS_NOISE[0] * 1e3, deg=math.degrees(OBS_NOISE[1])), tol=TOL)
         self.rows, self.late_steps, self.w0 = [], 0, None
         if SEG_AT or END_AT:                                         # B1 段落評估設定（評分用）
-            self.meta['seg'] = dict(start_at=SEG_AT, end_at=END_AT, walker_t0=os.environ.get('D2_WALKER_T0'), cyl_seed=os.environ.get('CYL_SEED'), start=START.tolist(), b_w=os.environ.get('B_W'),
+            self.meta['seg'] = dict(start_at=SEG_AT, end_at=END_AT, walker_t0=os.environ.get('D2_WALKER_T0'), cyl_seed=os.environ.get('CYL_SEED'), start=START.tolist(), b_w=os.environ.get('B_W'), b_w_policy=os.environ.get('B_W_POLICY'),
                                     walkers=os.environ.get('D2_WALKERS'), walker_speed_scale=os.environ.get('D2_WALKER_SPEED_SCALE'), scene=os.environ.get('M8_SCENE_REG'))
         self.aborted = None
         self.obs_seq, self.t_next_obs = 0, 0.0

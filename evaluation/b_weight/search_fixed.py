@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """後續研究 B：最佳固定權重搜尋（對照組）。CMA-ES 在對數倍率空間搜尋 B_W，每組候選在幾個情境（圓柱種子×行人時間偏移）各跑一趟茶几段替身。
 用法：python3 search_fixed.py <搜尋資料夾> [--gens N]
+  段落策略：config 的 knobs 寫成 'drive.kq'、'reach.ka'、'carry.kw' 這類（組＝drive／reach／carry），base_mult＝起點與其他段落的倍率（最佳固定權重）⇒ 候選以 B_W_POLICY 跑
   資料夾內 config.json（第一次自動寫預設值，可先改再跑）：knobs（要搜尋的倍率）、contexts、lam、sigma0、bounds、目標函數權重。
   狀態存 state.json、逐趟結果存 evals.jsonl；中斷後重跑同一指令會從上次的世代接續（已跑完的趟直接讀結果）。
 目標（越小越好）：情境平均 [ T_seg/T_ref ＋ λ_s·(底盤加加速度/ref＋手臂加加速度/ref)/2 ＋ λ_e·閉爪誤差/ref ＋ pen_rt·超過 50 ms 的拍(%) ]，失敗趟 ＝ FAIL，離行人 < D_SAFE 再加 PEN_SAFE。
@@ -76,11 +77,26 @@ def cost(rs, refs, cf):
     return float(np.mean([p['J'] for p in parts])), parts
 
 
-def mult_of(x, knobs):
-    m = dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0)
+def mult_of(x, knobs, base=None):
+    """固定倍率（knobs＝kq…）；段落策略（knobs＝'drive.kq' 這類）回各組倍率 dict。"""
+    b = dict(dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0), **(base or {}))
+    if any('.' in k for k in knobs):
+        G = {g: dict(b) for g in ('drive', 'reach', 'carry')}
+        for k, v in zip(knobs, x):
+            g, kk = k.split('.')
+            G[g][kk] = round(float(math.exp(v)), 4)
+        return G
+    m = dict(b)
     for k, v in zip(knobs, x):
         m[k] = round(float(math.exp(v)), 4)
     return m
+
+
+def env_of(m, base=None):
+    fmt = lambda d: ','.join(str(d[k]) for k in KEYS)                 # noqa: E731
+    if 'drive' in m:                                                  # 段落策略：其餘段落＝base
+        return dict(B_W=fmt(dict(dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0), **(base or {}))), B_W_POLICY=';'.join('%s=%s' % (g, fmt(m[g])) for g in ('drive', 'reach', 'carry')))
+    return dict(B_W=fmt(m))
 
 
 def main():
@@ -107,15 +123,18 @@ def main():
     if os.path.exists(stp):
         es = cmaes.CMAES.load(json.load(open(stp)))
     else:
-        es = cmaes.CMAES(np.zeros(len(knobs)), cf['sigma0'], lam=cf['lam'], seed=cf['seed'], lo=[cf['log_lo']] * len(knobs), hi=[cf['log_hi']] * len(knobs))
+        base = cf.get('base_mult') or {}
+        x0 = np.array([math.log(float(base.get(k.split('.')[-1], 1.0))) for k in knobs])   # 起點＝base（段落策略從最佳固定權重起算）
+        es = cmaes.CMAES(x0, cf['sigma0'], lam=cf['lam'], seed=cf['seed'], lo=[cf['log_lo']] * len(knobs), hi=[cf['log_hi']] * len(knobs))
     best = None
     while es.gen < gens:
         X = es.ask()
         f = []
         for i, x in enumerate(X):
-            m = mult_of(x, knobs)
-            bw = '%s,%s,%s,%s' % tuple(m[k] for k in KEYS)
-            rs = [run_seg('%s_g%d_%d_c%d' % (cf['tag_prefix'], es.gen, i, j), dict(cx, B_W=bw)) for j, cx in enumerate(ctxs)]
+            m = mult_of(x, knobs, cf.get('base_mult'))
+            ev_ = env_of(m, cf.get('base_mult'))
+            bw = ev_.get('B_W_POLICY') or ev_['B_W']
+            rs = [run_seg('%s_g%d_%d_c%d' % (cf['tag_prefix'], es.gen, i, j), dict(cx, **ev_)) for j, cx in enumerate(ctxs)]
             J, parts = cost(rs, refs, cf)
             f.append(J)
             rec = dict(gen=es.gen, i=i, x=[round(float(v), 4) for v in x], mult=m, J=round(J, 4), parts=parts, tags=[r.get('tag') for r in rs],
@@ -126,8 +145,8 @@ def main():
                 best = (J, m)
         es.tell(X, f)
         json.dump(es.state(), open(stp, 'w'))
-        print('gen %d done: best_in_gen J=%.4f mean_mult=%s sigma=%.3f' % (es.gen, min(f), mult_of(es.m, knobs), es.sigma), flush=True)
-    print('search done; mean=%s best=%s' % (mult_of(es.m, knobs), best), flush=True)
+        print('gen %d done: best_in_gen J=%.4f mean_mult=%s sigma=%.3f' % (es.gen, min(f), mult_of(es.m, knobs, cf.get('base_mult')), es.sigma), flush=True)
+    print('search done; mean=%s best=%s' % (mult_of(es.m, knobs, cf.get('base_mult')), best), flush=True)
 
 
 if __name__ == '__main__':

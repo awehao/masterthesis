@@ -30,6 +30,9 @@ def _plant(S, cfg, q, s_prev, s_next, base):
 
 
 _PASS = os.environ.get('D2_PASS', '0') == '1'                     # 開門完成後接穿門段（同一求解器實例）
+_BWP = None
+if os.environ.get('B_W_POLICY'):                                      # 後續研究 B 段落策略：每拍把模式／段落寫給權重倍率包裝（b_weight/weights.py）；未設＝不匯入
+    from b_weight import weights as _BWP
 
 
 def _seg_entry(o, fm=None):
@@ -222,6 +225,8 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
                 phi_p = ctrl.phi_of(qp)[0]                            # 綁定中：門角由預測構型反算（控制器自己的理想閉鏈模型）
                 ctrl, o0, ev_ = door.pre_tick(ctrl, t_next, qp, phi_p)
                 events += ev_
+            if _BWP is not None:
+                _BWP.CTX['mode'], _BWP.CTX['phase'] = mode, getattr(ctrl, 'phase', None)
             seg, qj, sj = [], qp.copy(), s_cur.copy()
             prop = None
             if mode in ('grasp', 'pass', 'pick'):

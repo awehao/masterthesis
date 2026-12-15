@@ -6,7 +6,14 @@ B_W＝'kq,kb,ka,kw'（正數；1,1,1,1＝原權重）：
   ka：手臂命令 w_a、平順 w_s（越大手臂越不愛動 ⇒ 伸展多交給底盤）
   kw：姿態引導 w_q（只在呼叫端有給 q_post 時有作用）
 只改目標函數權重，限制（速度／加速度／輪級／CBF／淨空）全部不動 ⇒ QP 仍凸、可行域相同。
-求解器每次呼叫都重讀 cfg.Q／Qf／R／S（gmpc_wb_ramp.GMPC.solve），所以每次呼叫前換、呼叫後還原即可。"""
+求解器每次呼叫都重讀 cfg.Q／Qf／R／S（gmpc_wb_ramp.GMPC.solve），所以每次呼叫前換、呼叫後還原即可。
+
+段落策略 B_W_POLICY＝'drive=kq,kb,ka,kw;reach=…;carry=…'（缺的組＝B_W 或 1,1,1,1）：
+  依控制器目前段落分組換倍率（工作程序每拍把模式／段落寫進 CTX；door_ahead_exec），換組時在對數空間 RAMP_CALLS 次呼叫（約 0.5 s）內線性過渡。
+  drive：穿門 DRIVE、取物 RETURN（手臂保持，只有 kq、kb 有作用）
+  reach：取物 APPROACH／展開／對齊＋閉爪、確認、抬起、確認抬起（夾取段）
+  carry：放盒（BIN_*）與持物（CARRY）
+  其餘段落（開門、抽屜…）＝預設組。"""
 import os
 
 import numpy as np
@@ -24,6 +31,65 @@ def parse(s):
 
 MULT = parse(os.environ['B_W']) if os.environ.get('B_W') else None
 STATS = dict(calls=0, arm_active=0, wq=0)
+CTX = dict(mode=None, phase=None)                                     # 工作程序每拍寫入（段落策略用）
+RAMP_CALLS = int(os.environ.get('B_W_RAMP', '10'))
+GROUPS = ('drive', 'reach', 'carry')
+
+
+def parse_policy(s):
+    P = {}
+    for it in str(s).split(';'):
+        it = it.strip()
+        if not it:
+            continue
+        g, v = it.split('=', 1)
+        if g.strip() not in GROUPS:
+            raise ValueError('B_W_POLICY 組名要是 %s：%r' % (GROUPS, g))
+        P[g.strip()] = parse(v)
+    return P
+
+
+POLICY = parse_policy(os.environ['B_W_POLICY']) if os.environ.get('B_W_POLICY') else None
+
+
+def group_of(mode, phase):
+    ph = str(phase or '')
+    if ph in ('DRIVE', 'RETURN'):
+        return 'drive'
+    if mode == 'pick' and (ph in ('APPROACH', 'UNFOLD', 'ALIGN', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY')):
+        return 'reach'
+    if mode == 'pick' and (ph.startswith('BIN_') or ph == 'CARRY'):
+        return 'carry'
+    return None
+
+
+class _Sched:
+    """段落策略的倍率排程：換組 ⇒ 對數空間 RAMP_CALLS 次呼叫內線性過渡。"""
+    def __init__(self, P, base):
+        self.P, self.base = P, base
+        self.g, self.cur, self.frm, self.k = 'init', None, None, 0
+
+    def target(self, g):
+        return self.P.get(g) or self.base
+
+    def __call__(self):
+        g = group_of(CTX.get('mode'), CTX.get('phase'))
+        tg = self.target(g)
+        if self.cur is None:
+            self.cur, self.g = dict(tg), g
+            return self.cur
+        if g != self.g:
+            self.g, self.frm, self.k = g, dict(self.cur), 0
+            STATS['switch'] = STATS.get('switch', 0) + 1
+        if self.frm is not None:
+            self.k += 1
+            a = min(1.0, self.k / max(RAMP_CALLS, 1))
+            self.cur = {k: float(np.exp((1 - a) * np.log(self.frm[k]) + a * np.log(tg[k]))) for k in KEYS}
+            if a >= 1.0:
+                self.frm = None
+        else:
+            self.cur = dict(tg)
+        return self.cur
 
 
 def scaled_arm(arm, m):
@@ -45,15 +111,16 @@ def install(mult=None):
     if getattr(GW.GMPC.solve, '_b_weight', False):
         return
     m0 = mult or MULT
-    if m0 is None:
+    if m0 is None and POLICY is None:
         return
+    sched = None if POLICY is None else _Sched(POLICY, m0 or dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0))
     orig = GW.GMPC.solve
 
     def solve(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=None, arm=None, **kw):
-        m = m0
+        m = m0 if sched is None else sched()
         STATS['calls'] += 1
         if STATS['calls'] in (1, 1000) or STATS['calls'] % 5000 == 0:       # 確認包裝在控制工作程序內生效（印到世界節點紀錄）
-            print('[b_weight] pid=%d calls=%d mult=%s stats=%s' % (os.getpid(), STATS['calls'], m, STATS), flush=True)
+            print('[b_weight] pid=%d calls=%d mult=%s ctx=%s stats=%s' % (os.getpid(), STATS['calls'], {k: round(v, 3) for k, v in m.items()}, CTX, STATS), flush=True)
         c = self.cfg
         sv = (c.Q, c.Qf, c.R, c.S)
         try:
