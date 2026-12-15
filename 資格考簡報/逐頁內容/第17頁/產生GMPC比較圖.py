@@ -6,8 +6,10 @@
 5.8 × 2.05 in、400 dpi、黑灰單色）。情境也同原圖：實際航向 θ_B 由 150° 轉到 210°（跨過 180°），參考方向 θ_r 領先 20°。
 (a) 圖中時刻 θ_B = 170°（實線）、θ_r = 190°（虛線），與原圖 (a) 兩條線相同；圓外弧為幾何誤差 e_θ（由參考轉到實際）；
     圓內灰色虛線弧為角度主值直接相減（一般 MPC 不處理跳號時）的誤差：此時 +340°，在圓上繞遠路（12/15 Howard 要求左圖也對照）。
-(b) 灰虛線＝航向主值（即原圖那條：過 180° 由 +π 跳到 −π）；
-    黑實線＝GMPC 幾何誤差 e_θ（E_B = X_r⁻¹X_B 取 log 的旋轉分量，等於兩方向的相對旋轉）：全程 −20°，連續不跳。
+(b) 12/15 Howard「跳變那邊希望呈現的是 MPC、GMPC 差別」：改成兩種誤差直接對照（原本是航向主值 vs e_θ）。
+    灰虛線＝MPC 誤差（角度主值直接相減 wrap(θ_B) − wrap(θ_r)）：θ_r 先跨 180° 時由 −20° 跳到 +340°，
+    θ_B 也跨過後再跳回 −20°（跳變幅度 2π，所以縱軸加到 2π）；
+    黑實線＝GMPC 幾何誤差 e_θ（E_B = X_r⁻¹X_B 取 log 的旋轉分量）：全程 −20°，連續不跳；沒跨 ±π 時兩條重合。
     兩個圓點標出 (a) 的時刻。示意圖，非量測資料。
 同時輸出動畫版（兩方向一起轉、曲線同步畫出，播完＝靜態圖）。
 用法：/usr/bin/python3 產生GMPC比較圖.py
@@ -40,8 +42,8 @@ def wrap(a):
 
 
 def curves(u):
-    tb = th_b(u)
-    return wrap(tb), wrap(tb - (tb + LEAD))                           # 航向主值、幾何誤差
+    tb = th_b(u); tr = tb + LEAD
+    return wrap(tb) - wrap(tr), wrap(tb - tr)                         # MPC 主值直接相減、GMPC 幾何誤差
 
 
 def figure(u_now):
@@ -85,28 +87,28 @@ def figure(u_now):
     ax.axis("off")
 
     ax = fig.add_axes([.56, .24, .405, .62])
-    u = np.linspace(0, 1, 601)
-    head, geo = curves(u)
+    u = np.linspace(0, 1, 1201)
+    mpc, geo = curves(u)
     m = np.ones_like(u, bool) if full else (u <= u_now + 1e-12)
-    cut = np.where(np.abs(np.diff(head)) > np.pi)[0]
+    if m.sum() > 1:
+        ax.plot(u[m], geo[m], color=INK, lw=1.5, zorder=4)
+    cut = np.where(np.abs(np.diff(mpc)) > np.pi)[0]
     for sg in np.split(np.arange(len(u)), cut + 1):
         sel = sg[m[sg]]
         if len(sel) > 1:
-            ax.plot(u[sel], head[sel], color=GRAY, lw=1.3, ls=(0, (4, 2)))
-    if full or u_now >= .5:
-        ax.plot([.5, .5], [-np.pi, np.pi], color=GRAY, ls=":", lw=.8)
-    if m.sum() > 1:
-        ax.plot(u[m], geo[m], color=INK, lw=1.5)
+            ax.plot(u[sel], mpc[sel], color=GRAY, lw=1.3, ls=(0, (4, 2)), zorder=5)
+    for c in cut:                                                     # 跳變處：點線連接
+        if m[c + 1]:
+            ax.plot([u[c + 1]] * 2, [mpc[c], mpc[c + 1]], color=GRAY, ls=":", lw=.8, zorder=3)
     us = U_SNAP if full else u_now
-    h_s, g_s = curves(us)
-    ax.plot(us, h_s, "o", ms=4.4, mfc="white", mec=GRAY, mew=1.0, zorder=6, clip_on=False)
+    m_s, g_s = curves(us)
+    ax.plot(us, m_s, "o", ms=4.4, mfc="white", mec=GRAY, mew=1.0, zorder=6, clip_on=False)
     ax.plot(us, g_s, "o", ms=4.4, color=INK, zorder=6, clip_on=False)
-    if full:
-        txt(ax, .25, 1.75, r"航向主值 $\theta_B$", 11, fontproperties=FP, color=GRAY)
-        txt(ax, .73, .45, r"幾何誤差 $e_\theta$（GMPC）", 11, fontproperties=FP,
-            bbox=dict(fc="white", ec="none", pad=.6))
-    ax.set(xlim=(0, 1), ylim=(-3.7, 3.7), xticks=[],
-           yticks=[-np.pi, 0, np.pi], yticklabels=[r"$-\pi$", "$0$", r"$\pi$"])
+    if True:                                                          # 標籤播放中也顯示，才看得出哪條是 MPC、哪條是 GMPC
+        txt(ax, .335, 6.95, "MPC：主值直接相減", 11, fontproperties=FP, color=GRAY)
+        txt(ax, .71, -1.45, r"GMPC：幾何誤差 $e_\theta$", 11, fontproperties=FP)
+    ax.set(xlim=(0, 1), ylim=(-3.7, 7.7), xticks=[],
+           yticks=[-np.pi, 0, np.pi, 2 * np.pi], yticklabels=[r"$-\pi$", "$0$", r"$\pi$", r"$2\pi$"])
     ax.spines[["top", "right"]].set_visible(False)
     ax.tick_params(labelsize=12)
     txt(ax, .5, -.18, "(b)", size=12, transform=ax.transAxes)
@@ -118,7 +120,7 @@ def main():
     out = HERE / "右_GMPC幾何誤差比較.png"
     f.savefig(out, dpi=400, facecolor="white")
     plt.close(f)
-    print(out, "(a) 時刻 航向主值 / 幾何誤差（度）：", [round(float(np.rad2deg(e)), 1) for e in curves(U_SNAP)])
+    print(out, "(a) 時刻 MPC 直接相減 / GMPC 幾何誤差（度）：", [round(float(np.rad2deg(e)), 1) for e in curves(U_SNAP)])
     seq = [None] * A.frames(2.0) + [0.0] * A.frames(0.5)
     seq += [round(v, 4) for v in A.ramp(3.6, 0.0, 0.995, ease=False)]
     A.build(HERE, "右_GMPC幾何誤差比較_動畫", figure, seq)
