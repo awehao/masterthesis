@@ -5,8 +5,12 @@
 (a) 目前觀測維持靜止；(b)–(d) 從同一個起點、同一個時鐘播放到「同一未來時刻」，
 動態障礙物依目前速度等速外推，機器人依各候選（維持速度／降低速度／側向避讓）前進。
 播到終點時與論文圖完全相同，再標出 (b) 重疊、(c)(d) 間距。
+(d) 側向避讓輪流播兩種：往下（從動態障礙物前方通過，論文圖）與往上（從後方繞過）。
+往上不能直接鏡像往下的路徑：動態障礙物往下走，鏡像路徑在途中（s≈0.74）中心距只剩 0.34 m，會重疊；
+改用 (0.4,0)→(1.0,0.75)→(1.45,0.85)，路徑長 1.42 m（往下 1.40 m，同速），全程中心距最小 0.65 m（半徑和 0.55 m）。
 
-播放順序：終點畫面（與論文圖相同，當作第一格，匯出 PDF／列印時顯示這格）→ 回到起點 → 播放 → 循環。
+播放順序：往下終點（與論文圖相同，當作第一格，匯出 PDF／列印時顯示這格）→ 起點 → 往上播放 → 往上終點
+→ 起點 → 往下播放 → 循環。
 用法：/usr/bin/python3 產生動畫.py
 輸出：左_候選運動比較_動畫.gif（PowerPoint 換圖即可自動循環播放）、左_候選運動比較_動畫.mp4
 """
@@ -38,6 +42,7 @@ OLD = np.array([1.6, 1.4])
 FUTURE = np.array([1.6, 0.])
 # 各候選在「同一未來時刻」的位置與路徑（與論文圖相同）
 PATHS = {1: [START, FUTURE], 2: [START, np.array([.78, 0.])], 3: [START, np.array([1.02, -.34]), np.array([1.6, -.72])]}
+UP_PATH = [START, np.array([1.0, .75]), np.array([1.45, .85])]           # (d) 往上：從後方繞過
 
 
 def arrow(ax, a, b, dashed=False, z=8):
@@ -90,7 +95,7 @@ def along(pts, s):
     return pts[-1], done
 
 
-def frame(s, marks, out):
+def frame(s, marks, out, up=False):
     fig = plt.figure(figsize=(5.8, 1.65))
     for i in range(4):
         ax = fig.add_axes([.008 + i * .25, .10, .236, .88])
@@ -107,7 +112,7 @@ def frame(s, marks, out):
             robot(ax, START, ghost=True)
             path(ax, [OLD, FUTURE], color=GRAY, ls=":", lw=.7, zorder=2)
             arrow(ax, (1.6, 1.16), (1.6, .36), dashed=True, z=3)
-            pos, trail = along(PATHS[i], s)
+            pos, trail = along(UP_PATH if (i == 3 and up) else PATHS[i], s)
             if len(trail) > 1 and s > 0:
                 path(ax, trail, lw=1.0, zorder=3)
             robot(ax, pos)
@@ -128,16 +133,18 @@ def frame(s, marks, out):
 
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="slide22_frames_"))
-    seq = ([(1.0, True)] * round(T_HOLD_END * FPS) + [(0.0, False)] * round(T_HOLD_START * FPS)
-           + [(k / (round(T_MOVE * FPS) - 1), False) for k in range(round(T_MOVE * FPS))])
+    move = lambda up: [(k / (round(T_MOVE * FPS) - 1), False, up) for k in range(round(T_MOVE * FPS))]
+    hold = lambda s, m, up, sec: [(s, m, up)] * round(sec * FPS)
+    seq = (hold(1.0, True, False, T_HOLD_END) + hold(0.0, False, True, T_HOLD_START) + move(True)
+           + hold(1.0, True, True, T_HOLD_END) + hold(0.0, False, False, T_HOLD_START) + move(False))
     cache = {}
-    for n, (s, m) in enumerate(seq):
-        key = (round(s, 6), m)
+    for n, (s, m, up) in enumerate(seq):
+        key = (round(s, 6), m, up)
         dst = tmp / f"f{n:04d}.png"
         if key in cache:
             shutil.copyfile(cache[key], dst)
         else:
-            frame(s, m, dst)
+            frame(s, m, dst, up)
             cache[key] = dst
     gif, mp4 = HERE / f"{NAME}.gif", HERE / f"{NAME}.mp4"
     src = ["-framerate", str(FPS), "-i", str(tmp / "f%04d.png")]
