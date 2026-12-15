@@ -11,7 +11,8 @@
   * (b) 抽屜：開度＝TCP 沿拉出方向（地圖 +x）的位移（0 → 0.20 m，2.85 s）；
     論文圖把把手畫在面板前 3.5 cm 以便辨識，這裡把整台機器人（底盤＋手臂）一起平移同樣距離，
     讓 TCP 落在畫出的把手上，相對運動不變；
-  * 兩段都以實際速度的 2 倍播放；抽屜較短，延後開始，與門扇同時結束。
+  * 門扇以實際速度的 2 倍播放（4.7 s）；12/15 Howard 要門與抽屜同時動，抽屜記錄（2.85 s）
+    拉長到同一段時間播放（約實際速度的 0.6 倍），兩段同時開始、同時結束。
 其餘牆、門扇、櫃體、標註沿用論文圖程式（build_mechanism_topview.py）的幾何與畫風。
 移動中只畫幾何，隨物件移動的標註在終點畫面出現。
 
@@ -210,7 +211,7 @@ def main():
     seq = [(T_DOOR[-1], T_DRAW[-1], True)] * round(T_HOLD_END * FPS) + [(T_DOOR[0], T_DRAW[0], False)] * round(T_HOLD_START * FPS)
     for k in range(n_move):
         el = k / (n_move - 1) * DUR_DOOR                              # 實際經過時間（記錄時間軸）
-        seq.append((T_DOOR[0] + el, T_DRAW[0] + min(max(el - (DUR_DOOR - DUR_DRAW), 0.0), DUR_DRAW), False))
+        seq.append((T_DOOR[0] + el, T_DRAW[0] + el / DUR_DOOR * DUR_DRAW, False))   # 抽屜按比例拉長，與門同步
     tmp = Path(tempfile.mkdtemp(prefix="slide26_frames_"))
     cache = {}
     for i, (td, tw, lab) in enumerate(seq):
