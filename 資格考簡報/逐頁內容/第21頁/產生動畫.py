@@ -8,7 +8,8 @@
   2 量測：量測進來時，雷射打到障礙物朝感測器的表面，分群後取中心 y_g（×）；
   3 更新：量測更新方塊亮起時，估測點被拉向量測（殘差 r_g × 增益 K_g），圈縮小（P⁺）；
   4 回授：更新結果成為下一次預測的起點。
-  幾何、增益（0.65）與圈大小皆為示意；群集中心落在可見表面，會偏離真正中心（論文 3.4.1 節所說的中心滑移）。
+  幾何、增益（0.65）與圈大小皆為示意；光達在障礙物左下方，雷射只打到面向光達的表面，
+  群集中心因此落在可見表面、偏向光達，會偏離真正中心（論文 3.4.1 節所說的中心滑移）。
 終點畫面（第一格）：上半＝原圖，下半＝完整圖解（前次估測、預測、量測、更新與圖例）。
 播放順序：終點畫面 → 起點 → 一輪 → 循環。
 用法：/usr/bin/python3 產生動畫.py
@@ -40,8 +41,10 @@ FEED = np.array([(7.55, .925), (7.55, .38), (2.30, .38), (2.30, .925)])
 OBS0, OBS1, R_OBS = np.array([1.90, .95]), np.array([4.20, .95]), .40   # 障礙物：前一時刻、現在
 E0 = np.array([1.85, .90])                                           # 前次估測 x̂⁺_prev（貼近前一時刻位置）
 EM = np.array([3.75, .90])                                           # 預測 x̂⁻ = x̂⁺_prev + v̂Δτ（略落後）
-ANG = np.deg2rad(np.linspace(195, 285, 5))
-LASER = OBS1 + R_OBS * np.c_[np.cos(ANG), np.sin(ANG)]              # 朝感測器（左下）的表面回波
+SENSOR = np.array([3.50, .16])                                        # 機器人上的光達（在障礙物左下方）
+_a0 = np.arctan2(*(SENSOR - OBS1)[::-1])                             # 障礙物中心看向光達的方向
+ANG = _a0 + np.deg2rad(np.linspace(-45, 45, 5))
+LASER = OBS1 + R_OBS * np.c_[np.cos(ANG), np.sin(ANG)]              # 雷射只打得到面向光達的表面
 Y = LASER.mean(axis=0)                                               # 群集中心量測 y_g
 K = .65
 EP = EM + K * (Y - EM)                                               # 更新 x̂⁺
@@ -150,6 +153,12 @@ def scene_panel(ax, st, final):
         ax.add_patch(Circle(tuple(EM), SR_PRED, fc="none", ec=GRAY, lw=1.0, ls=(0, (3, 2)), zorder=3))
         ax.plot(*EM, "o", ms=4.2, color=GRAY, zorder=4)
     # 雷射回波與群集中心
+    # 光達（機器人）：12/15 Howard 問「為什麼量測集中在左下」⇒ 畫出光達與雷射線
+    ax.add_patch(Circle(tuple(SENSOR), .13, fc="white", ec=INK, lw=1.0, zorder=6))
+    ax.plot(*SENSOR, "o", ms=2.6, color=INK, zorder=7)
+    txt(ax, SENSOR[0] - .20, SENSOR[1], "光達", 10, fontproperties=FP, color=INK, ha="right")
+    for p in LASER[:st["laser"]]:
+        ax.plot([SENSOR[0], p[0]], [SENSOR[1], p[1]], color=ACC, lw=.5, alpha=.45, zorder=5)
     for p in LASER[:st["laser"]]:
         ax.plot(*p, marker="x", ms=3.6, mew=.9, color=ACC, zorder=6)
     if st["meas"]:
