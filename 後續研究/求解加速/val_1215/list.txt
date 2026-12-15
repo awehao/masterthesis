@@ -1,0 +1,10 @@
+# 12/15 晚到恢復＋GI 暖啟動替身驗證（茶几段 run_seg.sh；固定權重搜尋結束後自動接跑）
+# 晚到注入：工作程序第 150 拍（穿門 DRIVE）與第 300 拍（取物接近）各睡 0.12 s ⇒ 必晚到
+vlr0 AHEAD_LATE=150,300 AHEAD_LATE_S=0.12
+vlr1 AHEAD_LATE=150,300 AHEAD_LATE_S=0.12 D2_LATE_RECOVER=1
+vlr2 AHEAD_LATE=150,151,152,300 AHEAD_LATE_S=0.12 D2_LATE_RECOVER=1
+# GI 暖啟動：關／開交錯兩對；擷取只記每次求解分項（不存 pickle）
+vgw0a SOLVE_CAPTURE=/home/howardchen/masterthesis/後續研究/求解加速/val_1215/cap_vgw0a SOLVE_CAPTURE_MAX=0
+vgw1a SOLVE_CAPTURE=/home/howardchen/masterthesis/後續研究/求解加速/val_1215/cap_vgw1a SOLVE_CAPTURE_MAX=0 GI_WARM=1
+vgw0b SOLVE_CAPTURE=/home/howardchen/masterthesis/後續研究/求解加速/val_1215/cap_vgw0b SOLVE_CAPTURE_MAX=0
+vgw1b SOLVE_CAPTURE=/home/howardchen/masterthesis/後續研究/求解加速/val_1215/cap_vgw1b SOLVE_CAPTURE_MAX=0 GI_WARM=1

@@ -69,7 +69,7 @@ def install():
         qp = {k_: v_ for k_, v_ in (ck.get('qp') or {}).items() if k_ not in ('dump', 'slow_dump')}
         ctx = _ctx()
         _w(dict(c=ST['calls'], ms=round(ms, 3), hold=round(sub.get('hold_ms', 0.0), 3), inner=round(sub.get('inner_ms', 0.0), 3),
-                asm=qp.get('asm_ms'), gi=qp.get('gi_ms'), osqp=qp.get('osqp_ms'), solver=qp.get('solver'), gi_steps=qp.get('gi_steps'),
+                asm=qp.get('asm_ms'), gi=qp.get('gi_ms'), osqp=qp.get('osqp_ms'), solver=qp.get('solver'), gi_steps=qp.get('gi_steps'), gi_warm=qp.get('gi_warm'),
                 fb=ck.get('fallback'), n_obs=len(obstacles or []), **ctx))
         if ST['saved'] < MAX and (ms >= MS or ST['calls'] % EVERY == 0):
             try:
