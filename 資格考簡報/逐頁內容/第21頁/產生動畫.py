@@ -35,10 +35,12 @@ R_SMALL, R_BIG = .12, .25
 FEED = np.array([(7.55, .925), (7.55, .38), (2.30, .38), (2.30, .925)])
 
 # 場景幾何（示意）
-E0 = np.array([.80, .90])                                            # 前次估測 x̂⁺_prev
-EM = np.array([3.00, .90])                                           # 預測 x̂⁻ = x̂⁺_prev + v̂Δτ
-OBS0, OBS1, R_OBS = np.array([3.30, .95]), np.array([4.50, .95]), .42
-ANG = np.deg2rad(np.linspace(185, 295, 7))
+# 12/15 Howard「依圖解，預測出的動態障礙物位置差好多」⇒ 前次估測貼著障礙物前一時刻位置，
+# 預測只略落後於現在位置（一步 Δτ 很短，示意時把一步的位移放大以便看見）
+OBS0, OBS1, R_OBS = np.array([1.90, .95]), np.array([4.20, .95]), .40   # 障礙物：前一時刻、現在
+E0 = np.array([1.85, .90])                                           # 前次估測 x̂⁺_prev（貼近前一時刻位置）
+EM = np.array([3.75, .90])                                           # 預測 x̂⁻ = x̂⁺_prev + v̂Δτ（略落後）
+ANG = np.deg2rad(np.linspace(195, 285, 5))
 LASER = OBS1 + R_OBS * np.c_[np.cos(ANG), np.sin(ANG)]              # 朝感測器（左下）的表面回波
 Y = LASER.mean(axis=0)                                               # 群集中心量測 y_g
 K = .65
@@ -75,10 +77,10 @@ def state(ph, s):
     if ph == "start":
         st.update(tok=FEED[-1], obs=OBS0, est=E0, er=SR_PREV, vec=0.0, laser=0, meas=False)
     elif ph == "p1":                                                 # 預測：圈變大
-        st.update(tok=FEED[-1], r=lerp(R_SMALL, R_BIG, s), hp=True, obs=lerp(OBS0, OBS1, .45 * s),
+        st.update(tok=FEED[-1], r=lerp(R_SMALL, R_BIG, s), hp=True, obs=lerp(OBS0, OBS1, s),
                   est=lerp(E0, EM, s), er=lerp(SR_PREV, SR_PRED, s), vec=s, laser=0, meas=False)
     elif ph == "p2":                                                 # 送到量測更新
-        st.update(tok=(lerp(4.30, 5.40, s), 1.65), r=R_BIG, obs=lerp(OBS0, OBS1, .45 + .55 * s),
+        st.update(tok=(lerp(4.30, 5.40, s), 1.65), r=R_BIG, obs=OBS1,
                   est=EM, er=SR_PRED, laser=0, meas=False)
     elif ph == "p3":                                                 # 量測進入
         st.update(tok=(5.40, 1.65), r=R_BIG, my=lerp(2.72, 2.30, s), obs=OBS1,
@@ -127,8 +129,11 @@ def scene_panel(ax, st, final):
     ax.set(xlim=(0, 10), ylim=(0, SCENE_YMAX), aspect="equal"); ax.axis("off")
     ax.plot([.05, 9.95], [SCENE_YMAX - .03] * 2, color="#d8d4de", lw=.8)
     # 障礙物（實際）
+    if np.linalg.norm(np.asarray(st["obs"]) - OBS0) > .05:            # 障礙物前一時刻位置（虛線輪廓）
+        ax.add_patch(Circle(tuple(OBS0), R_OBS, fc="none", ec=GRAY, lw=.9, ls=(0, (3, 2)), zorder=1))
+        txt(ax, OBS0[0], OBS0[1] - .58, "前一時刻", 10, fontproperties=FP, color=GRAY)
     ax.add_patch(Circle(tuple(st["obs"]), R_OBS, fc=OBJ, ec=GRAY, lw=1.0, zorder=2))
-    txt(ax, st["obs"][0], st["obs"][1] + .62, "動態障礙物", 10.5, fontproperties=FP, color=INK)
+    txt(ax, st["obs"][0], st["obs"][1] + .60, "動態障礙物", 10.5, fontproperties=FP, color=INK)
     # 前次估測
     if st["prev"]:
         ax.add_patch(Circle(tuple(E0), SR_PREV, fc="none", ec=GRAY, lw=.9, ls=(0, (2, 1.5)), zorder=3))
@@ -146,7 +151,7 @@ def scene_panel(ax, st, final):
         ax.plot(*EM, "o", ms=4.2, color=GRAY, zorder=4)
     # 雷射回波與群集中心
     for p in LASER[:st["laser"]]:
-        ax.plot(*p, marker="x", ms=4.6, mew=1.1, color=ACC, zorder=6)
+        ax.plot(*p, marker="x", ms=3.6, mew=.9, color=ACC, zorder=6)
     if st["meas"]:
         ax.plot(*Y, marker="x", ms=8, mew=1.9, color=ACC, zorder=8)
     if st["resid"]:
@@ -170,9 +175,7 @@ def scene_panel(ax, st, final):
     for y, s in zip(ly, [r"前次估測 $\hat x_{g,\rm prev}^{+}$", r"預測 $\hat x_g^{-}$，虛線圈 $P_g^{-}$",
                          r"量測 $y_g$（群集中心）", r"更新 $\hat x_g^{+}$，實線圈 $P_g^{+}$"]):
         txt(ax, lx + .30, y, s, 10.5, fontproperties=FP, ha="left")
-    if final:
-        txt(ax, 3.62, 1.03, r"$r_g$", 11, color=ACC)
-    elif st["cap"]:
+    if not final and st["cap"]:
         txt(ax, .10, SCENE_YMAX - .20, CAPTION[st["cap"]], 10.5, fontproperties=FP, color=PURPLE, ha="left")
 
 
