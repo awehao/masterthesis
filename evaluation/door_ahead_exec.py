@@ -109,7 +109,7 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
             w_b = time.perf_counter()
             try:
                 ctrl = builder(msg[1])
-                seg_prev, s_before, cfg_prev, mode, k_tick, k_open = None, None, None, 'grasp', 0, 0
+                seg_prev, s_before, cfg_prev, mode, k_tick, k_open = None, None, None, getattr(ctrl, 'seg_mode', None) or 'grasp', 0, 0   # seg_mode：B1 段落起點（茶几段＝pass）；沒有＝原本 grasp
                 if os.environ.get('AHEAD_GC_FREEZE') == '1':          # 起跑後才建的控制器也移到永久代（同起跑前的凍結；不改判定）
                     _gc.collect()
                     _gc.freeze()

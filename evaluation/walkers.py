@@ -6,7 +6,8 @@ import math
 import numpy as np
 
 
-SPEED_SCALE = float(__import__('os').environ.get('D2_WALKER_SPEED_SCALE', '1.0'))   # Howard 11/19「行人可以慢一點點」：速度比例（路線、端點停留、起始相位不變）
+SPEED_SCALE = float(__import__('os').environ.get('D2_WALKER_SPEED_SCALE', '1.0'))
+T0 = float(__import__('os').environ.get('D2_WALKER_T0', '0'))   # 12/15 後續研究 B1 茶几段起點：行人時間偏移（秒；段落起跑時行人位置＝完整任務該時刻的位置）；預設 0＝原模型   # Howard 11/19「行人可以慢一點點」：速度比例（路線、端點停留、起始相位不變）
 
 
 def walker_pos(w, t):
@@ -16,7 +17,7 @@ def walker_pos(w, t):
         return p0.copy()
     T_leg = L / v
     T = 2 * (T_leg + dw)
-    s = (float(t) + float(w.get('phase_s', 0.0))) % T
+    s = (float(t) + T0 + float(w.get('phase_s', 0.0))) % T
     if s < T_leg:
         return p0 + (p1 - p0) * (s / T_leg)
     s -= T_leg

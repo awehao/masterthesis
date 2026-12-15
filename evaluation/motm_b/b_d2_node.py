@@ -55,6 +55,7 @@ HEAD_DOOR_R = float(os.environ.get('HEAD_DOOR_R', '0.0'))            # 回程關
 NOPATH_RECOVER = os.environ.get('B_NOPATH_RECOVER', '1') == '1'       # 穿門後：送出目標 NOPATH_S 秒仍無新路徑 ⇒ 清全域代價圖＋丟目前途經點
 NOPATH_S = float(os.environ.get('B_NOPATH_S', '4.0'))
 HO_LEAD = int(os.environ.get('B_HO_LEAD', '3'))
+SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後續研究 B1：'table'＝茶几段起點（穿門後客廳起跑；不送門目標、直接走穿門後的茶几流程）；空＝原本
 PICK_FLOW = os.environ.get('PICK_FLOW', '0') == '1'                 # Howard 11/21 晚：移動中夾取但不要經過線——底盤照導航（目標＝下一站、途經抓取點附近），夾時才轉、限速，閉爪看狀態
 FLOW_V = float(os.environ.get('PICK_FLOW_V', '0.06'))
 FLOW_V_CYL = float(os.environ.get('PICK_FLOW_V_CYL', '0')) or FLOW_V   # 茶几圓柱照導航夾取的抓取點限速（Howard 11/24「路過夾了就走」；抽屜把手維持 FLOW_V）                 # 抓取點附近底盤限速（m/s）
@@ -1755,7 +1756,11 @@ def main():
                 if tag != 'prior':
                     self.abort('prior_failed', detail=str(pay)[:200]); return
                 self.prior = pay; self.event('prior', **{k: v for k, v in pay.items() if k != 'T_prior'})
-                self.goal_xy = pay['goal_xy']; self.t_goal_set = t; self.pub_goal(self.goal_xy, pay['yaw']); self.t_goal_pub = t
+                if SEG_AT == 'table':                                     # B1 茶几段起點：不送門目標；直接進穿門後流程（茶几先驗目標由下方穿門段分支送）
+                    self.pass_seen = True
+                    self.event('seg_start', at=SEG_AT, pick_prior=PICK_PRIOR)
+                else:
+                    self.goal_xy = pay['goal_xy']; self.t_goal_set = t; self.pub_goal(self.goal_xy, pay['yaw']); self.t_goal_pub = t
                 tag, pay2 = self.ask('off_anchor', dict(q=q.tolist(), s=self.truth['s'].tolist()), 2.0)
                 pk.send(('off_anchor', dict(ver=0, q=q.tolist(), s=self.truth['s'].tolist()))); tp_ = pk.recv()
                 self.event('off_anchor', ok=tag == 'off_anchor', planner=tp_[0])
@@ -1770,11 +1775,16 @@ def main():
                     self.event('handover_requested', **self.ho_sent)
                 return
             if self.pass_seen:                                       # 穿門段（D2_PASS）：撤銷任務條件（朝向／速度框／區域），目標＝門後客廳點；Smac 照原鏈規劃（全域代價圖含 LiDAR，門扇自然繞開）
+                if SEG_AT and UNIFIED and self.owner != 'GRASP' and self.ho_sent is not None and self.ho_sent.get('unified') and t - self.ho_sent.get('t_resend', self.ho_sent['t_sent']) >= 0.5:
+                    n_h = int(round(t / PHYS)) + NPH + HO_LEAD                # B1 段落起點：起點交權重送（同下方 NAV 分支；本分支提前 return，原重送跑不到）
+                    T_pr = np.linalg.inv(_T3(T_mo)) @ np.asarray(self.prior['T_prior'], float)
+                    self.p_ho.publish(String(data=json.dumps(dict(n_h=n_h, ins=dict(s0=0.15, v0=0.0, a0=0.0, T=1e6), unified=True, T_ref=T_pr.tolist(), t_obs=t, ref_ver=0, win=[-1e9, 1e9]))))
+                    self.ho_sent['t_resend'] = t; self.ho_sent['n_resend'] = self.ho_sent.get('n_resend', 0) + 1
                 if self.pass_t is None:
                     self.pass_t = t
                     self.p_task.publish(String(data=json.dumps(dict(clear=True))))
                     self.event('pass_goal', goal=PASS_GOAL)
-                    if PASS_CLEAR:                                    # 機器人自己開的門：關門時標在門口的障礙格已確定過期 ⇒ 呼叫 Nav2 標準復原（清除全域代價圖）一次；看得到的門扇由 LiDAR 下一次更新重新標上
+                    if PASS_CLEAR and not SEG_AT:                                    # 機器人自己開的門：關門時標在門口的障礙格已確定過期 ⇒ 呼叫 Nav2 標準復原（清除全域代價圖）一次；看得到的門扇由 LiDAR 下一次更新重新標上
                         if self._clr_cli.service_is_ready():
                             self._clr_fut, self._clr_t = self._clr_cli.call_async(self._clr_req()), t
                             self.event('pass_costmap_clear_called')

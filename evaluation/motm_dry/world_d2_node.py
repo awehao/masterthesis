@@ -40,6 +40,8 @@ PARK_SETTLE_S_W, PARK_WAIT_MAX_S_W = float(os.environ.get('PARK_SETTLE_S', '0.3'
 FS_PRED_GOAL = os.environ.get('D2_FS_PRED_GOAL', '1') == '1'         # 首段預測底盤＝接近封包的抓取底盤位（停止）
 FS_RETRY_LEAD = float(os.environ.get('D2_FS_RETRY_LEAD', '0.5'))
 FS_ASYNC_IK = os.environ.get('D2_FS_ASYNC_IK', '0') == '1'           # 12/14 求解過長：首段預測 IK 在規劃程序算（主迴圈不同步卡住）；預設關＝原路徑
+SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後續研究 B1：'table'＝茶几段起點（穿門後客廳、臂已收、門已開；起點交權直接建穿門控制器的行駛段）；空＝原本（從門開始）
+END_AT = os.environ.get('D2_END_AT', '')                             # 12/15 B1：控制事件名（如 pick_stowed）一出現就收尾（段落評估）；空＝原本
 FS_RETRY_MAX = int(os.environ.get('D2_FS_RETRY_MAX', '3'))   # 首段重送：預計結果可用所需模擬時間（RTF 0.2 下規劃約 1 s 牆鐘＝0.2 s 模擬，留餘量）
 R_REM = int(os.environ.get('D2_R_REM', str(D_STEPS - NPH)))   # 放行收到後到執行器套用的剩餘延遲（步）：總延遲 D＝安全鏈一個 GUARD 週期（NPH）＋剩餘
 REL_EXEC = os.environ.get('D2_REL_EXEC', '1') == '1'          # B（Codex 150510）：執行與預測用安全鏈實際放行值
@@ -80,12 +82,35 @@ def d2_builder(pk):
     c.multi_geom = os.environ.get('GRASP_MULTI_GEOM', '1') == '1'
     c.tail_cert_mode = os.environ.get('GRASP_TAIL_CERT', '1') == '1'
     door.first.clear(); door.first.update(ok=False, t_avail=1e9, o=None, T_plan=T_ref, T_HE_pred=None, x_pred=None, t_ready_pred=None, req=None)
+    if SEG_AT == 'table' and pk.get('unified') and pk.get('seg_q') is not None:
+        return seg_table_ctrl(c, pk)
     return c
+
+
+def seg_table_ctrl(c, pk):
+    """B1 茶几段起點：以起點交權的單一控制器（求解器以導航設定建、計算池、設定點、管線）建穿門控制器，直接進行駛段（DRIVE）。
+    門已開、未綁定（門扇角＝交權時實測）；把手綁定位姿用場景真值 T_true（只給門扇淨空用）；手指已張開。之後與完整任務同一條路：監督送取物封包 ⇒ 換取物控制器。"""
+    import types
+    import door_pass_ctrl as DP
+    q_h, phi_h = np.asarray(pk['seg_q'], float), float(pk['seg_phi'])
+    Tw_ = np.asarray(T_true, float)
+    src = types.SimpleNamespace(mpc=c.shared_mpc(), cfg=c.cfg, s=c.s, pipe=c.pipe, u_prev=c.u_prev, u_last=c.u_last, lim_lo=c.lim_lo, lim_hi=c.lim_hi, nav_in=c.nav_in,
+                                bias_obs=None, T_WH_bind=Tw_, _pool=getattr(c, '_pool', None), T_HE=None, handle_T=lambda ph, _T=Tw_: DP.W.handle_pose(_T, ph))
+    p = DP.DoorPassCtrl(src, 0.0, q_h, phi_h)
+    p.unbound, p.finger_cmd, p.finger_meas = True, DP.FINGER_OPEN, (DP.FINGER_OPEN, DP.FINGER_OPEN)
+    DP.W.FINGER_Q = DP.FINGER_OPEN                                   # 同穿門段 FINGERS 完成時（手指張開的淨空幾何）
+    p.cfg_src = getattr(c, 'cfg_src', None)
+    p._goto('DRIVE', seg_start='table', base=[round(float(x), 4) for x in q_h[:3]], phi_deg=round(math.degrees(phi_h), 2))
+    p.seg_mode = 'pass'                                               # 工作程序建好後的模式（door_ahead_exec：沒有此屬性＝grasp）
+    return p
 
 
 if os.environ.get('ARM_AVOID', '0') == '1':                          # （12/14 更正：須在下方 fork 控制工作程序之前安裝，否則只包到主程序、工作程序不受影響）後續研究 A：手臂動態避障（arm_avoid/arm_obst.py 包裝 GMPC.solve）；未設＝不匯入、行為與原本相同
     from arm_avoid import arm_obst as _AA                            # noqa: E402
     _AA.install()
+if os.environ.get('B_W'):                                             # 後續研究 B：W-GMPC 權重倍率（b_weight/weights.py 包裝 GMPC.solve；fork 前安裝）；未設＝不匯入、行為與原本相同
+    from b_weight import weights as _BW                              # noqa: E402
+    _BW.install()
 if os.environ.get('SOLVE_CAPTURE'):                                   # 後續研究（求解過長）：擷取全身求解呼叫供離線重播（solve_speed/capture.py）；未設＝不匯入
     from solve_speed import capture as _SC                           # noqa: E402
     _SC.install()
@@ -147,6 +172,9 @@ class WorldD2(Node):
         self.meta = dict(scope='D2 ROS 乾跑：近距參考更新→連續接近→D2 交權→閉爪／確認→綁定→開門；受控對象運動學替身、合成觀察（把手真值＋雜訊、幾何可見才有效）、理想綁定', events=[], rtf_target=RTF,
                          obs_noise=dict(pos_mm=OBS_NOISE[0] * 1e3, deg=math.degrees(OBS_NOISE[1])), tol=TOL)
         self.rows, self.late_steps, self.w0 = [], 0, None
+        if SEG_AT or END_AT:                                         # B1 段落評估設定（評分用）
+            self.meta['seg'] = dict(start_at=SEG_AT, end_at=END_AT, walker_t0=os.environ.get('D2_WALKER_T0'), cyl_seed=os.environ.get('CYL_SEED'), start=START.tolist(), b_w=os.environ.get('B_W'),
+                                    walkers=os.environ.get('D2_WALKERS'), walker_speed_scale=os.environ.get('D2_WALKER_SPEED_SCALE'), scene=os.environ.get('M8_SCENE_REG'))
         self.aborted = None
         self.obs_seq, self.t_next_obs = 0, 0.0
         be = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT)
@@ -599,6 +627,10 @@ class WorldD2(Node):
                         for e_ in (rec.get('events') or []):
                             if str(e_.get('what', '')).startswith(('pass_', 'pick_', 'park_', 'yield', 'ref_still', 'ret_cbf', 'furn_ref', 'next_via', 'no_path')):   # 11/21：會車選邊與診斷事件原本被濾掉（Isaac 62／70 誤判「沒有事件」）
                                 self.ev(e_['what'], **{('ctrl_' + k_ if k_ in ('t', 'n', 'what') else k_): v_ for k_, v_ in e_.items() if k_ != 'what'})
+                            if END_AT and e_.get('what') == END_AT and self.stage != 'end':   # B1 段落評估：指定控制事件出現 ⇒ 收尾（通知執行端結束）
+                                self.ev('seg_end', at=END_AT, ctrl_t=e_.get('t'))
+                                self.stage = 'end'
+                                self.ctl('end')
                     elif was == 'nominal':
                         self.tail_props, self.tail_k0 = runner.tail_props(runner.tail, D_STEPS) if runner.tail is not None else [], k
                         self.ev('tail_started', why=rec.get('why'), roundtrip_ms=rec.get('roundtrip_ms'), ctrl_done=rec.get('ctrl_done'), n_tail_props=len(self.tail_props))
@@ -735,6 +767,8 @@ class WorldD2(Node):
             T_rel0 = np.linalg.inv(T3(q[:3])) @ K.fk(q, 'link_tcp')
             pk['app'] = dict(self.ho['app'], b0=[float(x) for x in q[:3]], T_rel0=T_rel0.tolist())
         pk['unified'] = bool(self.ho.get('unified'))
+        if SEG_AT == 'table':                                         # B1 茶几段起點：交權時的預測構型與門扇角（建穿門控制器用）
+            pk['seg_q'], pk['seg_phi'] = q.tolist(), float(self.phi)
         if pk['unified'] and self.nav_in is not None:              # 求解器第一拍就以導航設定建立（設定隨封包送）
             pk['nav_in0'] = dict(self.nav_in, cfg=self.nav_cfg)
         self.meta['d2_packet'] = pk

@@ -33,6 +33,8 @@ START = np.array([float(x) for x in os.environ.get('D2_START', '1.5,-2.8,1.5708,
 ident = json.load(open(os.path.join(HERE, 'results', 'wgmpc_arm_sp_ident_free4.json'))); al = np.asarray(ident['alpha'], float)
 RUN = os.path.join(HERE, 'runs', 'm8house_door_full_2')
 P_ = np.load(os.path.join(RUN, 'plan.npz')); T_true = P_['T_WH_bind']; phi0 = float(P_['phi_bind'])
+END_AT = os.environ.get('D2_END_AT', '')                             # 12/15 B1：世界節點依控制事件收尾（段落評估）；空＝原本
+PHI_START = math.radians(float(os.environ['D2_PHI0_DEG'])) if os.environ.get('D2_PHI0_DEG') else None   # 12/15 B1 茶几段起點：門扇起始角（已開門、未綁定）；未設＝原本（閉門 phi_bind）
 R_REM = int(os.environ.get('D2_R_REM', '3'))
 R_ = json.load(open(os.path.join(RUN, 'result.json'))); Dst = np.array(R_['I_insert']['d_hat'])
 Lg = np.load(os.path.join(RUN, 'log.npz'))['rows']; E4 = Lg[Lg[:, 1] == 4][-1]; q_b = np.r_[E4[5:8], E4[8:14]]   # 同 door_ahead_case
@@ -128,7 +130,7 @@ class Stub(Node):
                     ex_ = np.abs(R_[:2, :2]) @ h_[:2]
                     self.boxes.append((n_, float(c_[0] - ex_[0]), float(c_[0] + ex_[0]), float(c_[1] - ex_[1]), float(c_[1] + ex_[1])))
         self.q = START.copy(); self.s = self.q[3:] - dq(self.q); self.pipe = [np.zeros(9) for _ in range(D)]
-        self.phi, self.t, self.n = phi0, 0.0, 0
+        self.phi, self.t, self.n = (phi0 if PHI_START is None else PHI_START), 0.0, 0
         self.cmd, self.cmd_t, self.acmd, self.acmd_t = np.zeros(3), -1.0, np.zeros(6), -1.0
         self.out, self.n0, self.bind, self.end, self.abort = {}, None, None, False, None
         self.fing, self.last, self.stat, self.rows = 0.0089, None, dict(late=0, on_time=0), []
@@ -455,7 +457,7 @@ class Stub(Node):
                 tgt = np.asarray(ent[0], float); self.s = tgt.copy()
                 self.pipe = self.pipe[1:] + [np.zeros(9)]; pe_ = self.pipe[0]
                 b_ = self.base_at(n); tw = np.asarray(b_ if b_ is not None else pe_[:3], float)
-                if src_ == 'tail_end' and float(np.abs(tw).max()) > 1e-3:
+                if src_ == 'tail_end' and float(np.abs(tw).max()) > 1e-3 and not (self.end and END_AT):   # B1 段落評估：世界節點在行駛中依事件收尾 ⇒ 收尾後尾段播完底盤仍有速度是預期（不算中止）
                     self.abort = 'd2_tail_end_base_nonzero'; break
                 if np.isfinite(ent[1]) and not isinstance(self.bind, dict):   # 綁定中保持鎖存開度（同 Isaac 執行器）；解綁後照命令
                     self.fing = float(ent[1]); self.fcmd_last = float(ent[1])
