@@ -172,17 +172,19 @@ def scene_panel(ax, st, final):
     ax.add_patch(Circle(tuple(e), r, fc="none", ec=PURPLE, lw=1.2, zorder=10))
     ax.plot(*e, "o", ms=4.6, color=PURPLE, zorder=11)
     # 圖例
-    lx, ly = 6.25, [1.70, 1.28, .86, .44]
+    lx, ly = 6.25, [1.80, 1.45, 1.10, .75, .40]                         # 12/15 補「表面點」列：回波給 CBF、中心給卡爾曼
     ax.add_patch(Circle((lx, ly[0]), .11, fc="none", ec=GRAY, lw=.9, ls=(0, (2, 1.5))))
     ax.plot(lx, ly[0], "o", ms=3.6, mfc="white", mec=GRAY, mew=1.0)
     ax.add_patch(Circle((lx, ly[1]), .13, fc="none", ec=GRAY, lw=1.0, ls=(0, (3, 2))))
     ax.plot(lx, ly[1], "o", ms=3.6, color=GRAY)
-    ax.plot(lx, ly[2], marker="x", ms=7, mew=1.7, color=ACC)
-    ax.add_patch(Circle((lx, ly[3]), .13, fc=PURPLE, alpha=.16, ec="none"))
-    ax.add_patch(Circle((lx, ly[3]), .13, fc="none", ec=PURPLE, lw=1.2))
-    ax.plot(lx, ly[3], "o", ms=3.8, color=PURPLE)
+    ax.plot(lx, ly[2], marker="x", ms=3.6, mew=.9, color=ACC)
+    ax.plot(lx, ly[3], marker="x", ms=7, mew=1.7, color=ACC)
+    ax.add_patch(Circle((lx, ly[4]), .13, fc=PURPLE, alpha=.16, ec="none"))
+    ax.add_patch(Circle((lx, ly[4]), .13, fc="none", ec=PURPLE, lw=1.2))
+    ax.plot(lx, ly[4], "o", ms=3.8, color=PURPLE)
     for y, s in zip(ly, [r"前次估測 $\hat x_{g,\rm prev}^{+}$", r"預測 $\hat x_g^{-}$，虛線圈 $P_g^{-}$",
-                         r"量測 $y_g$（群集中心）", r"更新 $\hat x_g^{+}$，實線圈 $P_g^{+}$"]):
+                         r"表面點：雷射回波（給 CBF）", r"群集中心 $y_g$（給卡爾曼）",
+                         r"更新 $\hat x_g^{+}$，實線圈 $P_g^{+}$"]):
         txt(ax, lx + .30, y, s, 10.5, fontproperties=FP, ha="left")
     if not final and st["cap"]:
         txt(ax, .10, SCENE_YMAX - .20, CAPTION[st["cap"]], 10.5, fontproperties=FP, color=PURPLE, ha="left")
