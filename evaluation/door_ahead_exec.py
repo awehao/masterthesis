@@ -34,7 +34,7 @@ LATE_RECOVER = os.environ.get('D2_LATE_RECOVER', '0') == '1'      # 12/15 晚到
 LATE_MAX_TICKS = int(os.environ.get('D2_LATE_MAX', '20'))           # 連續恢復上限（拍）；超過 ⇒ 同原本收尾
 RECOVER_MODES = ('pass', 'pick')                                     # 先做穿門／取物段（狀態＝設定點、在途管線、上一命令）；開門段（閉鏈）與抓持段之後
 _BWP = None
-if os.environ.get('B_W_POLICY'):                                      # 後續研究 B 段落策略：每拍把模式／段落寫給權重倍率包裝（b_weight/weights.py）；未設＝不匯入
+if os.environ.get('B_W_POLICY') or os.environ.get('RL_LOG') or os.environ.get('RL_POLICY'):                                      # 後續研究 B 段落策略：每拍把模式／段落寫給權重倍率包裝（b_weight/weights.py）；未設＝不匯入
     from b_weight import weights as _BWP
 
 
