@@ -240,6 +240,7 @@ GI_REFRESH = 64                                                       # 每隔�
 #   只改計算方式不改問題；與原路徑的差異只有浮點捨入（solve_speed/replay.py 對實跑擷取逐筆核對狀態、退回原因與解）。
 WB_FAST = os.environ.get('WB_FAST', '0') == '1'
 WB_PAR = os.environ.get('WB_PAR', '0') == '1'                        # hold 底盤問題與耦合問題並行（見 GMPC.solve 外層）
+GI_WARM = os.environ.get('GI_WARM', '0') == '1'                      # （求解加速續，2026-12-15；需 WB_FAST）GI 暖啟動：以上一次同形狀耦合 QP 的最後作用集為起點（先解等式子問題、逐一剔除負乘子直到對偶可行），再照原 GI 迭代；同一個嚴格凸 QP、唯一解，差異只有容差內的捨入；預設關＝原路徑不變
 _DTD_CACHE = {}
 _HOLD_POOL = []
 
@@ -289,11 +290,13 @@ def _gi_inv_drop(Minv, j, n_upd):
     return out if np.isfinite(out).all() else None
 
 
-def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
+def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None, warm=None):
     """Goldfarb–Idnani 對偶作用集法：min ½xᵀPx＋qᵀx s.t. l ≤ Ax ≤ u（P 正定）。實驗用，尚未定版。
     耦合問題的主求解器：CBF slack 懲罰使 P 對角跨 0.2–2e8，OSQP 在作用集轉變時要數千至數萬次迭代（max 381 ms、D1 到迭代上限），本實作於該批難題 max 5.1 ms。
     回傳 (x, y, info)；x 為 None 表示未得解或未過 qp_kkt_check，一律交由 OSQP 備援，不接受可疑解。回傳 infeasible 只代表本實作未找到解，不作不可行證明。"""
     if WB_FAST:
+        if warm is not None:
+            return _qp_dual_active_fast(P, q, A, l, u, tol=tol, max_steps=max_steps, deadline=deadline, warm=warm)
         return _qp_dual_active_fast(P, q, A, l, u, tol=tol, max_steps=max_steps, deadline=deadline)
     from scipy.linalg import cho_factor, cho_solve
     Pd = P.toarray()
@@ -406,7 +409,78 @@ def qp_dual_active(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
     return x, y, dict(ck, steps=step, n_active=len(act), solver='gi')
 
 
-def _qp_dual_active_fast(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
+def _gi_warm_init(warm, A, l, u, nc, ip_, ix_, dv_, x0, _cs, max_drop=None):
+    """GI 暖啟動起點：warm＝(列索引, 符號)。取有限邊界的列、解等式子問題 min ½xᵀPx＋qᵀx s.t. N x＝b，
+    乘子 μ＝M⁻¹(b − N x0)（M＝N P⁻¹ Nᵀ、x0＝−P⁻¹q），逐一剔除最負的乘子直到全 ≥ 0；x＝x0＋P⁻¹Nᵀμ。
+    回 dict(ok, act, sgn, mu, N, H(=P⁻¹Nᵀ 轉置), M, Minv, x)；M 非正定／病態／不有限 ⇒ ok=False（呼叫端冷啟動）。"""
+    try:
+        idx, sg = warm
+        wi = []
+        seen = set()
+        for i_, s_ in zip(idx, sg):
+            i_, s_ = int(i_), (1.0 if float(s_) > 0 else -1.0)
+            if i_ in seen or not (0 <= i_ < A.shape[0]):
+                continue
+            if not np.isfinite(l[i_] if s_ > 0 else u[i_]) or ip_[i_ + 1] == ip_[i_]:
+                continue
+            seen.add(i_); wi.append((i_, s_))
+        if not wi:
+            return dict(ok=False, why='empty')
+        if len(wi) > nc:
+            return dict(ok=False, why='too_many')
+        k = len(wi)
+        Nw = np.zeros((k, nc))
+        for r_, (i_, s_) in enumerate(wi):
+            Nw[r_, ix_[ip_[i_]:ip_[i_ + 1]]] = s_ * dv_[ip_[i_]:ip_[i_ + 1]]
+        bw = np.array([s_ * (l[i_] if s_ > 0 else u[i_]) for i_, s_ in wi])
+        Hw = _cs(Nw.T.copy())                                         # P⁻¹Nᵀ（nc×k）
+        Mw = Nw @ Hw
+        rhs = bw - Nw @ x0
+        sel, Lg = [], np.zeros((k, k))                                # 逐列挑線性獨立的列（增量 Cholesky：Schur 補 ≤ 相對門檻 ⇒ 該列與已選列相依，略過）
+        for j in range(k):
+            m_ = len(sel)
+            d_ = float(Mw[j, j])
+            if not (np.isfinite(d_) and d_ > 0.0):
+                continue
+            if m_:
+                from scipy.linalg import solve_triangular as _st
+                w_ = _st(Lg[:m_, :m_], Mw[sel, j], lower=True, check_finite=False)
+                s_ = d_ - float(w_ @ w_)
+            else:
+                w_, s_ = np.zeros(0), d_
+            if not (np.isfinite(s_) and s_ > 1e-9 * d_):
+                continue
+            Lg[m_, :m_] = w_; Lg[m_, m_] = np.sqrt(s_); sel.append(j)
+        if not sel:
+            return dict(ok=False, why='all_dependent')
+        keep = np.asarray(sel, int)
+        n_drop, lim = 0, (k if max_drop is None else max_drop)
+        while True:
+            Mk = Mw[np.ix_(keep, keep)]
+            L_ = np.linalg.cholesky(Mk)
+            dg = np.diag(L_)
+            if not (np.isfinite(L_).all() and dg.min() ** 2 > 1e-12 * float(np.diag(Mk).max())):
+                return dict(ok=False, why='ill_conditioned', k=int(keep.size))
+            from scipy.linalg import cho_solve as _chs
+            muk = _chs((L_, True), rhs[keep])
+            if not np.isfinite(muk).all():
+                return dict(ok=False, why='nonfinite')
+            j_ = int(np.argmin(muk))
+            if muk[j_] >= 0.0:
+                break
+            keep = np.delete(keep, j_); n_drop += 1
+            if keep.size == 0 or n_drop > lim:
+                return dict(ok=False, why='all_dropped' if keep.size == 0 else 'drop_limit')
+        from scipy.linalg import cho_solve as _chs
+        Minv = _chs((L_, True), np.eye(keep.size))
+        Hk = Hw[:, keep]
+        return dict(ok=True, act=[wi[j][0] for j in keep], sgn=[wi[j][1] for j in keep], mu=np.asarray(muk, float).copy(),
+                    N=Nw[keep], H=Hk.T, M=Mk.copy(), Minv=Minv, x=x0 + Hk @ muk, n_drop=n_drop, why='ok')
+    except (np.linalg.LinAlgError, ValueError) as e_:
+        return dict(ok=False, why='linalg:' + str(e_)[:60])
+
+
+def _qp_dual_active_fast(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None, warm=None):
     """qp_dual_active 的同式版本（WB_FAST）：迭代、分支、每一個浮點運算與原函式相同，只改資料搬移——
     作用列與 P⁻¹nᵀ 放預配置緩衝（取前 k 列的視圖與原本 np.array(清單) 同形狀同記憶體排列）、取列直接讀 CSR、
     np.block 改預配置填值、cho_solve 改直接呼叫同一個 LAPACK potrs（省輸入檢查）、比值檢驗向量化（同樣取第一個最小值）。"""
@@ -433,6 +507,14 @@ def _qp_dual_active_fast(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
     cap = nc + 8
     Nb, Pb = np.empty((cap, nc)), np.empty((cap, nc))
     Minv, Mm, n_upd = None, None, 0
+    n_warm, warm_info = 0, None
+    if warm is not None:                                              # GI_WARM：自上一次的作用集起步（對偶可行的 S 對：作用列取等式的最佳解、乘子全 ≥ 0）
+        warm_info = _gi_warm_init(warm, A, l, u, nc, ip_, ix_, dv_, x, _cs)
+        if warm_info.get('ok'):
+            k_ = len(warm_info['act'])
+            act, sgn, mu = list(warm_info['act']), list(warm_info['sgn']), warm_info['mu']
+            Nb[:k_] = warm_info['N']; Pb[:k_] = warm_info['H']
+            Mm, Minv, x, n_warm = warm_info['M'], warm_info['Minv'], warm_info['x'], k_
     for step in range(max_steps):
         if deadline is not None and time.perf_counter() > deadline:
             return None, None, dict(ok=False, why='time_budget', steps=step, solver='gi')
@@ -543,6 +625,8 @@ def _qp_dual_active_fast(P, q, A, l, u, tol=1e-9, max_steps=800, deadline=None):
         ck = qp_kkt_check(P, q, A, l, u, x, y)
     if not ck['ok']:
         return None, None, dict(ck, ok=False, why='verify:' + str(ck['why']), steps=step, solver='gi')
+    if GI_WARM or warm is not None:
+        return x, y, dict(ck, steps=step, n_active=len(act), solver='gi', act=list(act), sgn=list(sgn), n_warm=n_warm, warm_why=None if warm_info is None else warm_info.get('why'))
     return x, y, dict(ck, steps=step, n_active=len(act), solver='gi')
 
 
@@ -2225,8 +2309,17 @@ class GMPC:
             t_asm = time.perf_counter() - t_arm0
             if arm.get('qp_solver', 'gi') == 'gi':
                 t_gi = time.perf_counter()
-                gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, deadline=arm.get('t_deadline'))
+                if GI_WARM and WB_FAST:                         # GI 暖啟動：上一次同形狀耦合 QP 的最後作用集（形狀不同 ⇒ 冷啟動）
+                    ws_ = getattr(self, '_gi_ws', None)
+                    gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, deadline=arm.get('t_deadline'),
+                                                warm=(ws_[1], ws_[2]) if (ws_ is not None and ws_[0] == A_total.shape) else None)
+                    if gx is not None and gi.get('act') is not None:
+                        self._gi_ws = (A_total.shape, list(gi['act']), list(gi['sgn']))
+                else:
+                    gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, deadline=arm.get('t_deadline'))
                 qp_info = dict(solver='gi' if gx is not None else 'osqp', gi_why=gi.get('why'), gi_ms=(time.perf_counter() - t_gi) * 1e3, osqp_ms=None, gi_steps=gi.get('steps'), asm_ms=t_asm * 1e3)
+                if GI_WARM:
+                    qp_info.update(gi_warm=gi.get('n_warm'), gi_warm_why=gi.get('warm_why'))
                 if gi.get('why') == 'time_budget':
                     raise QPTimeBudget('gi time_budget at step %s (%.1f ms)' % (gi.get('steps'), qp_info['gi_ms']),
                                        dump=dict(P=P_sp, q=np.asarray(q_vec, float).copy(), A=A_total, l=np.asarray(lb_total, float).copy(), u=np.asarray(ub_total, float).copy(), marks=list(locals().get('_rm', [])), info=dict(qp_info)))
