@@ -4,7 +4,8 @@
 
 版面、尺寸、畫風、縱軸（−π、0、π）都同論文圖 3.1（build_condensed_figures.py 的 rotation_comparison：
 5.8 × 2.05 in、400 dpi、黑灰單色）。情境也同原圖：實際航向 θ_B 由 150° 轉到 210°（跨過 180°），參考方向 θ_r 領先 20°。
-(a) 圖中時刻 θ_B = 170°（實線）、θ_r = 190°（虛線），與原圖 (a) 兩條線相同；圓外弧為幾何誤差 e_θ（由參考轉到實際）。
+(a) 圖中時刻 θ_B = 170°（實線）、θ_r = 190°（虛線），與原圖 (a) 兩條線相同；圓外弧為幾何誤差 e_θ（由參考轉到實際）；
+    圓內灰色虛線弧為角度主值直接相減（一般 MPC 不處理跳號時）的誤差：此時 +340°，在圓上繞遠路（12/15 Howard 要求左圖也對照）。
 (b) 灰虛線＝航向主值（即原圖那條：過 180° 由 +π 跳到 −π）；
     黑實線＝GMPC 幾何誤差 e_θ（E_B = X_r⁻¹X_B 取 log 的旋轉分量，等於兩方向的相對旋轉）：全程 −20°，連續不跳。
     兩個圓點標出 (a) 的時刻。示意圖，非量測資料。
@@ -68,6 +69,17 @@ def figure(u_now):
     txt(ax, 1.36 * np.cos(mid), 1.36 * np.sin(mid), r"$e_\theta$", 12)
     for ang, lab, dy in [(tb, r"$\theta_B$", .17), (tr, r"$\theta_r$", -.17)]:
         txt(ax, .62 * np.cos(ang), .62 * np.sin(ang) + dy, lab, 11)
+    # 12/15 Howard「左圖也要秀出 MPC 的參考」：圓內灰色虛線弧＝角度主值直接相減的誤差（一般 MPC 不處理跳號時），
+    # θ_r 跨過 180° 被記成負角後，相減得 +340°，在圓上繞遠路；未跨時與 e_θ 相同（−20°）
+    naive = wrap(tb) - wrap(tr)
+    ri = .40
+    arc_n = np.linspace(tr, tr + naive, max(8, int(abs(np.rad2deg(naive)) / 3)))
+    path(ax, np.c_[ri * np.cos(arc_n), ri * np.sin(arc_n)], color=GRAY, lw=1.1, ls=(0, (3, 1.8)))
+    ax.add_patch(FancyArrowPatch((ri * np.cos(arc_n[-3]), ri * np.sin(arc_n[-3])),
+                                 (ri * np.cos(arc_n[-1]), ri * np.sin(arc_n[-1])), arrowstyle="-|>",
+                                 mutation_scale=7, lw=.8, color=GRAY, shrinkA=0, shrinkB=0, zorder=8))
+    if abs(naive) > np.pi:
+        txt(ax, .58, -.20, f"{np.rad2deg(naive):.0f}°", 10.5, color=GRAY)
     txt(ax, 0, -1.38, "(a)", 12)
     ax.set(xlim=(-1.5, 1.4), ylim=(-1.58, 1.4))
     ax.axis("off")
