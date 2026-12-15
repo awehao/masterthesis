@@ -30,6 +30,9 @@ def _plant(S, cfg, q, s_prev, s_next, base):
 
 
 _PASS = os.environ.get('D2_PASS', '0') == '1'                     # 開門完成後接穿門段（同一求解器實例）
+LATE_RECOVER = os.environ.get('D2_LATE_RECOVER', '0') == '1'      # 12/15 晚到恢復（求解加速續、實機準備）：晚到照播已核尾段，但不作廢控制器——下一拍以實際播放的尾段重設控制器狀態再求解，準時即接回；預設關＝原本（晚到即結束）
+LATE_MAX_TICKS = int(os.environ.get('D2_LATE_MAX', '20'))           # 連續恢復上限（拍）；超過 ⇒ 同原本收尾
+RECOVER_MODES = ('pass', 'pick')                                     # 先做穿門／取物段（狀態＝設定點、在途管線、上一命令）；開門段（閉鏈）與抓持段之後
 _BWP = None
 if os.environ.get('B_W_POLICY'):                                      # 後續研究 B 段落策略：每拍把模式／段落寫給權重倍率包裝（b_weight/weights.py）；未設＝不匯入
     from b_weight import weights as _BWP
@@ -188,6 +191,33 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
                 s_cur = np.asarray(ctrl.s, float).copy()
                 if door is not None and getattr(door, 'pre_k2', False):
                     door.prerequest()                                 # 第一個續段資料已齊 ⇒ 抓持段起點即送規劃程序
+            elif snap.get('resync') is not None and mode in RECOVER_MODES:   # 晚到恢復：上一段沒被執行，實際播的是已核尾段 ⇒ 依尾段前推，並把控制器的設定點／在途管線／上一命令改成實際值
+                rs_ = snap['resync']
+                D_ = len(ctrl.pipe)
+                R_ = np.asarray(rs_['rows'], float).reshape(-1, 9)
+                if len(R_) == 0:
+                    R_ = np.r_[np.asarray(rs_['s0'], float), np.zeros(3)][None, :]
+                if len(R_) < nph + D_:                                # 尾段播完 ⇒ 停在最後一列（底盤 0）
+                    last_ = np.r_[R_[-1, :6], np.zeros(3)]
+                    R_ = np.r_[R_, np.tile(last_, (nph + D_ - len(R_), 1))]
+                qp, s_cur = q, np.asarray(rs_['s0'], float).copy()
+                pb = snap.get('pipe_base')
+                for j in range(nph):
+                    bt_ = R_[j, 6:9] if (pb is None or pb[j] is None) else np.asarray(pb[j], float)
+                    qp = _plant(S, ctrl.cfg, qp, s_cur, R_[j, :6], bt_)
+                    s_cur = R_[j, :6].copy()
+                prev_, P_ = R_[nph - 1, :6], []
+                for r_ in R_[nph:nph + D_]:
+                    P_.append(np.r_[r_[6:9], (r_[:6] - prev_) / PHYS]); prev_ = r_[:6]
+                ctrl.s, ctrl.pipe = s_cur.copy(), P_
+                ctrl.u_last, ctrl.u_prev = P_[-1].copy(), P_[-1].copy()
+                ctrl.u_from_base, ctrl.ramp_j = P_[-1][:3].copy(), nph
+                if pb is not None:
+                    for i_ in range(min(len(ctrl.pipe), len(pb) - nph)):
+                        if pb[nph + i_] is not None:
+                            ctrl.pipe[i_] = np.r_[np.asarray(pb[nph + i_], float), np.asarray(ctrl.pipe[i_], float)[3:]]
+                if hasattr(ctrl, '_ev'):
+                    ctrl._ev('late_resync', i0=int(rs_.get('i0', 0)), n_late=int(rs_.get('n_late', 0)))
             else:                                                     # 沿已提交的 S_k 預測到 n_{k+1}（用產生 S_k 的那個控制器的受控對象模型）
                 qp = q
                 s_cur = s_before.copy()
@@ -345,6 +375,7 @@ class AheadRunner:
         self.got = None                                               # 已收到但尚未到提交步的結果（tag, out, 收到牆鐘）
         self.early, self.accepted = False, None                       # early：結果到達即提交（預設關）；accepted＝(結果, 提交步)
         self.last = None                                              # 最近一次已提交結果的摘要（mode、bind、done、stop…）
+        self.rec_n, self.n_recovered, self.late_log, self.stale_events, self.last_arm = 0, 0, [], [], None   # 晚到恢復：本次連續晚到拍數、已接回次數、晚到紀錄、遲到結果的事件、上一步輸出的手臂設定點
         self.events = []
 
     def start_rx(self):
@@ -364,6 +395,8 @@ class AheadRunner:
                 with self._rx_lock:
                     if tag == 'built':
                         self.built = out
+                    elif LATE_RECOVER and tag == 'seg' and out.get('ver', 0) < self.ver:   # 晚到恢復：已被新快照取代的遲到結果 ⇒ 只收事件（不放進盒子，免得蓋掉／被當成本拍結果）
+                        self.stale_events += [dict(e_) for e_ in (out.get('events') or [])]
                     elif tag in ('seg', 'error'):
                         self._rx_box = (tag, out, t_)
         self._rx_box = None
@@ -460,7 +493,12 @@ class AheadRunner:
             if self.pending is not None and self.got is None:
                 with self._rx_lock:
                     if self._rx_box is not None:
-                        self.got, self._rx_box = self._rx_box, None
+                        b_ = self._rx_box
+                        if LATE_RECOVER and b_[0] == 'seg' and b_[1].get('ver', 0) < self.pending['ver']:   # 晚到恢復：前一份遲到結果（已改播尾段、不提交）⇒ 只收事件
+                            self.stale_events += [dict(e_) for e_ in (b_[1].get('events') or [])]
+                            self._rx_box = None
+                        else:
+                            self.got, self._rx_box = b_, None
             return
         lp = getattr(self, 'late_pending', None)
         if self.pending is None and lp is not None and getattr(self, '_rx', None) is None:   # 晚到回覆：只供診斷（派工→開始、計算、收回），不補提交（Codex 筆電裁定）
@@ -480,12 +518,15 @@ class AheadRunner:
             if tag == 'built':                                        # D2 建控制器的回報（只記錄）
                 self.built = out
                 continue
+            if LATE_RECOVER and tag == 'seg' and out.get('ver', 0) < self.pending['ver']:   # 晚到恢復：前一份遲到結果 ⇒ 只收事件
+                self.stale_events += [dict(e_) for e_ in (out.get('events') or [])]
+                continue
             self.got = (tag, out, time.perf_counter())
 
     def tick_boundary(self, q, t_next, n, phi=None, finger=None):
         """在拍邊界 n_k（套用本步輸出之前）呼叫：決定 S_k 是否提交（第一次呼叫時 S_0 已在 start() 準備好），並送下一拍快照。"""
         rec = dict(n=int(n))
-        if self.mode == 'nominal' and self.pending is not None:
+        if self.mode in ('nominal', 'recover') and self.pending is not None:
             n_acc = None
             if self.accepted is not None:                             # 已在結果到達時提交（early 模式）
                 got, n_acc = self.accepted
@@ -515,6 +556,14 @@ class AheadRunner:
                     rec['dr_attach'], rec['dr_release'], rec['q_open'] = bool(o.get('dr_attach')), bool(o.get('dr_release')), o.get('q_open')
                     rec['obj_release'] = bool(o.get('obj_release'))
                     rec['door_bind2'], rec['door_release2'] = bool(o.get('door_bind2')), bool(o.get('door_release2'))
+                    if self.stale_events:                             # 晚到恢復：被丟掉的遲到結果裡的事件（段落切換等）隨這次提交送出
+                        rec['events'] = list(self.stale_events) + list(rec.get('events') or [])
+                        self.events += [dict(e, n=int(n)) for e in self.stale_events]
+                        self.stale_events = []
+                    if self.mode == 'recover':
+                        rec['recovered'] = dict(n_late=self.rec_n, tail_i=self.tail_i)
+                        self.n_recovered += 1
+                        self.mode, self.rec_n = 'nominal', 0
                     self.last = dict(mode=o.get('mode'), bind=o.get('bind'), done=o.get('done'), stop=o.get('stop'), stop_mode=o.get('stop_mode'), n=int(n))
                 else:
                     rec['commit'] = False
@@ -527,12 +576,24 @@ class AheadRunner:
                 rec['wall_since_send_ms'] = round((time.perf_counter() - p['w_send']) * 1e3, 2)
             if not rec['commit'] and rec.get('why') == 'not_ready':
                 self.late_pending = dict(p)                          # 結果之後若抵達，記診斷（不提交）
-            if not rec['commit']:                                     # 晚到／錯誤：執行上一段附帶的已核停止尾段；控制器作廢
+            if not rec['commit'] and LATE_RECOVER and self.tail is not None and (self.last or {}).get('mode') in RECOVER_MODES and rec.get('why') in ('not_ready', 'deadline') and self.rec_n < LATE_MAX_TICKS:
+                if self.mode == 'nominal':                            # 晚到恢復：照播已核尾段（同原本），但控制器不作廢；下面送快照附實際播放的尾段
+                    self.late = dict(rec)
+                self.mode = 'recover'
+                self.rec_n += 1
+                rec['recover'] = dict(n_late=self.rec_n, tail_i=self.tail_i)
+                self.late_log.append(dict(n=int(n), why=rec.get('why'), n_late=self.rec_n, tail_i=self.tail_i))
+                self.seg, self.j = None, 0
+                self.pending = None
+            elif not rec['commit']:                                   # 晚到／錯誤：執行上一段附帶的已核停止尾段；控制器作廢
                 self.mode = 'tail' if self.tail is not None else 'no_tail'
                 self.late = dict(rec)
                 self.seg, self.j = None, 0
                 self.pending = None
-        if self.mode == 'nominal':
+        if self.mode == 'recover':                                    # 下一拍快照：實際播放的尾段（自本步起）與上一步設定點
+            T_ = np.asarray(self.tail, float)
+            self.extra = dict(self.extra or {}, resync=dict(rows=T_[self.tail_i:].tolist(), s0=np.asarray(self.last_arm, float).tolist(), i0=int(self.tail_i), n_late=int(self.rec_n)))
+        if self.mode in ('nominal', 'recover'):
             self._send(q, t_next, n, phi=phi, finger=finger)
         self.log.append(rec)
         return rec
@@ -559,11 +620,17 @@ class AheadRunner:
         if self.mode == 'nominal':
             o = self.seg[self.j]
             self.j += 1
+            self.last_arm = np.asarray(o['arm_target'], float).copy()
             return o
-        if self.mode == 'tail' and self.tail is not None and self.tail_i < len(self.tail):
+        if self.mode in ('tail', 'recover') and self.tail is not None and self.tail_i < len(self.tail):
             r = self.tail[self.tail_i]
             self.tail_i += 1
+            self.last_arm = np.asarray(r[:6], float).copy()
             return dict(arm_target=r[:6].copy(), base_twist=r[6:9].copy(), finger=None, ready=False, ready_ver=None, stopped=True, abort=False)
+        if self.mode == 'recover' and self.tail is not None and len(self.tail):   # 晚到恢復中尾段已播完：停在最後一列（尾段終點＝停穩）
+            r = self.tail[-1]
+            self.last_arm = np.asarray(r[:6], float).copy()
+            return dict(arm_target=r[:6].copy(), base_twist=np.zeros(3), finger=None, ready=False, ready_ver=None, stopped=True, abort=False)
         return None
 
     def call(self, name, *args, timeout=2.0):

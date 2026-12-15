@@ -110,6 +110,9 @@ def score(tag):
     mc = w.get('meas_clear_min') or {}
     out['clear_min'] = {k: round(float(v), 4) for k, v in mc.items()}
     out['chain_warn'] = {k: v.get('n') for k, v in (w.get('lenient_warnings') or {}).items()}
+    n_ev = lambda k: sum(1 for e in w['events'] if e['what'] == k)   # noqa: E731
+    out['late'] = dict(tail_started=n_ev('tail_started'), recover_ticks=n_ev('late_recover'), recovered=n_ev('late_recovered'),
+                       max_run=max([int(e.get('n_late', 0)) for e in w['events'] if e['what'] == 'late_recover'] or [0]))   # 晚到恢復（D2_LATE_RECOVER）：恢復拍數、接回次數、最長連續晚到
     LG = [json.loads(x) for x in zl['log']]
     rt = np.array([r['roundtrip_ms'] for r in LG if r.get('roundtrip_ms') is not None], float)
     if len(rt):

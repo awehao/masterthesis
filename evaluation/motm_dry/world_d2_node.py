@@ -634,12 +634,16 @@ class WorldD2(Node):
                     elif was == 'nominal':
                         self.tail_props, self.tail_k0 = runner.tail_props(runner.tail, D_STEPS) if runner.tail is not None else [], k
                         self.ev('tail_started', why=rec.get('why'), roundtrip_ms=rec.get('roundtrip_ms'), ctrl_done=rec.get('ctrl_done'), n_tail_props=len(self.tail_props))
-                    if runner.mode == 'tail' and self.tail_props is not None:
+                    if rec.get('recover') is not None:                # 晚到恢復（D2_LATE_RECOVER）：照播已核尾段、控制器下一拍依實際尾段重設後再算
+                        self.ev('late_recover', **rec['recover'], why=rec.get('why'), roundtrip_ms=rec.get('roundtrip_ms'), wall_since_send_ms=rec.get('wall_since_send_ms'))
+                    if rec.get('recovered') is not None:
+                        self.ev('late_recovered', **rec['recovered'])
+                    if runner.mode in ('tail', 'recover') and self.tail_props is not None:
                         m_ = (k - self.tail_k0) // NPH
                         if 0 <= m_ < len(self.tail_props):
                             self.propose(self.tail_props[m_])
             runner.poll()
-            if ISAAC and runner.mode == 'nominal':                    # 結果一到、符合提交條件（同 tick_boundary：期限內、附尾段、無中止）⇒ 立即下發，起始步＝下一拍首；拍首前沒到 ⇒ 兩邊都走尾段（判斷一致）
+            if ISAAC and runner.mode in ('nominal', 'recover'):       # 結果一到、符合提交條件（同 tick_boundary：期限內、附尾段、無中止）⇒ 立即下發，起始步＝下一拍首；拍首前沒到 ⇒ 兩邊都走尾段（判斷一致）
                 g_, p_ = runner.got, runner.pending
                 if g_ is not None and p_ is not None and g_[0] == 'seg' and g_[1]['ver'] == p_['ver'] and getattr(self, 'seg_pub_ver', None) != p_['ver']:
                     o_ = g_[1]; rt_ = (g_[2] - p_['w_send']) * 1e3
@@ -887,7 +891,7 @@ class WorldD2(Node):
             by[m_] = dict(n=len(L_), n_commit=sum(1 for r in L_ if r.get('commit')), roundtrip_ms=None if not len(a) else dict(p50=round(float(np.median(a)), 1), p95=round(float(np.percentile(a, 95)), 1), max=round(float(a.max()), 1), n_over_50=int((a > 50).sum())))
         R = np.array(self.rows, float)
         wall = float(R[-1, -1]) if len(R) else 0.0
-        self.meta.update(rel_exec=dict(on=REL_EXEC, n_sched=len(self.bsched), n_late=self.n_rel_late, dev_max_vs_proposal=round(self.rel_dev_max, 5), dev_log=self.rel_dev_log, late_props=[p_[:3] for p_ in self.my_props if not p_[2]][:20]), by_mode=by, late=runner.late, aborted=self.aborted, settled_after_tail=None if self.hold is None else self.hold['verified'], chain_align=None if self.ca is None else self.ca.report(),
+        self.meta.update(rel_exec=dict(on=REL_EXEC, n_sched=len(self.bsched), n_late=self.n_rel_late, dev_max_vs_proposal=round(self.rel_dev_max, 5), dev_log=self.rel_dev_log, late_props=[p_[:3] for p_ in self.my_props if not p_[2]][:20]), by_mode=by, late=runner.late, late_recover=dict(on=AE.LATE_RECOVER, n_recovered=runner.n_recovered, n_late_ticks=len(runner.late_log), log=runner.late_log[:60]), aborted=self.aborted, settled_after_tail=None if self.hold is None else self.hold['verified'], chain_align=None if self.ca is None else self.ca.report(),
                          sim_s=round(self.t, 3), wall_s=round(wall, 3), rtf_actual=round(self.t / wall, 3) if wall > 0 else None, timer_late_steps=self.late_steps,
                          phi_end_deg=round(math.degrees(self.phi), 3), first_segment=None if self.fs is None else {k_: v_ for k_, v_ in self.fs.items() if k_ not in ('T_plan', 'T_HE_pred', 'x_pred')},
                          handover=[e for e in runner.events if e.get('what') == 'handover_trial_is_tick'], p2=[e for e in runner.events if e.get('what') in ('p2_result', 'staged')],
