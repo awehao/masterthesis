@@ -7,7 +7,8 @@
 12/15 Howard「跳變那邊希望呈現 MPC、GMPC 差別」→「我要的是從論文那個圖去改動畫」：轉完後在原圖上疊對照：
   (a) 170°（實線）與 190°（虛線）之間：紫色短弧＝GMPC 以相對旋轉算誤差，只差 20°；
       灰色虛線長弧＝MPC 角度主值直接相減，170 −（−170）＝340°，繞遠路；
-  (b) 跳變處：灰字「MPC：主值跳 2π」；紫色虛線＝旋轉本身連續（越過 π 繼續往上），標「GMPC：旋轉連續」。
+  (b) 跳變處：灰字「MPC 直接相減：跟著跳 2π」（黑線＝角度主值，直接相減的誤差跟著跳）；
+      紫實線＝GMPC 誤差 e_θ（參考領先 20°，全程 −20°、在 ±π 內、不跳），標「GMPC 誤差 e_θ：連續」。
   對照停留後回到原圖再循環。
 播放順序：原圖（第一格）→ 回到起點 → 轉動 → 疊 (a) 對照 → 疊 (b) 對照 → 循環。
 用法：/usr/bin/python3 產生動畫.py
@@ -91,11 +92,13 @@ def figure(state):
     if full or u_now >= .5:
         ax.plot([.5, .5], [-np.pi, np.pi], color=GRAY, ls=":", lw=.8)
     if ov >= 2:                                                       # (b) 對照：跳變處
-        uu = np.linspace(.5, 1, 60)
-        ax.plot(uu, np.deg2rad(150 + 60 * uu), color=GM, lw=1.3, ls=(0, (4, 2)), zorder=5, clip_on=False)
-        txt(ax, .75, 2.45, "GMPC：旋轉連續", 10, fontproperties=FP, color=GM)
-        txt(ax, .47, 0, r"MPC：主值跳 $2\pi$", 10, fontproperties=FP, color=GRAY, ha="right",
-            bbox=dict(fc="white", ec="none", pad=.5))
+        # 12/15 Howard「旋轉連續一直往上畫很奇怪」：GMPC 沒有一直累加的角度（那是角度展開 unwrap），
+        # 它算的是相對旋轉的誤差 e_θ＝log(R_r^T R_B)，連續、留在 ±π 內 ⇒ 紫線畫誤差（參考領先 20°，e_θ＝−20°）
+        ax.plot([0, 1], [np.deg2rad(-20)] * 2, color=GM, lw=1.4, zorder=5)
+        txt(ax, .76, -1.25, r"GMPC 誤差 $e_\theta$" + "\n連續、不跳", 10, fontproperties=FP, color=GM,
+            linespacing=1.3)
+        txt(ax, .46, 1.05, "MPC 直接相減\n" + r"跟著跳 $2\pi$", 10, fontproperties=FP, color=GRAY, ha="right",
+            linespacing=1.3)
     if not full:
         w_now = (ang_now + np.pi) % (2 * np.pi) - np.pi
         ax.plot(u_now, w_now, marker="o", color=ACC, ms=5.2, zorder=10, clip_on=False)
