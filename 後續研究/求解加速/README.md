@@ -235,3 +235,31 @@ A3 的手臂避障包裝裝在控制工作程序 fork 之後，所以實際沒�
 清單與紀錄：[val_1215/](val_1215/)。
 - 晚到：第 150 拍（穿門）與第 300 拍（取物接近）注入 0.12 s 延遲；不恢復 vs 恢復；連續 3 拍晚到。
 - GI 暖啟動：關／開交錯兩對，擷取每次求解分項（GI 步數、毫秒）。
+
+## 實機電腦：Jetson AGX Orin 64GB（12/15 Howard）
+
+影響：
+- 控制器是 Python＋numpy、每拍單執行緒為主。Orin 是 12 核 Arm Cortex-A78AE（約 2.2 GHz），單核比開發用的 Ryzen 9800X3D 慢不少，現在的 p95 很可能超過 50 ms ⇒ **熱點改編譯程式碼從「之後再看」變成必要**。實際倍數要在 Orin 上量。
+- 12 核對計算池（停止掃掠、候選核對）有幫助；GPU 對這種小 QP（約 200 變數、900 列）沒有幫助，留給 Mask R-CNN（TensorRT）與 3D 光達前處理。
+- 系統：開發環境是 Ubuntu 24.04＋ROS 2 Jazzy＋Python 3.12；JetPack 6 是 Ubuntu 22.04（Humble、Python 3.10）⇒ 要先確認 Orin 的 JetPack 版本，或用容器跑 Jazzy。
+- 即時性：最高效能模式（nvpmodel MAXN＋jetson_clocks）固定時脈；即時核心（PREEMPT_RT）視 JetPack 版本支援；控制程序綁核、提高排程優先權。
+- RL：訓練在桌機；Orin 上只跑小網路前向，負擔可忽略。
+
+### 測速包 `evaluation/solve_speed/orin_bench.py`（不需 ROS）
+
+資料在 `evaluation/solve_speed/bench_data/`（住宅任務擷取 73 筆求解＋茶几段真實姿態 200 個）。在 Orin 上 clone 專案後：
+
+```
+python3 evaluation/solve_speed/orin_bench.py --out evaluation/solve_speed/bench_orin.json
+```
+
+桌機參考值（Ryzen 7 9800X3D、OpenBLAS 單執行緒，`bench_desktop_9800x3d.json`）：
+
+| 項目 | p50 | p95 | 最大 |
+|---|---|---|---|
+| 全身求解，原路徑 | 10.3 ms | 35.9 ms | 40.7 ms |
+| 全身求解，WB_FAST | 7.6 ms | 24.8 ms | 28.5 ms |
+| 其中取物段（TablePickCtrl，28 筆） | 15.5 ms | 25.1 ms | 28.5 ms |
+| 淨空，每點 | 1.72 ms | 2.82 ms | 3.06 ms |
+
+停止掃掠每拍約 22 點，單核串行約 38 ms，實跑分給 6 個池程序。
