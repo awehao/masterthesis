@@ -4,7 +4,7 @@
 畫法與終點畫面同 產生避障幾何示意圖.py（依論文 3.4.4、3.4.5 節符號自繪，非量測資料）。
 (a) 動態障礙物沿估測速度 v̂ 靠近、底盤預測位置往右前進：h_ℓ 變小時，底盤速度箭頭跟著縮短
     （CBF 讓接近速度隨 h_ℓ 變小而受限），底盤停在 h_ℓ>0 的一側；d̄ 隨兩者位置更新。
-(b) 圓盤底盤沿輸出速度移動、逐漸靠近未追蹤物體的回波：離得遠時輸出＝輸入（兩箭頭重疊），
+(b) 圓盤底盤沿輸出速度移動、逐漸靠近未追蹤物體的回波：離得遠時輸出＝輸入（兩箭頭重疊，只標「輸出」），
     間距 d_ℓ 變小後，朝回波方向 n_ℓ 的接近分量被截短，切向分量不變，底盤因此偏向切向滑過。
     底盤路徑由終點反推（每一步都依輸出速度移動），與箭頭一致；接近分量上限隨 d_ℓ 線性下降，為示意值。
 播完的畫面＝原圖。播放順序：終點畫面（第一格）→ 起點 → 播放 → 循環。
@@ -80,7 +80,8 @@ def panel_a(a, s):
     sh = (1 - s) * 0.32 * (-VDIR)                  # 障礙物還沒走到的位移
     a.add_patch(FancyBboxPatch((1.97 + sh[0], 1.47 + sh[1]), 0.60, 0.45, boxstyle="round,pad=0.01,rounding_size=0.07",
                                fc=OBJ, ec=GRAY, lw=1.0, zorder=2))
-    a.text(2.30, 2.29, "動態障礙物", fontsize=9.5, color=INK, ha="center", va="bottom")
+    a.text(2.30, 2.29, "動態障礙物", fontsize=9.5, color=INK, ha="center", va="bottom", zorder=8,
+           bbox=dict(fc="white", ec="none", pad=0.6))       # 障礙物還在上方時，圈從字後面經過
     o = O_F + sh
     a.add_patch(Circle(o, RHO, fc=PALE, ec=ACC, lw=1.1, ls=(0, (4, 2.5)), zorder=1))
     for sx, sy in [(1.97, 1.52), (1.97, 1.80), (2.24, 1.47)]:
@@ -94,7 +95,7 @@ def panel_a(a, s):
     arrow(a, (2.88 + sh[0], 1.22 + sh[1]), (2.58 + sh[0], 0.93 + sh[1]), INK, 1.3)
     a.text(2.62 + sh[0], 0.83 + sh[1], r"$\hat v_{\ell,k}$", fontsize=11, color=INK, ha="left", va="top")
     # 底盤預測位置：速度隨 h 變小而變小
-    x = 0.15 + 0.30 * (s - 0.25 * s * s) / 0.75
+    x = 0.25 + 0.20 * (s - 0.25 * s * s) / 0.75
     L = 0.48 * (1.6 - 0.6 * s)
     p = np.array([x, P_F[1]])
     a.add_patch(Circle(p, 0.33, fc=LAV, ec=PURPLE, lw=1.1, zorder=3))
@@ -139,7 +140,8 @@ def panel_b(b, s):
     b.text(p[0] + 0.25, p[1] + 0.20, r"$n_\ell$", fontsize=11, color=PURPLE, ha="right", va="bottom")
     arrow(b, p, p + vin, GRAY, 1.1, ls=(0, (3, 2)))
     arrow(b, p, p + vout, PURPLE, 1.4)
-    b.text(p[0] + vin[0] + 0.10, p[1] + vin[1] - 0.02, "輸入", fontsize=9.5, color=GRAY, ha="left", va="center")
+    if np.linalg.norm(vin - vout) > 0.34:            # 兩箭頭分開後才標「輸入」，重疊時只標輸出
+        b.text(p[0] + vin[0] + 0.10, p[1] + vin[1] - 0.02, "輸入", fontsize=9.5, color=GRAY, ha="left", va="center")
     b.text(p[0] + vout[0] + 0.07, p[1] + vout[1] + 0.02, "輸出", fontsize=9.5, color=PURPLE, ha="left", va="center")
     b.text(0.60, -0.82, "接近分量受限，切向不受限", fontsize=9.5, color=INK, ha="center", va="center")
 
@@ -162,7 +164,7 @@ def main():
           "起點接近分量", round(float(VIN @ nt(B_PATH[0])[0]), 3), "終點輸出", vout_of(np.zeros(2)).round(3))
     seq = [1.0] * A.frames(2.0) + [0.0] * A.frames(0.5)
     seq += [round(v, 4) for v in A.ramp(3.6, 0.0, 1.0, ease=False)]
-    A.build(HERE, "右_避障限制幾何示意_動畫", figure, seq)
+    A.build(HERE, "右_避障限制幾何示意_動畫", figure, seq, width_px=1200, colors=64)
 
 
 if __name__ == "__main__":
