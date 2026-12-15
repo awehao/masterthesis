@@ -47,6 +47,12 @@ def build(out_dir, name, figure, seq, width_px=1500, colors=96, bbox=None):
         fig.savefig(dst, **kw)
         plt.close(fig)
         cache[st] = dst
+    return encode(tmp, out_dir, name, colors, len(seq), len(cache))
+
+
+def encode(tmp, out_dir, name, colors=96, n_frames=None, n_unique=None):
+    """tmp 內 f0000.png… 編成 GIF／MP4，複製第一格，刪掉 tmp。"""
+    tmp, out_dir = Path(tmp), Path(out_dir)
     gif, mp4 = out_dir / f"{name}.gif", out_dir / f"{name}.mp4"
     src = ["-framerate", str(FPS), "-i", str(tmp / "f%04d.png")]
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *src, "-vf",
@@ -57,5 +63,6 @@ def build(out_dir, name, figure, seq, width_px=1500, colors=96, bbox=None):
                    check=True)
     shutil.copyfile(tmp / "f0000.png", out_dir / f"{name}_第一格.png")
     shutil.rmtree(tmp)
-    print(gif, f"{gif.stat().st_size / 1e6:.2f} MB", f"{len(seq) / FPS:.2f} s", f"{len(cache)} 張不同畫面")
+    print(gif, f"{gif.stat().st_size / 1e6:.2f} MB", f"{(n_frames or 0) / FPS:.2f} s",
+          f"{n_unique} 張不同畫面" if n_unique is not None else "")
     return gif, mp4
