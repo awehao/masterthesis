@@ -5,7 +5,7 @@ RL（看情境換權重）就沒有空間。
 做法：8 個情境 × 9 組權重（原權重 O、最佳固定 F、F 單軸往上／往下 7 組），O／F 各 2 趟、其餘 1 趟；
 倍率語意同 search_fixed_1（舊包裝：取物段＝名目²），才能跟 F 的搜尋結果直接比。
 J 同搜尋（時間比＋0.3 平順比＋0.2 閉爪誤差比＋安全／即時罰；失敗＝3），基準＝該情境 O 成功趟平均。
-用法：python3 scenario_panel.py <輸出資料夾> [--dry] [--analyze]
+用法：python3 scenario_panel.py <輸出資料夾> [--task table|door] [--dry] [--analyze]
 可中斷後同指令接續（已有結果的趟直接讀）。"""
 import json
 import math
@@ -44,6 +44,50 @@ SCEN = dict(
     c=dict(zh='圓柱在桌面中間', env=dict(CYL_SEED=6, CYL_XY='1.369,2.143', D2_WALKER_T0=62)),
 )
 CF = dict(lam_s=0.3, lam_e=0.2, fail=3.0, d_safe=0.30, pen_safe=0.5, pen_rt=0.2)
+# 開門段（Howard 12/15「不同任務權重也不同吧」）：原起點（門前）→ 放開門把後第一個穿門階段事件（pass_phase；END_AT 只比對控制器事件，release_committed 是世界端事件、比不到）；門把手接近＋抓持＋開門 85°。
+# 沒有閉爪誤差項（e 恆為 1）；把手觀測雜訊（D2_OBS_NOISE_*）只在這段有作用。
+DOOR_SCEN = dict(
+    n=dict(zh='開門 名目', env=dict()),
+    v=dict(zh='開門 把手觀測雜訊×4', env=dict(D2_OBS_NOISE_MM=4.0, D2_OBS_NOISE_DEG=0.8)),
+    w=dict(zh='開門 行人偏移 20 s', env=dict(D2_WALKER_T0=20)),
+)
+TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
+            door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')))
+T = TASK['door'] if '--task' in sys.argv and sys.argv[sys.argv.index('--task') + 1] == 'door' else TASK['table']
+SCEN = T['scen']
+
+
+def run_one(tag, env):
+    """同 search_fixed.run_seg；開門段改叫 run_stub.sh（原起點）。"""
+    if T['script'] == 'run_seg.sh':
+        return SF.run_seg(tag, env)
+    import subprocess
+    D = SF.D
+    if not os.path.exists(os.path.join(D, tag + '_stub.json')):
+        for _ in range(60):
+            try:
+                if int(open('/sys/class/hwmon/hwmon2/temp1_input').read()) <= 75000:
+                    break
+            except Exception:                                         # noqa: BLE001
+                break
+            time.sleep(10)
+        subprocess.run(['bash', os.path.join(SF.ROOT, 'mission', 'launch', 'run_stub.sh'), tag] + ['%s=%s' % kv for kv in env.items()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(150):
+            if os.path.exists(os.path.join(D, tag + '_stub.json')) or os.path.exists(os.path.join(D, tag + 'r_stub.json')):
+                break
+            time.sleep(5)
+        time.sleep(15)
+        for _ in range(40):
+            if subprocess.run(['pgrep', '-f', '[r]un_d2_stub.sh'], stdout=subprocess.DEVNULL).returncode != 0:
+                break
+            time.sleep(3)
+        if not os.path.exists(os.path.join(D, tag + '_stub.json')) and os.path.exists(os.path.join(D, tag + 'r_stub.json')):
+            tag = tag + 'r'
+    try:
+        r = SF.seg_score.score(tag)
+    except Exception as e:                                            # noqa: BLE001
+        r = dict(tag=tag, ok=False, why=['score_error:' + repr(e)[:200]])
+    return r
 
 
 def plan():
@@ -64,11 +108,11 @@ def plan():
 
 
 def tag_of(s, k, r):
-    return 'sp1_%s_%s_r%d' % (s, k, r)
+    return '%s_%s_%s_r%d' % (T['prefix'], s, k, r)
 
 
 def env_of(s, k):
-    e = {kk: str(v) for kk, v in SCEN[s]['env'].items()}
+    e = {kk: str(v) for kk, v in dict(T['base_env'], **SCEN[s]['env']).items()}
     e.update(SF.env_of(PANEL[k]))
     return e
 
@@ -145,13 +189,16 @@ def main():
         if tag in done:
             continue
         t_ = time.time()
-        res = SF.run_seg(tag, env_of(s, k))
+        res = run_one(tag, env_of(s, k))
         rec = dict(tag=tag, s=s, k=k, r=r, env=env_of(s, k), res=res, wall_s=round(time.time() - t_, 1))
         with open(os.path.join(out, 'runs.jsonl'), 'a') as f:
             f.write(json.dumps(rec, ensure_ascii=False, default=str) + '\n')
         print('%d/%d %s ok=%s T=%s dmin=%s why=%s (%.0f s)' % (i + 1, len(P), tag, res.get('ok'), res.get('T_seg'), res.get('walker_dmin'), res.get('why'), time.time() - t_), flush=True)
         if (i + 1) % 8 == 0:
             analyze(out)
+        if i == 0 and not res.get('ok'):                              # 第一趟（原權重）就失敗 ⇒ 多半是段落設定問題，停下來不要白跑
+            print('first run failed, stop', flush=True)
+            return
     r = analyze(out)
     print('summary', json.dumps(r.get('summary'), ensure_ascii=False))
 
