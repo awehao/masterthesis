@@ -94,6 +94,10 @@ def reward(L, sc, cf):
             dt, sm = (L[i]['n'] - L[i - 1]['n']) * cf['DT'] if i > 0 else 0.5, last_sm
         r[i] = -(dt / cf['T_REF']) * (1.0 + cf['lam_s'] * sm)
         parts.append(dict(dt=round(dt, 3), sm=round(sm, 4)))
+    if cf.get('sm_form') == 'avg' and parts:                          # 12/17 與評估 J 對齊：J＝時間比＋λ·平均平順比（平順懲罰不因跑得快而變小）
+        T_ep = max(sum(p_['dt'] for p_ in parts), 1e-6)              # ⇒ 每步 −dt/T_REF − λ·sm·dt/T_ep；總和＝T/T_REF＋λ·時間加權平均平順比
+        for i, p_ in enumerate(parts):                                # 原式 −dt/T_REF·(1＋λ·sm) 的平順總懲罰＝λ·sm·T/T_REF，越快越小 ⇒ 偏快
+            r[i] = -(p_['dt'] / cf['T_REF']) - cf['lam_s'] * p_['sm'] * p_['dt'] / T_ep
     term = 0.0
     ok = bool(sc.get('ok'))
     if not ok:
