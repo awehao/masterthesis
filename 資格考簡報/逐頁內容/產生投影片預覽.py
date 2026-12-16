@@ -1413,7 +1413,73 @@ def backup5_detail():
     return s, dirp
 
 
+def page17_mpc():
+    """12/16 Howard「17 頁可以提到與 MPC 的差別，不然太多公式很難講」：公式只留誤差定義與離散誤差模型兩條，
+    右側沿用論文圖 3.1 動畫（轉完疊 MPC／GMPC 對照），下方加傳統 MPC 與 GMPC 三列對照表。"""
+    dirp = HERE / "第17頁"
+    s = frame("底盤幾何誤差模型", 2, 17)
+    rich(s, .60, 1.30, 12.4, .45,
+         "全向底盤位姿以平面剛體運動群【SE(2)】表示；GMPC 與傳統 MPC 最主要的差別在於【追蹤誤差的定義】", 16)
+    lx, lw = .60, 5.20
+    s.text(lx, 1.95, lw, .36, "幾何追蹤誤差（相對變換取對數）", 16, INK, True, "l", spacing=110)
+    formula(s, dirp / "式2b_幾何追蹤誤差.png", lx + .15, 2.35)
+    s.text(lx, 3.02, lw, .36, "小誤差下的離散誤差模型", 16, INK, True, "l", spacing=110)
+    formula(s, dirp / "式3b_離散誤差模型_兩行.png", lx + .15, 3.42)
+    gw = 7.00
+    gh = gw * 530 / 1500
+    gx, gy = 5.95, 1.88
+    s.picture(dirp / "預覽_對照畫面.png", gx, gy, gw, gh)      # 組進簡報時換回原 GIF（同比例）
+    caption(s, gx, gy + gh + .02, gw, "旋轉與角度主值表示之比較")
+    rows = [("追蹤誤差", "位置與偏航角各自直接相減",
+             "參考位姿與目前位姿的【相對變換】取對數"),
+            ("偏航角跨越 ±π", "主值相減會跳 2π（右圖灰線），需另外把角度差換回 ±π",
+             "誤差隨旋轉連續變化（右圖紫線），不會跳變"),
+            ("預測模型", "運動學含 sin θ、cos θ，需在工作點線性化",
+             "小誤差下為線性，係數只由【參考速度】決定")]
+    table(s, .45, 4.86, [1.80, 5.05, 5.60], ["比較項目", "傳統 MPC（位置與角度當一般向量）", "GMPC（本研究底盤）"],
+          rows, hh=.38, rh=.53, size=14.5)
+    return s, dirp
+
+
+def page18_merged():
+    """12/16 Howard「18 頁沒有寫我的增廣模型」「可以跟第 19 頁合併、不用太多困難的公式」：
+    左側三列寫出增廣模型的三個狀態區塊（底盤誤差／設定點／實際關節）與合成式，右側第 19 頁設定點追蹤動畫；
+    拿掉末端速度、逐步合成係數、最小平方辨識等公式，改用文字帶過。"""
+    dirp = HERE / "第18頁_合併版"
+    s = frame("全身增廣預測模型", 2, 18)
+    rich(s, .60, 1.28, 12.4, .75,
+         "　　Lite 6 以位置命令驅動：控制器輸出【設定點變化率】，設定點積分後再由伺服追蹤；\n"
+         "因此預測狀態除了底盤誤差，還同時保留【關節設定點】與【實際關節位置】。", 16)
+    lx = .60
+    s.text(lx, 2.12, 6.2, .36, "增廣預測模型（三個狀態區塊）", 16, INK, True, "l", spacing=110)
+    rows = [("底盤誤差", "EDE7F6", "式1_底盤誤差.png", "沿用第 17 頁的 GMPC 底盤誤差模型"),
+            ("關節設定點", "B39DDB", "式2_設定點積分.png", "控制器輸出的變化率積分成設定點"),
+            ("實際關節", "D1C4E9", "式3_關節追蹤.png", "每個取樣步往設定點靠近 α 比例（逐軸辨識）")]
+    y, rh, gap = 2.55, .70, .10
+    for name, col, png, note in rows:
+        s.rect(lx, y, 1.40, rh, col, "8E7CC3", .75, geom="roundRect")
+        s.text(lx, y, 1.40, rh, name, 15, INK, True, "ctr", valign="ctr", spacing=105)
+        formula(s, dirp / png, lx + 1.55, y + .02, pt=20)
+        s.text(lx + 1.55, y + .40, 4.70, .28, note, 12.5, "5B4A72", False, "l", spacing=105)
+        y += rh + gap
+    by = y + .02
+    s.rect(lx, by, 6.20, .55, "F3EEF7", "DCCFE8", .8, geom="roundRect")
+    formula(s, dirp / "式4_增廣預測模型.png", lx + .25, by + .09, pt=19)
+    s.text(lx, by + .60, 6.20, .30, "ζ＝底盤誤差＋實際關節＋設定點；u＝底盤速度修正＋設定點變化率",
+           12.5, "5B4A72", False, "l", spacing=105)
+    gw = 6.00
+    gh = gw * 961 / 1500
+    gx, gy = 6.98, 2.10
+    s.picture(HERE / "第19頁/右_設定點追蹤響應_動畫_第一格.png", gx, gy, gw, gh)   # 組進簡報時換回原 GIF
+    caption(s, gx, gy + gh + .02, gw, "設定點與實際關節位置之追蹤關係")
+    rich(s, .60, 6.28, 12.3, .66,
+         "　　末端位姿由預測的底盤位姿與實際關節位置經正向運動學重建，底盤與手臂因此經同一個【末端追蹤目標】耦合；\n"
+         "命令停止後關節仍追向設定點，所以【設定點變化率不等於關節速度】，預測起點採執行端回報的設定點。", 15)
+    return s, dirp
+
+
 PAGES = {1: page01, 15: page15, 16: page16, 17: page17, 18: page18, 19: page19, 20: page20,
+         "17MPC對照版": page17_mpc, "18合併版": page18_merged,
          21: page21, 22: page22, 23: page23, 24: page24, 25: page25, 26: page26, 27: page27, 28: page28, 29: page29, 30: page30, 31: page31,
          32: page32, 33: page33_two, "33表格版": page33_nocurve, "33曲線圖版": page33, 34: page34, 35: page35, 36: page36, 37: page37_deep, "37精簡版": page37_concise, "37六角形版": page37, "37三方向版": page37_three, "37延伸版": page37_extend, "37整合版": page37_all, "備用5": backup5_detail, "備用5卡片版": backup5_merged, "備用5分工單頁": backup5, "備用5舊版": backup5_v1, "備用6單頁": backup6,
          "備用1": backup1, "備用2": backup2}
