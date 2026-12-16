@@ -58,6 +58,7 @@ HO_LEAD = int(os.environ.get('B_HO_LEAD', '3'))
 SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後續研究 B1：'table'＝茶几段起點（穿門後客廳起跑；不送門目標、直接走穿門後的茶几流程）；空＝原本
 PICK_FLOW = os.environ.get('PICK_FLOW', '0') == '1'                 # Howard 11/21 晚：移動中夾取但不要經過線——底盤照導航（目標＝下一站、途經抓取點附近），夾時才轉、限速，閉爪看狀態
 FLOW_V = float(os.environ.get('PICK_FLOW_V', '0.06'))
+FLOW_FREE_DIR = os.environ.get('PICK_FLOW_FREE_DIR', '0') == '1'   # 12/16：串接時往下一站方向選不到經過線 ⇒ 不限方向重選（預設 0＝原本：直接 pick_unreachable）
 FLOW_V_CYL = float(os.environ.get('PICK_FLOW_V_CYL', '0')) or FLOW_V   # 茶几圓柱照導航夾取的抓取點限速（Howard 11/24「路過夾了就走」；抽屜把手維持 FLOW_V）                 # 抓取點附近底盤限速（m/s）
 FLOW_AHEAD = float(os.environ.get('PICK_FLOW_AHEAD', '0.35'))         # 途經點＝抓取點沿行進方向再往前（讓路徑穿過抓取點、不在抓取點停）
 FLOW_CARROT = os.environ.get('PICK_FLOW_CARROT', '1') == '1'         # Howard 11/25「茶几整段不平滑」：續走點在抓取點前 0.35 m、到點半徑也是 0.35 m ⇒ 底盤一到抓取點導航就換往抽屜（Isaac 124 閉爪那拍行進方向東北→西北）
@@ -1112,6 +1113,10 @@ def main():
                     def _sel(box=self.pick_box, c=est, b=b_now):
                         w0 = time.perf_counter()
                         box['sel'] = CR.select(c[:2], b) if (PICK_MOTM_V is None and not PICK_FLOW) else CR.select_motm(c[:2], b, PICK_MOTM_V if PICK_MOTM_V is not None else FLOW_V_CYL, goal_next=np.asarray(DR_PRIOR[:2], float) if CHAIN else None)
+                        if box['sel'] is None and CHAIN and PICK_FLOW and FLOW_FREE_DIR:   # 12/16 圓柱放其他家具（電視櫃靠西牆）：往下一站方向沒有可經過的夾取線 ⇒ 不限經過方向再選一次（仍是移動中夾取，不退回停車）
+                            box['sel'] = CR.select_motm(c[:2], b, PICK_MOTM_V if PICK_MOTM_V is not None else FLOW_V_CYL, goal_next=None)
+                            if box['sel'] is not None:
+                                box['sel']['free_dir'] = True
                         if box['sel'] is None and PICK_LINE:            # Howard 11/21「不要寫死」：位置隨機時可能沒有可行經過線 ⇒ 退回收斂抓取選位（不中止）
                             box['sel'] = CR.select(c[:2], b)
                             if box['sel'] is not None:

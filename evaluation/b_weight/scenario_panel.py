@@ -62,6 +62,8 @@ PLACE_SCEN = dict(
     eb=dict(zh='邊桌 B 0.5 m 西側（客廳東北）', env=dict(CYL_FURN='end_table_b', CYL_SIDE='west', CYL_SEED=1, B_PICK_PRIOR='3.75,7.2,0.0', D2_WALKERS=0)),
     tv=dict(zh='電視櫃 0.5 m 東側（客廳西牆）', env=dict(CYL_FURN='tv_stand', CYL_SIDE='east', CYL_SEED=1, B_PICK_PRIOR='-3.87,4.0,3.1416', D2_WALKERS=0)),
     mc=dict(zh='邊櫃 0.6 m 東側（客廳西北）', env=dict(CYL_FURN='media_cabinet', CYL_SIDE='east', CYL_SEED=1, B_PICK_PRIOR='-3.87,6.6,3.1416', D2_WALKERS=0)),
+    # 12/16 tv 原權重 pick_unreachable：移動中夾取選位要求往下一站（抽屜）方向經過，靠西牆的電視櫃沒有這種夾取線；不限方向就選得到 ⇒ 開 PICK_FLOW_FREE_DIR 重跑
+    tv2=dict(zh='電視櫃 0.5 m 東側（不限經過方向）', env=dict(CYL_FURN='tv_stand', CYL_SIDE='east', CYL_SEED=1, B_PICK_PRIOR='-3.87,4.0,3.1416', D2_WALKERS=0, PICK_FLOW_FREE_DIR=1)),
 )
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
