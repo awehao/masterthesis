@@ -90,6 +90,8 @@ def features(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, g, logm):
         if arm is not None and arm.get('mode') == 'active' and arm.get('T_seq') is not None and len(arm['T_seq']):
             pt = np.asarray(arm['T_seq'][-1], float)[:3, 3]
             td, th_ = float(np.hypot(pt[0] - p[0], pt[1] - p[1])), float(pt[2])
+            if td > 1.5:                                              # 放盒／收臂段的 T_seq 是車體座標（fk 底盤歸零）；手臂伸不到 1.5 m ⇒ 改用車體座標距離
+                td = float(np.hypot(pt[0], pt[1]))
         ob = (_CTX or {}).get('obj')
         f += [td / 0.6, th_ / 0.6] + [1.0 if ob == x else 0.0 for x in ('cyl', 'marker', 'handle')] + [1.0 if ob not in ('cyl', 'marker', 'handle') else 0.0] + \
              [float((_CTX or {}).get('v_sel', 1.0)), float((_CTX or {}).get('f_b', 1.0)), float((_CTX or {}).get('f_a', 1.0))]

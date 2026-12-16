@@ -129,7 +129,10 @@ def install(mult=None):
     sched = None if POLICY is None else _Sched(POLICY, m0 or dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0))
     actor = None
     if RL_ON:
-        import rl_actor as _RA
+        try:                                                          # 12/16 實跑發現：世界節點以 b_weight.weights 匯入，b_weight 不在 sys.path ⇒ 裸 import 失敗
+            from b_weight import rl_actor as _RA
+        except ImportError:
+            import rl_actor as _RA
         actor = _RA.Actor(CTX)
         actor.govern = speed_govern                                   # 12/16 RL_SPEED：速度比例由同一個決策設定
     orig = GW.GMPC.solve
