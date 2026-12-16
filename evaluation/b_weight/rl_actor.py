@@ -94,7 +94,7 @@ def features(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, g, logm):
                 td = float(np.hypot(pt[0], pt[1]))
         ob = (_CTX or {}).get('obj')
         f += [td / 0.6, th_ / 0.6] + [1.0 if ob == x else 0.0 for x in ('cyl', 'marker', 'handle')] + [1.0 if ob not in ('cyl', 'marker', 'handle') else 0.0] + \
-             [float((_CTX or {}).get('v_sel', 1.0)), float((_CTX or {}).get('f_b', 1.0)), float((_CTX or {}).get('f_a', 1.0))]
+             [float((_CTX or {}).get('v_sel', 1.0)), float((_CTX or {}).get('f_lat', (_CTX or {}).get('f_b', 1.0))), float((_CTX or {}).get('f_a', 1.0))]   # 12/17 底盤比例特徵＝這次夾取鎖住的經過比例
     return np.clip(np.nan_to_num(np.asarray(f, float), nan=0.0, posinf=5.0, neginf=-5.0), -5.0, 5.0)
 
 

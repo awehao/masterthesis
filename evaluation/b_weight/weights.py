@@ -188,11 +188,12 @@ def speed_packet(pa):
     圓柱封包順便記選位最高檔（空間特徵 v_sel）。"""
     if not SPEED_ON or not isinstance(pa, dict):
         return pa
-    vmax = float(CTX.get('f_b', 1.0)) * V_HW
     fl = pa.get('flow')
+    if isinstance(fl, dict) and pa.get('kind', 'cyl') == 'cyl' and fl.get('v_cap') is not None:
+        CTX['v_sel'] = float(fl['v_cap']) / V_HW
+        CTX['f_lat'] = float(CTX.get('f_b', 1.0))                     # 12/17 新的一次夾取：經過速度比例重新起算（之後取接近中選過的最小值，speed_live）
+    vmax = float(CTX.get('f_lat', CTX.get('f_b', 1.0))) * V_HW
     if isinstance(fl, dict):
-        if pa.get('kind', 'cyl') == 'cyl' and fl.get('v_cap') is not None:
-            CTX['v_sel'] = float(fl['v_cap']) / V_HW
         for k in ('v_cap', 'v_line'):
             if fl.get(k) is not None:
                 fl[k + '_sel'] = float(fl[k])                         # 選位給的上限（之後每拍依目前 f_b 重算，speed_live）
@@ -210,7 +211,9 @@ def speed_live(ctrl):
         return
     fl = getattr(ctrl, 'flow', None)
     if isinstance(fl, dict) and fl.get('v_cap_sel') is not None:
-        vmax = float(CTX.get('f_b', 1.0)) * V_HW
+        if getattr(ctrl, 'phase', None) in ('UNFOLD', 'APPROACH'):       # 12/17 鎖最慢：「這次要多快經過抓取點」是一次夾取的決定 ⇒ 接近中選過的最小 f_b
+            CTX['f_lat'] = min(float(CTX.get('f_lat', 1.0)), float(CTX.get('f_b', 1.0)))   # （逐拍重算時 RL 要連續 10 次都選慢才夾得到角落，探索碰不到）
+        vmax = float(CTX.get('f_lat', CTX.get('f_b', 1.0))) * V_HW
         fl['v_cap'] = min(float(fl['v_cap_sel']), vmax)
         if fl.get('v_line_sel') is not None:
             fl['v_line'] = min(float(fl['v_line_sel']), vmax)
