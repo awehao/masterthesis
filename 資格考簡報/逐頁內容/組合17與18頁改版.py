@@ -23,6 +23,7 @@ SRC, DST = sys.argv[1], sys.argv[2]
 E = 914400
 
 NAV = {"矩形 8", "矩形 9", "矩形 10", "矩形 16", "矩形 294", "文字方塊 14"}
+TABS = {"研究背景", "研究系統", "研究方法", "實驗成果", "小結與未來工作"}   # 導覽列（各頁圖形名稱不一）
 SHAPE_RE = r'<p:(sp|pic|grpSp|graphicFrame)>(?:(?!</p:\1>).)*?</p:\1>'
 
 
@@ -71,7 +72,9 @@ def transplant(x, rels, body, media, keep, gif_name, gif_g, tag, new_title=None)
     """slide XML：刪掉 keep 以外的本文、GIF 移位、插入新本文（形狀 id 重編、rId 重編）。回傳 (x, rels, 新媒體)。"""
     old = shapes(x)
     for blk, name in old:
-        if name in NAV or name.startswith(("投影片編號版面配置區", "頁尾版面配置區")) or name in keep:
+        label = ''.join(re.findall(r'<a:t>([^<]*)</a:t>', blk))
+        if (name in NAV or label in TABS or name.startswith(("投影片編號版面配置區", "頁尾版面配置區"))
+                or name in keep):
             continue
         if name == gif_name:
             x = x.replace(blk, set_geom(blk, gif_g))
@@ -82,7 +85,7 @@ def transplant(x, rels, body, media, keep, gif_name, gif_g, tag, new_title=None)
         cur = ''.join(re.findall(r'<a:t>([^<]*)</a:t>', t))
         nt = t.replace(f'<a:t>{cur}</a:t>', f'<a:t>{new_title}</a:t>', 1)
         g = geom(nt)
-        nt = set_geom(nt, (g[0], g[1], int(6.0 * E), g[3]))
+        nt = set_geom(nt, (g[0], g[1], int(3.79 * E), g[3]))   # 標題框置中對齊：寬度比照第 17 頁同為 8 字
         assert nt != t
         x = x.replace(t, nt)
     next_id = max(int(i) for i in re.findall(r'<p:cNvPr id="(\d+)"', x)) + 1
@@ -203,7 +206,7 @@ files['ppt/slides/slide30.xml'] = s30.encode()
 # ---- 備忘稿：口語講稿
 sp = speech()
 for slide, n in (('slide17.xml', 17), ('slide19.xml', 18)):
-    nrel = re.search(r'notesSlides/(notesSlide\d+\.xml)', txt(f'ppt/slides/_rels/{slide}')).group(1)
+    nrel = re.search(r'notesSlides/(notesSlide\d+\.xml)', txt(f'ppt/slides/_rels/{slide}.rels')).group(1)
     files[f'ppt/notesSlides/{nrel}'] = notes_xml(txt(f'ppt/notesSlides/{nrel}'), sp[n]).encode()
 
 with zipfile.ZipFile(DST, 'w', zipfile.ZIP_DEFLATED) as zout:
