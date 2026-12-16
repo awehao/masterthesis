@@ -312,7 +312,7 @@ class TablePickCtrl(P.DoorPassCtrl):
         return float(getattr(self, 'd_line', D_LINE))                   # 抓取線長＝預抓高度（取筆可為 0.12，見 drawer_reach.PRE_TIERS）
 
     def _tls(self):
-        v_ = LINE_V_CYL if (getattr(self, 'flow', None) and getattr(self, '_jqg', None) is not None) else 0.06   # 圓柱照導航（關節內插那條）可用較快抓取線
+        v_ = float(self.flow.get('v_line', LINE_V_CYL)) if (getattr(self, 'flow', None) and getattr(self, '_jqg', None) is not None) else 0.06   # 12/16 PICK_V_AUTO：監督送來的 v_line（選位最高檔／RL 速度）；沒送＝原 LINE_V_CYL   # 圓柱照導航（關節內插那條）可用較快抓取線
         return max(0.8 if v_ <= 0.06 else 0.5, self._dl() / v_)        # 抓取線時長（同 T_LINE_S 公式，依本段線長）
 
     def _app_target(self, t_abs, Xk):

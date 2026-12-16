@@ -145,6 +145,11 @@ def main():
     os.makedirs(os.path.join(d, 'logs'), exist_ok=True)
     cfp = os.path.join(d, 'config.json')
     cf = dict(DEF, **(json.load(open(cfp)) if os.path.exists(cfp) else {}))
+    global OBS, ACT
+    if str((cf.get('extra_env') or {}).get('RL_SPEED', '0')) == '1':  # 12/16 RL 學權重＋車速：動作 6 維（4 權重＋底盤／手臂速度比例）、狀態 31 維（rl_actor 同式）
+        OBS, ACT = 31, 6
+        if not os.path.exists(cfp) or 'target_entropy' not in json.load(open(cfp)):
+            cf['target_entropy'] = -float(ACT)
     torch.set_num_threads(2)
     torch.manual_seed(int(cf['seed']))
     h = int(cf['hidden'])

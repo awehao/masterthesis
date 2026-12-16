@@ -58,6 +58,8 @@ HO_LEAD = int(os.environ.get('B_HO_LEAD', '3'))
 SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後續研究 B1：'table'＝茶几段起點（穿門後客廳起跑；不送門目標、直接走穿門後的茶几流程）；空＝原本
 PICK_FLOW = os.environ.get('PICK_FLOW', '0') == '1'                 # Howard 11/21 晚：移動中夾取但不要經過線——底盤照導航（目標＝下一站、途經抓取點附近），夾時才轉、限速，閉爪看狀態
 FLOW_V = float(os.environ.get('PICK_FLOW_V', '0.06'))
+V_AUTO = os.environ.get('PICK_V_AUTO', '0') == '1'                    # 12/16 Howard 同意「選位算這個位置能開多快」：移動中夾取的經過速度＝選得到經過線的最高檔（二分，最多 3 次選位）；預設 0＝固定 PICK_FLOW_V_CYL
+V_AUTO_LIST = [float(x) for x in os.environ.get('PICK_V_AUTO_LIST', '0.10,0.12,0.15,0.17,0.20,0.24,0.2775').split(',')]   # 上端＝輪級單軸 0.2775（硬體分析表）
 FLOW_FREE_DIR = os.environ.get('PICK_FLOW_FREE_DIR', '0') == '1'   # 12/16：串接時往下一站方向選不到經過線 ⇒ 不限方向重選（預設 0＝原本：直接 pick_unreachable）
 FLOW_V_CYL = float(os.environ.get('PICK_FLOW_V_CYL', '0')) or FLOW_V   # 茶几圓柱照導航夾取的抓取點限速（Howard 11/24「路過夾了就走」；抽屜把手維持 FLOW_V）                 # 抓取點附近底盤限速（m/s）
 FLOW_AHEAD = float(os.environ.get('PICK_FLOW_AHEAD', '0.35'))         # 途經點＝抓取點沿行進方向再往前（讓路徑穿過抓取點、不在抓取點停）
@@ -1112,7 +1114,20 @@ def main():
                     self.event('pick_scan_unknown_pts', n=int(n_unk_))
                     def _sel(box=self.pick_box, c=est, b=b_now):
                         w0 = time.perf_counter()
-                        box['sel'] = CR.select(c[:2], b) if (PICK_MOTM_V is None and not PICK_FLOW) else CR.select_motm(c[:2], b, PICK_MOTM_V if PICK_MOTM_V is not None else FLOW_V_CYL, goal_next=np.asarray(DR_PRIOR[:2], float) if CHAIN else None)
+                        if V_AUTO and PICK_MOTM_V is None and PICK_FLOW:   # 能開多快：在 V_AUTO_LIST 上二分找選得到的最高經過速度（可行性對速度單調：速度低 ⇒ 經過線短）
+                            lo_, hi_, got_, tried_ = 0, len(V_AUTO_LIST) - 1, None, []
+                            while lo_ <= hi_:
+                                mid_ = (lo_ + hi_) // 2
+                                s_ = CR.select_motm(c[:2], b, V_AUTO_LIST[mid_], goal_next=np.asarray(DR_PRIOR[:2], float) if CHAIN else None)
+                                tried_.append([V_AUTO_LIST[mid_], s_ is not None])
+                                if s_ is not None:
+                                    got_, lo_ = s_, mid_ + 1
+                                else:
+                                    hi_ = mid_ - 1
+                            box['sel'] = got_
+                            box['v_auto'] = tried_
+                        else:
+                            box['sel'] = CR.select(c[:2], b) if (PICK_MOTM_V is None and not PICK_FLOW) else CR.select_motm(c[:2], b, PICK_MOTM_V if PICK_MOTM_V is not None else FLOW_V_CYL, goal_next=np.asarray(DR_PRIOR[:2], float) if CHAIN else None)
                         if box['sel'] is None and CHAIN and PICK_FLOW and FLOW_FREE_DIR:   # 12/16 圓柱放其他家具（電視櫃靠西牆）：往下一站方向沒有可經過的夾取線 ⇒ 不限經過方向再選一次（仍是移動中夾取，不退回停車）
                             box['sel'] = CR.select_motm(c[:2], b, PICK_MOTM_V if PICK_MOTM_V is not None else FLOW_V_CYL, goal_next=None)
                             if box['sel'] is not None:
@@ -1146,7 +1161,7 @@ def main():
                     self._flow_next = [list(p_) for p_ in (sel.get('via_next') or [])]
                     if CHAIN:
                         self.pick_goal = list(DR_PRIOR)
-                self.event('pick_goal', base=[round(float(x), 4) for x in sel['base']], side=sel['side'], flip=sel['flip'], sigma_min=round(sel['sigma_min'], 4), ms=round(self.pick_box['ms'], 1), route_len=None if sel.get('route_len') is None else round(float(sel['route_len']), 3), via=self.pick_via)
+                self.event('pick_goal', base=[round(float(x), 4) for x in sel['base']], side=sel['side'], flip=sel['flip'], sigma_min=round(sel['sigma_min'], 4), ms=round(self.pick_box['ms'], 1), v_g=sel.get('v_g'), v_auto=self.pick_box.get('v_auto'), route_len=None if sel.get('route_len') is None else round(float(sel['route_len']), 3), via=self.pick_via)
             if PICK_PATH and not PICK_LINE and not PICK_FLOW and self.pick_sel is not None:   # PICK_FLOW：不用 path_ext（那也是控制器自算直線帶底盤，Howard 11/21 不要）   # 依導航路徑的移動中抓取：記錄實際行進方向；近抓取位 PATH_EXT_R 時線上算經過方向／速度送執行端
                 hist_ = [h for h in getattr(self, '_xy_hist', []) if t - h[0] <= 1.0] + [(t, self.b_od_now[:3].copy())]; self._xy_hist = hist_
                 pe_ = getattr(self, 'path_box', None)
@@ -1157,9 +1172,10 @@ def main():
                     self.path_box = box_ = dict(done=False)
                     CR_, Tg_, p_ = self._CR, self.pick_Tg_od.copy(), self.b_od_now.copy()
                     xd_ = [x_ for x_ in [self._plan_tangent_od()] if x_ is not None]
+                    vg_ = self.pick_sel.get('v_g') if V_AUTO else None
                     def _pe(box=box_):
                         w0 = time.perf_counter()
-                        box['res'] = CR_.path_ext(Tg_, p_[:2], p_[2], mvd_, b0p_, v_now_, extra_dirs=xd_)
+                        box['res'] = CR_.path_ext(Tg_, p_[:2], p_[2], mvd_, b0p_, v_now_, extra_dirs=xd_, **(dict(v_cap=float(vg_)) if vg_ is not None else {}))   # V_AUTO：依路徑重算經過速度時上限＝選位最高檔（原 PATH_V_CAP 0.15）
                         box['ms'] = (time.perf_counter() - w0) * 1e3; box['done'] = True
                     threading.Thread(target=_pe, daemon=True).start()
                     self.event('path_ext_start', dist=round(float(np.hypot(*(self.b_od_now[:2] - b0p_[:2]))), 3), v_now=round(v_now_, 3), dir=[round(float(x), 3) for x in mvd_])
@@ -1279,7 +1295,7 @@ def main():
                     self.pick_Tg_od = Tg_od.copy()
                     app = dict(T_grasp=Tg_od.tolist(), base_goal=[float(Tb_od[0, 3]), float(Tb_od[1, 3]), math.atan2(Tb_od[1, 0], Tb_od[0, 0])], T=Tapp, T_b=max(1.5, Tapp - 1.5), t_l0=max(0.5, Tapp - 2.5))
                     if PICK_FLOW and self.pick_sel.get('e') is not None and not self.pick_sel.get('convergent') and not getattr(self, '_flow_missed', False):
-                        app['flow'] = dict(b0=app['base_goal'], v_cap=FLOW_V_CYL, r_turn=1.3, r_in=0.4, q_grasp=[float(x) for x in self.pick_sel['q']] if self.pick_sel.get('q') is not None else None)   # 底盤照導航；控制器只在抓取點附近改偏航與限速；q_grasp＝選位抓取解（手臂關節內插展開終點，Howard 11/24 順暢）
+                        app['flow'] = dict(b0=app['base_goal'], v_cap=float(self.pick_sel.get('v_g', FLOW_V_CYL)) if V_AUTO else FLOW_V_CYL, r_turn=1.3, r_in=0.4, q_grasp=[float(x) for x in self.pick_sel['q']] if self.pick_sel.get('q') is not None else None, **(dict(v_line=float(self.pick_sel.get('v_g', FLOW_V_CYL))) if V_AUTO else {}))   # 底盤照導航；控制器只在抓取點附近改偏航與限速；q_grasp＝選位抓取解（手臂關節內插展開終點，Howard 11/24 順暢）
                     self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=app))))
                     self.pick_app_t = t
                     self.event('pick_app_sent', dist=round(dist_, 3), T=round(Tapp, 3))

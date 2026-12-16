@@ -131,6 +131,7 @@ def install(mult=None):
     if RL_ON:
         import rl_actor as _RA
         actor = _RA.Actor(CTX)
+        actor.govern = speed_govern                                   # 12/16 RL_SPEED：速度比例由同一個決策設定
     orig = GW.GMPC.solve
 
     def solve(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=None, arm=None, **kw):
@@ -157,3 +158,42 @@ def install(mult=None):
     solve._b_weight = True
     solve._orig = orig
     GW.GMPC.solve = solve
+
+
+# ── 12/16 速度（Howard「速度開放到輪級限制，RL 學權重跟車速」）──────────────────────────────
+# 硬限制（不給 RL）：輪級 λ、求解器關節界、CBF／Shield／淨空；以下是軟體速度上限，RL 在 [下限, 1]×硬體上限之間選（rl_actor，RL_SPEED=1）。
+#   底盤比例 f_b：抓取點／抓取線速度（監督選位最高檔再裁到 f_b·V_HW）、放盒中底盤框 BIN_V、收臂中底盤框 STOW_V
+#   手臂比例 f_a：放盒／放盒收臂關節峰速 BIN_QD、穿門收臂關節峰速 STOW_QD
+# 控制器在段落開始時才讀這些模組變數（door_pick_ctrl._bin_start、door_pass_ctrl 收臂）⇒ 每次決策改模組變數即可。
+SPEED_ON = os.environ.get('RL_SPEED', '0') == '1'
+V_HW = float(os.environ.get('SPD_V_HW', '0.2775'))                    # 輪級推導單軸上限（硬體分析表）
+QD_HW = float(os.environ.get('SPD_QD_HW', '3.0'))                     # Lite 6 手冊 180°/s＝3.14 rad/s，留 5%
+
+
+def speed_govern(f_b, f_a):
+    import sys
+    CTX['f_b'], CTX['f_a'] = float(f_b), float(f_a)
+    PK, DP = sys.modules.get('door_pick_ctrl'), sys.modules.get('door_pass_ctrl')
+    if PK is not None:
+        PK.BIN_V, PK.BIN_QD = f_b * V_HW, f_a * QD_HW
+    if DP is not None:
+        DP.STOW_V, DP.STOW_QD = f_b * V_HW, f_a * QD_HW
+
+
+def speed_packet(pa):
+    """取物封包到控制器時（door_ahead_exec）：抓取點／抓取線速度裁到 f_b·V_HW 以下（選位算的最高檔是上限，速度低 ⇒ 經過線更短，仍可行）；
+    圓柱封包順便記選位最高檔（空間特徵 v_sel）。"""
+    if not SPEED_ON or not isinstance(pa, dict):
+        return pa
+    vmax = float(CTX.get('f_b', 1.0)) * V_HW
+    fl = pa.get('flow')
+    if isinstance(fl, dict):
+        if pa.get('kind', 'cyl') == 'cyl' and fl.get('v_cap') is not None:
+            CTX['v_sel'] = float(fl['v_cap']) / V_HW
+        for k in ('v_cap', 'v_line'):
+            if fl.get(k) is not None:
+                fl[k] = min(float(fl[k]), vmax)
+    mo = pa.get('motm')
+    if isinstance(mo, dict) and mo.get('v_g') is not None:
+        mo['v_g'] = min(float(mo['v_g']), vmax)
+    return pa

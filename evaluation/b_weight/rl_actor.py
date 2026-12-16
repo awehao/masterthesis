@@ -22,8 +22,10 @@ RAMP = int(os.environ.get('RL_RAMP', '5'))
 SCALE = float(os.environ.get('RL_SCALE', str(math.log(3.0))))
 DET = os.environ.get('RL_DET', '0') == '1'
 EXPLORE_STD = float(os.environ.get('RL_EXPLORE_STD', '0.5'))           # 沒有策略檔時：a＝tanh(N(0, σ))
-OBS_DIM = 22
-ACT_DIM = 4
+SPEED = os.environ.get('RL_SPEED', '0') == '1'                       # 12/16 Howard「RL 學權重跟車速」：動作加底盤／手臂速度比例（weights.speed_govern），狀態加目標與空間特徵
+SPD_SCALE = float(os.environ.get('RL_SPD_SCALE', str(math.log(3.0))))   # 速度比例＝min(1, exp(SPD_SCALE·a))：a≥0 ⇒ 開到上限（預設＝永遠最快那組），a＝−1 ⇒ 1/3
+OBS_DIM = 22 + (9 if SPEED else 0)
+ACT_DIM = 4 + (2 if SPEED else 0)
 
 
 def parse_base(s):
@@ -82,7 +84,18 @@ def features(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, g, logm):
     oh = [1.0 if g == x else 0.0 for x in GROUPS] + [1.0 if g not in GROUPS else 0.0]
     f = oh + [ex / 0.2, ey / 0.2, eth / 0.3, dh / 1.0, v / 0.3, w / 0.5, vr0 / 0.3, vr1 / 0.3,
               min(dmin, 2.5) / 2.0, close / 0.5, ttc / 5.0, ua / 1.0, ds / 0.1, dT / 0.5] + [float(logm[k]) / SCALE for k in KEYS]
+    if SPEED:                                                         # 目標（TCP 目標視窗終點相對底盤的水平距離、高度）、夾的是什麼、這個位置能開多快（選位最高檔／輪級）、目前速度比例
+        td = th_ = 0.0
+        if arm is not None and arm.get('mode') == 'active' and arm.get('T_seq') is not None and len(arm['T_seq']):
+            pt = np.asarray(arm['T_seq'][-1], float)[:3, 3]
+            td, th_ = float(np.hypot(pt[0] - p[0], pt[1] - p[1])), float(pt[2])
+        ob = (_CTX or {}).get('obj')
+        f += [td / 0.6, th_ / 0.6] + [1.0 if ob == x else 0.0 for x in ('cyl', 'marker', 'handle')] + [1.0 if ob not in ('cyl', 'marker', 'handle') else 0.0] + \
+             [float((_CTX or {}).get('v_sel', 1.0)), float((_CTX or {}).get('f_b', 1.0)), float((_CTX or {}).get('f_a', 1.0))]
     return np.clip(np.nan_to_num(np.asarray(f, float), nan=0.0, posinf=5.0, neginf=-5.0), -5.0, 5.0)
+
+
+_CTX = None                                                           # Actor 建立時指向 weights.CTX（features 讀目標／空間特徵）
 
 
 class Policy:
@@ -114,7 +127,9 @@ class Policy:
 class Actor:
     """weights.install() 每次外層求解呼叫 __call__ 取當拍倍率。"""
     def __init__(self, ctx):
+        global _CTX
         self.ctx = ctx
+        _CTX = ctx
         self.base = parse_base(os.environ.get('RL_BASE', ''))
         seed = int(os.environ.get('RL_SEED', str(os.getpid())))
         self.pol = Policy(os.environ.get('RL_POLICY'), np.random.default_rng(seed))
@@ -163,11 +178,16 @@ class Actor:
             a, a_mean = self.pol.act(s)
             self.a = a
             self.tgt = {k: math.log(self.base[g][k]) + SCALE * float(a[i]) for i, k in enumerate(KEYS)}
+            spd = None
+            if SPEED:                                                 # 速度比例：段落開始時控制器才讀（放盒、收臂、取物封包）⇒ 決策時直接設
+                spd = dict(f_b=round(min(1.0, math.exp(SPD_SCALE * float(a[4]))), 4), f_a=round(min(1.0, math.exp(SPD_SCALE * float(a[5]))), 4))
+                if getattr(self, 'govern', None) is not None:          # weights.install 掛上 weights.speed_govern
+                    self.govern(spd['f_b'], spd['f_a'])
             self.frm, self.rk = dict(self.cur), 0
             A = self.acc
             self._log(dict(k=self.k, n=self.n, w=round(time.time(), 3), g=g, mode=self.ctx.get('mode'), phase=self.ctx.get('phase'), pol=self.pol.version,
                            s=[round(float(x), 5) for x in s], a=[round(float(x), 5) for x in a], a_mean=[round(float(x), 5) for x in a_mean],
-                           m={k: round(math.exp(v), 4) for k, v in self.tgt.items()},
+                           m={k: round(math.exp(v), 4) for k, v in self.tgt.items()}, spd=spd, obj=self.ctx.get('obj'),
                            prev=dict(n=A['n'], jb=A['jb'], ja=A['ja'], dmin=round(A['dmin'], 4))))
             self._reset_acc()
             self.k += 1
