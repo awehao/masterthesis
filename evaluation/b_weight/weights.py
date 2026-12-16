@@ -195,8 +195,22 @@ def speed_packet(pa):
             CTX['v_sel'] = float(fl['v_cap']) / V_HW
         for k in ('v_cap', 'v_line'):
             if fl.get(k) is not None:
+                fl[k + '_sel'] = float(fl[k])                         # 選位給的上限（之後每拍依目前 f_b 重算，speed_live）
                 fl[k] = min(float(fl[k]), vmax)
     mo = pa.get('motm')
     if isinstance(mo, dict) and mo.get('v_g') is not None:
         mo['v_g'] = min(float(mo['v_g']), vmax)
     return pa
+
+
+def speed_live(ctrl):
+    """每拍（door_ahead_exec）：取物控制器的抓取點速度上限依目前 f_b 重算（12/17：原本只在封包到達時裁一次，用的是前一個決策的 f_b，
+    RL 還不知道這個位置的選位最高檔 ⇒ 學不到在角落放慢）。控制器每拍讀 flow['v_cap']（door_pick_ctrl 接近／閉爪限速）。"""
+    if not SPEED_ON:
+        return
+    fl = getattr(ctrl, 'flow', None)
+    if isinstance(fl, dict) and fl.get('v_cap_sel') is not None:
+        vmax = float(CTX.get('f_b', 1.0)) * V_HW
+        fl['v_cap'] = min(float(fl['v_cap_sel']), vmax)
+        if fl.get('v_line_sel') is not None:
+            fl['v_line'] = min(float(fl['v_line_sel']), vmax)

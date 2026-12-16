@@ -260,6 +260,8 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
             if _BWP is not None:
                 _BWP.CTX['mode'], _BWP.CTX['phase'] = mode, getattr(ctrl, 'phase', None)
                 _cn = type(ctrl).__name__                             # 12/16 分任務查表（B_W_OBJ_ONLY）：取物控制器夾的是物品（圓柱／筆）還是把手（抽屜把手／回程門把）
+                if getattr(_BWP, 'SPEED_ON', False):
+                    _BWP.speed_live(ctrl)                             # 12/17 抓取點速度上限每拍依目前 RL 底盤比例重算
                 _BWP.CTX['obj'] = 'cyl' if _cn == 'TablePickCtrl' else (('marker' if getattr(ctrl, 'task', None) == 'marker' else 'handle') if _cn == 'DrawerCtrl' else ('handle' if _cn == 'DoorCloseCtrl' else None))
             seg, qj, sj = [], qp.copy(), s_cur.copy()
             prop = None
