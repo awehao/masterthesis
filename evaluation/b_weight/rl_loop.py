@@ -18,7 +18,24 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from search_fixed import run_seg                                      # noqa: E402
+from search_fixed import run_seg as _run_seg_old                       # noqa: E402
+
+
+def run_seg(tag, env):
+    """12/16：改用 scenario_panel.run_one（起跑前等乾淨、牆鐘上限收掉、收尾確認；舊 run_seg 等不到就放棄 ⇒ 下一趟被 wait_clean 擋下）。"""
+    import scenario_panel as SPN
+    return SPN.run_one(tag, env)
+
+
+def pick_ctx(cf, rng):
+    """訓練／校準情境：config 有 train_ctx（12/16 放置位置＋行人）就從清單抽，'_t0'＝行人時間偏移範圍；沒有＝原本（茶几種子＋偏移範圍）。"""
+    if cf.get('train_ctx'):
+        c = dict(cf['train_ctx'][int(rng.integers(len(cf['train_ctx'])))])
+        t0 = c.pop('_t0', None)
+        if t0:
+            c['D2_WALKER_T0'] = round(float(rng.uniform(*t0)), 1)
+        return c
+    return dict(CYL_SEED=int(rng.choice(cf['train_seeds'])), D2_WALKER_T0=round(float(rng.uniform(*cf['walker_t0_range'])), 1))
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 VPY = os.path.join(ROOT, '.venv-dl0', 'bin', 'python')
@@ -74,12 +91,12 @@ def main():
     while k < n_ep:
         tag = '%s_e%04d' % (cf['tag_prefix'], k)
         if k < cf['n_calib']:
-            kind, cx = 'calib', dict(CYL_SEED=int(cf['train_seeds'][k % len(cf['train_seeds'])]), D2_WALKER_T0=round(float(rng.uniform(*cf['walker_t0_range'])), 1))
+            kind, cx = 'calib', (pick_ctx(cf, rng) if cf.get('train_ctx') else dict(CYL_SEED=int(cf['train_seeds'][k % len(cf['train_seeds'])]), D2_WALKER_T0=round(float(rng.uniform(*cf['walker_t0_range'])), 1)))
         elif cf['eval_every'] and (k - cf['n_calib']) % cf['eval_every'] == cf['eval_every'] - 1:
             kind = 'eval'
             cx = dict(cf['eval_ctx'][((k - cf['n_calib']) // cf['eval_every']) % len(cf['eval_ctx'])])
         else:
-            kind, cx = 'train', dict(CYL_SEED=int(rng.choice(cf['train_seeds'])), D2_WALKER_T0=round(float(rng.uniform(*cf['walker_t0_range'])), 1))
+            kind, cx = 'train', pick_ctx(cf, rng)
         env = dict(cx, RL_LOG=os.path.join(d, 'logs', tag), RL_BASE=cf['base'], RL_SEED=str(int(cf['seed']) + k), RL_EVERY=str(cf['rl_every']), B_W_ONCE='1', **cf['extra_env'])
         env['RL_POLICY'] = os.path.join(d, 'policy.npz') if kind != 'calib' else os.path.join(d, 'no_policy.npz')
         if kind in ('calib', 'eval'):
