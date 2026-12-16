@@ -7,7 +7,7 @@
 
 做法：
 - 第 17 頁（slide17.xml）：保留導覽列、標題、頁碼、參考文獻紫條與 GIF；其餘本文換成預覽頁本文，GIF 改到預覽頁的位置。
-- 第 19 頁（slide19.xml）→ 合併頁：同上，標題改「全身增廣預測模型」，保留 [14] 參考文獻與 GIF。
+- 第 19 頁（slide19.xml）→ 合併頁：同上，標題改「全身運動學與增廣模型」，保留 [14] 參考文獻與 GIF。
 - 第 18 頁（slide18.xml）整頁移除（含備忘稿與只有它用的公式圖）。
 - 全部頁的「/37」改「/36」（頁碼本身是自動欄位）。
 - 第 30 頁補上 Howard (4) 版的無碰撞到達百分比（52(86.7%)…）。
@@ -68,7 +68,7 @@ def preview_body(pptx, gif_stand_in):
     return body, gif_g, media
 
 
-def transplant(x, rels, body, media, keep, gif_name, gif_g, tag, new_title=None):
+def transplant(x, rels, body, media, keep, gif_name, gif_g, tag, new_title=None, title_w=3.79):
     """slide XML：刪掉 keep 以外的本文、GIF 移位、插入新本文（形狀 id 重編、rId 重編）。回傳 (x, rels, 新媒體)。"""
     old = shapes(x)
     for blk, name in old:
@@ -85,7 +85,7 @@ def transplant(x, rels, body, media, keep, gif_name, gif_g, tag, new_title=None)
         cur = ''.join(re.findall(r'<a:t>([^<]*)</a:t>', t))
         nt = t.replace(f'<a:t>{cur}</a:t>', f'<a:t>{new_title}</a:t>', 1)
         g = geom(nt)
-        nt = set_geom(nt, (g[0], g[1], int(3.79 * E), g[3]))   # 標題框置中對齊：寬度比照第 17 頁同為 8 字
+        nt = set_geom(nt, (g[0], g[1], int(title_w * E), g[3]))   # 標題框置中對齊：寬度比照原第 18 頁同標題
         assert nt != t
         x = x.replace(t, nt)
     next_id = max(int(i) for i in re.findall(r'<p:cNvPr id="(\d+)"', x)) + 1
@@ -155,7 +155,7 @@ files.update(nm)
 b18, g18, m18 = preview_body(HERE / '第18頁_合併版/預覽_18合併版.pptx', '右_設定點追蹤響應_動畫_第一格')
 x, r, nm = transplant(txt('ppt/slides/slide19.xml'), txt('ppt/slides/_rels/slide19.xml.rels'), b18, m18,
                       keep={"矩形 3", "文字方塊 11"}, gif_name="圖片 5", gif_g=g18, tag='s18merge',
-                      new_title="全身增廣預測模型")
+                      new_title="全身運動學與增廣模型", title_w=4.69)
 files['ppt/slides/slide19.xml'], files['ppt/slides/_rels/slide19.xml.rels'] = x.encode(), r.encode()
 files.update(nm)
 
