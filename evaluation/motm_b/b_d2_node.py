@@ -1119,6 +1119,11 @@ def main():
                             while lo_ <= hi_:
                                 mid_ = (lo_ + hi_) // 2
                                 s_ = CR.select_motm(c[:2], b, V_AUTO_LIST[mid_], goal_next=np.asarray(DR_PRIOR[:2], float) if CHAIN else None)
+                                if s_ is not None and CHAIN and s_.get('e') is not None:   # 12/17：串接時經過方向背離下一站（例：邊桌 A 在 0.17 只剩往南的線、下一站在北）⇒ 照導航夾取走完途經點就轉往下一站、根本沒經過抓取點 ⇒ 當選不到
+                                    be_ = np.asarray(s_.get('b_end', s_['base'][:2]), float)[:2]
+                                    if float(np.dot(np.asarray(s_['e'], float)[:2], np.asarray(DR_PRIOR[:2], float) - be_)) < 0.0:
+                                        tried_.append([V_AUTO_LIST[mid_], 'away'])
+                                        s_ = None
                                 tried_.append([V_AUTO_LIST[mid_], s_ is not None])
                                 if s_ is not None:
                                     got_, lo_ = s_, mid_ + 1
