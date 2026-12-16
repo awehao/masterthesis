@@ -74,13 +74,15 @@ SPEED_ENV = dict(s15=dict(PICK_FLOW_V_CYL=0.15, PICK_LINE_V_CYL=0.15, D2_BIN_QD=
                  # Howard 12/16「速度開放到輪級限制」：底盤各軟體上限＝輪級推導單軸上限 0.2775 m/s（硬體分析表；斜向 0.392 由輪級 λ 限制管）、
                  # 手臂關節峰速 3.0 rad/s（Lite 6 手冊 180°/s＝3.14）；求解器本身的關節速度界、輪級 λ、CBF／Shield／淨空都不動。
                  shw=dict(PICK_FLOW_V_CYL=0.2775, PICK_LINE_V_CYL=0.2775, PICK_FLOW_V_HI=0.2775, PICK_MERGE_V_HI=0.2775, D2_BIN_V=0.2775, PASS_STOW_V=0.2775,
-                          D2_BIN_QD=3.0, PASS_STOW_QD=3.0))
+                          D2_BIN_QD=3.0, PASS_STOW_QD=3.0),
+                 # 12/16 永遠最快（RL 要贏的基準；＝RL_SPEED 動作 0）：抓取點＝選位找得到的最高檔（PICK_V_AUTO）、放盒／收臂開到硬體上限
+                 vmax=dict(PICK_V_AUTO=1, D2_BIN_V=0.2775, D2_BIN_QD=3.0, PASS_STOW_QD=3.0, PASS_STOW_V=0.2775))
 PANEL.update({k: dict(F, _env=v) for k, v in SPEED_ENV.items()})
 SPEED_SCEN = dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'], p1=SCEN['p1'])
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
             place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
-            speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20', 'shw'), ref='F'))
+            speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20', 'shw', 'vmax'), ref='F', rep2=('vmax',)))
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
 SCEN = T['scen']
@@ -169,7 +171,7 @@ def plan():
         for s in SCEN:
             P.append((s, k, 1))
     for s in SCEN:
-        for k in BASE2:
+        for k in BASE2 + tuple(T.get('rep2', ())):                  # rep2：另外補第 2 趟的組（12/16 vmax）
             P.append((s, k, 2))
     return P
 
