@@ -43,7 +43,7 @@ dq = lambda q9: Dst + (BM.arm_gravity(K, q9, bodies) - G_b) / 600.0   # noqa: E7
 Kc = np.array([[465.6028747558594, 0.0, 320.0], [0.0, 465.60284423828125, 240.0], [0.0, 0.0, 1.0]])
 rng = np.random.default_rng(20261117)
 _SC = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'experiments', os.environ.get('M8_SCENE_REG', '20261112_m8_house_scene.json'))))
-_TAB = next(f_ for f_ in _SC['furniture'] if f_['name'] == 'coffee_table')
+_TAB = next(f_ for f_ in _SC['furniture'] if f_['name'] == os.environ.get('CYL_FURN', 'coffee_table'))   # 12/16 後續研究 B：CYL_FURN＝放圓柱的家具（同 cyl_reach_map）；未設＝茶几
 CYL_R, CYL_H, CYL_MARGIN = 0.015, 0.20, 0.05                          # 瓶子代理物規格（bottle_s0.yaml）；離桌邊 ≥0.05 m
 CYL_SEED = int(os.environ.get('CYL_SEED', '0'))
 if os.environ.get('CYL_XY'):
@@ -55,7 +55,7 @@ else:                                                                 # 桌面�
     _YM = 0.25 if _SD in ('east', 'west') else CYL_MARGIN
     CYL_XY = np.array([_rc.uniform(*((_X1 - 0.18, _X1 - CYL_MARGIN) if _SD == 'east' else ((_X0 + CYL_MARGIN, _X0 + 0.18) if _SD == 'west' else (_X0 + CYL_MARGIN, _X1 - CYL_MARGIN)))),
                        _rc.uniform(_TAB['c'][1] - _TAB['s'][1] / 2 + _YM, _TAB['c'][1] + _TAB['s'][1] / 2 - _YM)])
-CYL_Z0 = float(_TAB['s'][2]) + CYL_H / 2
+CYL_Z0 = (float(_TAB['c'][2]) + float(_TAB['s'][2]) / 2 if os.environ.get('CYL_FURN') else float(_TAB['s'][2])) + CYL_H / 2   # 家具頂面（落地家具 c_z＝h/2 ⇒ 同原式）
 WALKERS = os.environ.get('D2_WALKERS', '0') == '1'
 _STATIC_ALWAYS = os.environ.get('D2_STUB_STATIC', '0') == '1'      # 11/28 W1（無行人）：Isaac 不論行人開關都放未知靜物 ⇒ 替身也載入（只放靜物、不放行人）；未設＝原行為
 _OB = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '..', _SC['obstacles']['path']))) if (WALKERS or _STATIC_ALWAYS) else {'walkers': []}

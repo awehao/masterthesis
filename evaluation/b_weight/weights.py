@@ -59,10 +59,16 @@ def parse_policy(s):
 POLICY = parse_policy(os.environ['B_W_POLICY']) if os.environ.get('B_W_POLICY') else None
 
 
+OBJ_ONLY = os.environ.get('B_W_OBJ_ONLY', '0') == '1'               # 12/16 分任務查表：reach／carry 只在夾物品（圓柱 cyl、筆 marker）時套；抓把手（抽屜把手、回程門把）
+                                                                     # 用同一取物控制器、段落名相同，預設語意會被當成 reach ⇒ 套到茶几調的倍率（開門段實測 F 抓門把 0/6）。CTX['obj'] 由 door_ahead_exec 每拍寫入。預設 0＝原語意。
+
+
 def group_of(mode, phase):
     ph = str(phase or '')
     if ph in ('DRIVE', 'RETURN'):
         return 'drive'
+    if OBJ_ONLY and CTX.get('obj') not in ('cyl', 'marker'):
+        return None
     if mode == 'pick' and (ph in ('APPROACH', 'UNFOLD', 'ALIGN', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY')):
         return 'reach'
     if mode == 'pick' and (ph.startswith('BIN_') or ph == 'CARRY'):

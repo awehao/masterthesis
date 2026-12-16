@@ -25,7 +25,7 @@ LIM = XO.LITE6_SAFE
 OUT = sys.argv[1] if (__name__ == '__main__' and len(sys.argv) > 1) else None
 scene = json.load(open(os.path.join(HERE, 'experiments', os.environ.get('M8_SCENE_REG', '20261112_m8_house_scene.json'))))
 FURN = {f['name']: f for f in scene['furniture']}
-TAB = FURN['coffee_table']
+TAB = FURN[os.environ.get('CYL_FURN', 'coffee_table')]                # 12/16 後續研究 B（Howard「圓柱不一定放在茶几」）：CYL_FURN＝放圓柱的家具名（場景登錄 furniture）；未設＝茶几
 TX, TY, _ = TAB['c']; SX, SY, SZ = TAB['s']
 TOP = SZ
 X0, X1, Y0, Y1 = TX - SX / 2, TX + SX / 2, TY - SY / 2, TY + SY / 2
