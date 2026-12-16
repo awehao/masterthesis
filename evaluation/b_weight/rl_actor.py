@@ -24,12 +24,13 @@ DET = os.environ.get('RL_DET', '0') == '1'
 EXPLORE_STD = float(os.environ.get('RL_EXPLORE_STD', '0.5'))           # 沒有策略檔時：a＝tanh(N(0, σ))
 SPEED = os.environ.get('RL_SPEED', '0') == '1'                       # 12/16 Howard「RL 學權重跟車速」：動作加底盤／手臂速度比例（weights.speed_govern），狀態加目標與空間特徵
 SPD_SCALE = float(os.environ.get('RL_SPD_SCALE', str(math.log(3.0))))   # 速度比例＝min(1, exp(SPD_SCALE·a))：a≥0 ⇒ 開到上限（預設＝永遠最快那組），a＝−1 ⇒ 1/3
+OTHER_GROUP = os.environ.get('B_W_OBJ_ONLY', '0') == '1' or SPEED     # 不屬於三組的段落用 other 基準（原權重）；原 RL 設定（未開速度、未開 OBJ_ONLY）＝沿用 drive
 OBS_DIM = 22 + (9 if SPEED else 0)
 ACT_DIM = 4 + (2 if SPEED else 0)
 
 
 def parse_base(s):
-    out = {g: dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0) for g in GROUPS}
+    out = {g: dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0) for g in GROUPS + ('other',)}   # other＝不屬於三組（開門、把手…）：預設原權重（12/16：F 的手臂倍率套到門把會抓不到）
     for part in (s or '').split(';'):
         if '=' not in part:
             continue
@@ -169,7 +170,7 @@ class Actor:
             A['dmin'] = min(A['dmin'], float(np.hypot(float(o['x']) - X[0, 2], float(o['y']) - X[1, 2])) - float(o.get('radius', 0.0)))
 
     def __call__(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, group_of):
-        g = group_of(self.ctx.get('mode'), self.ctx.get('phase')) or 'drive'
+        g = group_of(self.ctx.get('mode'), self.ctx.get('phase')) or ('other' if OTHER_GROUP else 'drive')
         self._accum(xi_prev, arm, obstacles, X_now)
         if self.cur is None:
             self.cur = {k: math.log(self.base[g][k]) for k in KEYS}
