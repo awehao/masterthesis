@@ -40,8 +40,9 @@ SCEN = dict(
     d1=dict(zh='接近途中行人橫越 A', env=dict(CYL_SEED=5, D2_WALKER_T0=88)),
     d2=dict(zh='接近途中行人橫越 B', env=dict(CYL_SEED=2, D2_WALKER_T0=87)),
     f=dict(zh='行人快一倍', env=dict(CYL_SEED=4, D2_WALKER_T0=50, D2_WALKER_SPEED_SCALE=1.5)),
-    e=dict(zh='圓柱在桌子東側', env=dict(CYL_SEED=5, CYL_SIDE='east', D2_WALKER_T0=66)),
-    c=dict(zh='圓柱在桌面中間', env=dict(CYL_SEED=6, CYL_XY='1.369,2.143', D2_WALKER_T0=62)),
+    # 12/16 更正：e（東側）拿掉——茶几段只從西側接近，東側圓柱離車約 1 m 搆不到，每趟空等到 900 s 時限；
+    # 原 c 的 CYL_XY 用了場景座標（替身要世界座標＝場景＋(0.8497, 1.8998)），圓柱不在茶几上 ⇒ 改 c2：世界 (2.15, 4.20)，離西緣 0.25 m（西側帶 0.05–0.18）。
+    c2=dict(zh='圓柱較深（離西緣 0.25 m）', env=dict(CYL_SEED=6, CYL_XY='2.15,4.20', D2_WALKER_T0=62)),
 )
 CF = dict(lam_s=0.3, lam_e=0.2, fail=3.0, d_safe=0.30, pen_safe=0.5, pen_rt=0.2)
 # 開門段（Howard 12/15「不同任務權重也不同吧」）：原起點（門前）→ 放開門把後第一個穿門階段事件（pass_phase；END_AT 只比對控制器事件，release_committed 是世界端事件、比不到）；門把手接近＋抓持＋開門 85°。
@@ -57,13 +58,36 @@ T = TASK['door'] if '--task' in sys.argv and sys.argv[sys.argv.index('--task') +
 SCEN = T['scen']
 
 
+WALL_MAX = 600                                                        # 一趟牆鐘上限（茶几段正常 3–4.5 分、Nav2 看門狗重跑再加 2.5 分）；超過 ⇒ 收掉、記 wall_timeout
+
+
+def _busy():
+    import subprocess
+    return subprocess.run(['pgrep', '-f', '[r]un_d2_stub.sh|[w]orld_d2_node|[s]tub_isaac_d2'], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def _kill_all(tag):
+    """收掉這一趟（含看門狗、收尾守護，避免看門狗在收掉後又以 <TAG>r 重跑）。"""
+    import subprocess
+    if tag:
+        subprocess.run(['pkill', '-f', '[n]av_watchdog.sh %s' % tag]); subprocess.run(['pkill', '-f', '[s]tub_end_guard.sh %s' % tag])
+    subprocess.run(['bash', os.path.join(SF.ROOT, 'mission', 'tools', 'kill_all.sh')], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(5)
+
+
 def run_one(tag, env):
-    """同 search_fixed.run_seg；開門段改叫 run_stub.sh（原起點）。"""
-    if T['script'] == 'run_seg.sh':
-        return SF.run_seg(tag, env)
+    """一趟（茶几段 run_seg.sh／開門段 run_stub.sh）。12/16 更正：原 search_fixed.run_seg 等不到結果就放棄、前一趟還在跑 ⇒
+    下一趟被 wait_clean 擋下沒起跑（sp1 第一輪 q／p1 的失敗都是這樣）。改成：起跑前等乾淨（10 分鐘不乾淨就收掉）、
+    牆鐘上限 WALL_MAX 到就收掉記 wall_timeout、收尾後確認替身程序結束。"""
     import subprocess
     D = SF.D
-    if not os.path.exists(os.path.join(D, tag + '_stub.json')):
+    timed_out = False
+    if not os.path.exists(os.path.join(D, tag + '_stub.json')) and not os.path.exists(os.path.join(D, tag + 'r_stub.json')):
+        t_ = time.time()
+        while _busy() and time.time() - t_ < 600:
+            time.sleep(10)
+        if _busy():
+            _kill_all('')
         for _ in range(60):
             try:
                 if int(open('/sys/class/hwmon/hwmon2/temp1_input').read()) <= 75000:
@@ -71,22 +95,31 @@ def run_one(tag, env):
             except Exception:                                         # noqa: BLE001
                 break
             time.sleep(10)
-        subprocess.run(['bash', os.path.join(SF.ROOT, 'mission', 'launch', 'run_stub.sh'), tag] + ['%s=%s' % kv for kv in env.items()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(150):
-            if os.path.exists(os.path.join(D, tag + '_stub.json')) or os.path.exists(os.path.join(D, tag + 'r_stub.json')):
+        subprocess.run(['bash', os.path.join(SF.ROOT, 'mission', 'launch', T['script']), tag] + ['%s=%s' % kv for kv in env.items()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        t0 = time.time()
+        while not (os.path.exists(os.path.join(D, tag + '_stub.json')) or os.path.exists(os.path.join(D, tag + 'r_stub.json'))):
+            if time.time() - t0 > WALL_MAX:
+                timed_out = True
                 break
             time.sleep(5)
-        time.sleep(15)
-        for _ in range(40):
-            if subprocess.run(['pgrep', '-f', '[r]un_d2_stub.sh'], stdout=subprocess.DEVNULL).returncode != 0:
-                break
-            time.sleep(3)
+        if timed_out:
+            _kill_all(tag)
+        else:
+            time.sleep(15)
+            for _ in range(40):
+                if not _busy():
+                    break
+                time.sleep(3)
+            if _busy():
+                _kill_all(tag)
         if not os.path.exists(os.path.join(D, tag + '_stub.json')) and os.path.exists(os.path.join(D, tag + 'r_stub.json')):
             tag = tag + 'r'
     try:
         r = SF.seg_score.score(tag)
     except Exception as e:                                            # noqa: BLE001
         r = dict(tag=tag, ok=False, why=['score_error:' + repr(e)[:200]])
+    if timed_out:
+        r = dict(r, ok=False, why=['wall_timeout'] + list(r.get('why') or []))
     return r
 
 
@@ -181,12 +214,19 @@ def main():
             print(tag_of(s, k, r), env_of(s, k))
         print(len(P), 'runs')
         return
-    done = set()
+    done, base_fail = set(), set()
     if os.path.exists(os.path.join(out, 'runs.jsonl')):
-        done = {json.loads(l)['tag'] for l in open(os.path.join(out, 'runs.jsonl'))}
+        for l in open(os.path.join(out, 'runs.jsonl')):
+            x = json.loads(l)
+            done.add(x['tag'])
+            if x['k'] == 'O' and x['r'] == 1 and not x['res'].get('ok'):
+                base_fail.add(x['s'])
     for i, (s, k, r) in enumerate(P):
         tag = tag_of(s, k, r)
         if tag in done:
+            continue
+        if s in base_fail:                                            # 12/16：該情境原權重第一趟就失敗 ⇒ 情境本身不可行，其餘組合不跑
+            print('skip %s（%s 原權重失敗）' % (tag, s), flush=True)
             continue
         t_ = time.time()
         res = run_one(tag, env_of(s, k))
@@ -196,6 +236,8 @@ def main():
         print('%d/%d %s ok=%s T=%s dmin=%s why=%s (%.0f s)' % (i + 1, len(P), tag, res.get('ok'), res.get('T_seg'), res.get('walker_dmin'), res.get('why'), time.time() - t_), flush=True)
         if (i + 1) % 8 == 0:
             analyze(out)
+        if k == 'O' and r == 1 and not res.get('ok'):
+            base_fail.add(s)
         if i == 0 and not res.get('ok'):                              # 第一趟（原權重）就失敗 ⇒ 多半是段落設定問題，停下來不要白跑
             print('first run failed, stop', flush=True)
             return
