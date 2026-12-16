@@ -1444,37 +1444,54 @@ def page17_mpc():
 def page18_merged():
     """12/16 Howard「18 頁沒有寫我的增廣模型」「可以跟第 19 頁合併、不用太多困難的公式」：
     左側三列寫出增廣模型的三個狀態區塊（底盤誤差／設定點／實際關節）與合成式，右側第 19 頁設定點追蹤動畫；
-    拿掉末端速度、逐步合成係數、最小平方辨識等公式，改用文字帶過。"""
+    拿掉逐步合成係數、最小平方辨識等公式，改用文字帶過。
+    12/16 晚 Howard「18 頁還是要帶到全身運動學模型」⇒ 左上加回九維構型、末端正向運動學、末端速度（原第 18 頁三式），
+    標題改回「全身運動學與增廣模型」，Lite 6 說明移到右側動畫下方。"""
     dirp = HERE / "第18頁_合併版"
-    s = frame("全身增廣預測模型", 2, 18)
-    rich(s, .60, 1.28, 12.4, .75,
-         "　　Lite 6 以位置命令驅動：控制器輸出【設定點變化率】，設定點積分後再由伺服追蹤；\n"
-         "因此預測狀態除了底盤誤差，還同時保留【關節設定點】與【實際關節位置】。", 16)
-    lx = .60
-    s.text(lx, 2.12, 6.2, .36, "增廣預測模型（三個狀態區塊）", 16, INK, True, "l", spacing=110)
+    s = frame("全身運動學與增廣模型", 2, 18)
+    lx, lw = .55, 6.25
+    sub = "5B4A72"
+    # ---- 全身運動學
+    s.text(lx, 1.33, lw, .34, "全身運動學（底盤＋手臂共同決定末端）", 16, INK, True, "l", spacing=110)
+    s.rect(lx, 1.70, lw, 1.28, "F3EEF7", "DCCFE8", .8, geom="roundRect")
+    kin = [("九維構型", "式1_全身構型.png", ""),
+           ("末端位姿", "式2_正向運動學.png", ""),
+           ("末端速度", "式3_末端速度.png", "底盤與關節速度疊加")]
+    ky = 1.76
+    for name, png, note in kin:
+        s.text(lx + .12, ky, 1.05, .36, name, 14, sub, True, "l", valign="ctr", spacing=105)
+        formula(s, HERE / "第18頁" / png, lx + 1.25, ky + .01, pt=19)
+        if note:
+            s.text(lx + 3.75, ky, 2.40, .36, note, 12.5, sub, False, "l", valign="ctr", spacing=105)
+        ky += .40
+    # ---- 增廣預測模型
+    s.text(lx, 3.10, lw, .34, "增廣預測模型（三個狀態區塊）", 16, INK, True, "l", spacing=110)
     rows = [("底盤誤差", "EDE7F6", "式1_底盤誤差.png", "沿用第 17 頁的 GMPC 底盤誤差模型"),
             ("關節設定點", "B39DDB", "式2_設定點積分.png", "控制器輸出的變化率積分成設定點"),
             ("實際關節", "D1C4E9", "式3_關節追蹤.png", "每個取樣步往設定點靠近 α 比例（逐軸辨識）")]
-    y, rh, gap = 2.55, .70, .10
+    y, rh, gap = 3.48, .60, .07
     for name, col, png, note in rows:
-        s.rect(lx, y, 1.40, rh, col, "8E7CC3", .75, geom="roundRect")
-        s.text(lx, y, 1.40, rh, name, 15, INK, True, "ctr", valign="ctr", spacing=105)
-        formula(s, dirp / png, lx + 1.55, y + .02, pt=20)
-        s.text(lx + 1.55, y + .40, 4.70, .28, note, 12.5, "5B4A72", False, "l", spacing=105)
+        s.rect(lx, y, 1.35, rh, col, "8E7CC3", .75, geom="roundRect")
+        s.text(lx, y, 1.35, rh, name, 14.5, INK, True, "ctr", valign="ctr", spacing=105)
+        formula(s, dirp / png, lx + 1.50, y + .01, pt=19)
+        s.text(lx + 1.50, y + .33, 4.70, .26, note, 12, sub, False, "l", spacing=105)
         y += rh + gap
     by = y + .02
-    s.rect(lx, by, 6.20, .55, "F3EEF7", "DCCFE8", .8, geom="roundRect")
-    formula(s, dirp / "式4_增廣預測模型.png", lx + .25, by + .09, pt=19)
-    s.text(lx, by + .60, 6.20, .30, "ζ＝底盤誤差＋實際關節＋設定點；u＝底盤速度修正＋設定點變化率",
-           12.5, "5B4A72", False, "l", spacing=105)
+    s.rect(lx, by, lw, .48, "F3EEF7", "DCCFE8", .8, geom="roundRect")
+    formula(s, dirp / "式4_增廣預測模型.png", lx + .25, by + .07, pt=19)
+    s.text(lx, by + .51, lw, .27, "ζ＝底盤誤差＋實際關節＋設定點；u＝底盤速度修正＋設定點變化率",
+           12, sub, False, "l", spacing=105)
+    rich(s, lx, by + .84, lw, .60,
+         "末端位姿由預測的底盤位姿與實際關節位置重建，\n底盤與手臂因此經同一個【末端追蹤目標】耦合", 14, spacing=118)
+    # ---- 右：設定點追蹤動畫＋說明
     gw = 6.00
     gh = gw * 961 / 1500
-    gx, gy = 6.98, 2.10
+    gx, gy = 7.00, 1.36
     s.picture(HERE / "第19頁/右_設定點追蹤響應_動畫_第一格.png", gx, gy, gw, gh)   # 組進簡報時換回原 GIF
     caption(s, gx, gy + gh + .02, gw, "設定點與實際關節位置之追蹤關係")
-    rich(s, .60, 6.28, 12.3, .66,
-         "　　末端位姿由預測的底盤位姿與實際關節位置經正向運動學重建，底盤與手臂因此經同一個【末端追蹤目標】耦合；\n"
-         "命令停止後關節仍追向設定點，所以【設定點變化率不等於關節速度】，預測起點採執行端回報的設定點。", 15)
+    rich(s, gx, gy + gh + .42, gw, 1.25,
+         "　　Lite 6 以位置命令驅動：控制器輸出【設定點變化率】，設定點積分後再由伺服追蹤。"
+         "命令停止後關節仍追向設定點，所以【設定點變化率不等於關節速度】；預測起點採執行端回報的設定點。", 14, spacing=125)
     return s, dirp
 
 
