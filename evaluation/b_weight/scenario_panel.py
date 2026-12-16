@@ -5,7 +5,7 @@ RL（看情境換權重）就沒有空間。
 做法：8 個情境 × 9 組權重（原權重 O、最佳固定 F、F 單軸往上／往下 7 組），O／F 各 2 趟、其餘 1 趟；
 倍率語意同 search_fixed_1（舊包裝：取物段＝名目²），才能跟 F 的搜尋結果直接比。
 J 同搜尋（時間比＋0.3 平順比＋0.2 閉爪誤差比＋安全／即時罰；失敗＝3），基準＝該情境 O 成功趟平均。
-用法：python3 scenario_panel.py <輸出資料夾> [--task table|door] [--dry] [--analyze]
+用法：python3 scenario_panel.py <輸出資料夾> [--task table|door|place] [--dry] [--analyze]
 可中斷後同指令接續（已有結果的趟直接讀）。"""
 import json
 import math
@@ -31,7 +31,8 @@ def _f(**k):
 
 
 PANEL = dict(O=dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0), F=dict(F),
-             qU=_f(kq=2.5), qD=_f(kq=0.5), bU=_f(kb=2.0), bD=_f(kb=0.5), wU=_f(kw=1.6), wD=_f(kw=0.5), aD=_f(ka=0.5))
+             qU=_f(kq=2.5), qD=_f(kq=0.5), bU=_f(kb=2.0), bD=_f(kb=0.5), wU=_f(kw=1.6), wD=_f(kw=0.5), aD=_f(ka=0.5),
+             aQ=_f(ka=0.25))                                          # 12/16 放置位置檢查用：ka 再減半（1.25）
 # 行人時間偏移：用 vfx_b_* 軌跡離線掃 D2_WALKER_T0（行人速度比例 0.75）挑出「夾取時擦身 0.25–0.27 m」「接近途中路線交叉」
 SCEN = dict(
     q=dict(zh='安靜（無行人）', env=dict(CYL_SEED=5, D2_WALKERS=0)),
@@ -52,10 +53,24 @@ DOOR_SCEN = dict(
     v=dict(zh='開門 把手觀測雜訊×4', env=dict(D2_OBS_NOISE_MM=4.0, D2_OBS_NOISE_DEG=0.8)),
     w=dict(zh='開門 行人偏移 20 s', env=dict(D2_WALKER_T0=20)),
 )
+# 放置位置（Howard 12/16「圓柱不一定放在茶几，放其他地方怎麼辦」）：茶几段同一起點（穿門後客廳），圓柱改放客廳其他家具（CYL_FURN，替身＋監督可達性地圖同一份），
+# 先驗目標 B_PICK_PRIOR＝離可接近側檯面邊 0.6 m、面向家具（同茶几 1.3,4.2,0）。離線可達性（placement/reach_*.json）：0.45–0.6 m 可、0.75 m 只剩邊緣、0.9 m 以上搆不到。
+# 無行人（只看位置效應）；權重 O、F、aD（ka 2.5）、aQ（ka 1.25）——開門段只有把 ka 降下來才抓得到門把。
+PLACE_SCEN = dict(
+    ct=dict(zh='茶几 0.45 m 西側（客廳中央）', env=dict(CYL_SEED=5, CYL_SIDE='west', D2_WALKERS=0)),
+    ea=dict(zh='邊桌 A 0.5 m 西側（客廳東南、近門）', env=dict(CYL_FURN='end_table_a', CYL_SIDE='west', CYL_SEED=1, B_PICK_PRIOR='3.75,1.4,0.0', D2_WALKERS=0)),
+    eb=dict(zh='邊桌 B 0.5 m 西側（客廳東北）', env=dict(CYL_FURN='end_table_b', CYL_SIDE='west', CYL_SEED=1, B_PICK_PRIOR='3.75,7.2,0.0', D2_WALKERS=0)),
+    tv=dict(zh='電視櫃 0.5 m 東側（客廳西牆）', env=dict(CYL_FURN='tv_stand', CYL_SIDE='east', CYL_SEED=1, B_PICK_PRIOR='-3.87,4.0,3.1416', D2_WALKERS=0)),
+    mc=dict(zh='邊櫃 0.6 m 東側（客廳西北）', env=dict(CYL_FURN='media_cabinet', CYL_SIDE='east', CYL_SEED=1, B_PICK_PRIOR='-3.87,6.6,3.1416', D2_WALKERS=0)),
+)
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
-            door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')))
-T = TASK['door'] if '--task' in sys.argv and sys.argv[sys.argv.index('--task') + 1] == 'door' else TASK['table']
+            door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
+            place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')))
+_TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
+T = TASK[_TK]
 SCEN = T['scen']
+if T.get('panel'):
+    PANEL = {k: PANEL[k] for k in T['panel']}
 
 
 WALL_MAX = 600                                                        # 一趟牆鐘上限（茶几段正常 3–4.5 分、Nav2 看門狗重跑再加 2.5 分）；超過 ⇒ 收掉、記 wall_timeout
