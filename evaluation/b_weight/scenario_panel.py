@@ -70,13 +70,17 @@ PLACE_SCEN = dict(
 # 權重固定 F，把軟體速度上限（都不是硬體極限；導航 0.26＝輪速 95% 不動）一起放大 1.5／2 倍：抓取點／抓取線速度（PICK_FLOW_V_CYL、PICK_LINE_V_CYL 0.10）、
 # 放盒／收臂關節峰速（D2_BIN_QD 0.8、PASS_STOW_QD 0.6 rad/s）、放盒收臂中底盤限速（D2_BIN_V 0.15）。基準＝F（J 以 F 成功趟為 1.5）。
 SPEED_ENV = dict(s15=dict(PICK_FLOW_V_CYL=0.15, PICK_LINE_V_CYL=0.15, D2_BIN_QD=1.2, PASS_STOW_QD=0.9, D2_BIN_V=0.22),
-                 s20=dict(PICK_FLOW_V_CYL=0.20, PICK_LINE_V_CYL=0.20, D2_BIN_QD=1.6, PASS_STOW_QD=1.2, D2_BIN_V=0.26))
+                 s20=dict(PICK_FLOW_V_CYL=0.20, PICK_LINE_V_CYL=0.20, D2_BIN_QD=1.6, PASS_STOW_QD=1.2, D2_BIN_V=0.26),
+                 # Howard 12/16「速度開放到輪級限制」：底盤各軟體上限＝輪級推導單軸上限 0.2775 m/s（硬體分析表；斜向 0.392 由輪級 λ 限制管）、
+                 # 手臂關節峰速 3.0 rad/s（Lite 6 手冊 180°/s＝3.14）；求解器本身的關節速度界、輪級 λ、CBF／Shield／淨空都不動。
+                 shw=dict(PICK_FLOW_V_CYL=0.2775, PICK_LINE_V_CYL=0.2775, PICK_FLOW_V_HI=0.2775, PICK_MERGE_V_HI=0.2775, D2_BIN_V=0.2775, PASS_STOW_V=0.2775,
+                          D2_BIN_QD=3.0, PASS_STOW_QD=3.0))
 PANEL.update({k: dict(F, _env=v) for k, v in SPEED_ENV.items()})
 SPEED_SCEN = dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'], p1=SCEN['p1'])
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
             place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
-            speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20'), ref='F'))
+            speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20', 'shw'), ref='F'))
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
 SCEN = T['scen']
