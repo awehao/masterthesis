@@ -66,14 +66,26 @@ PLACE_SCEN = dict(
     tv2=dict(zh='電視櫃 0.5 m 東側（不限經過方向）', env=dict(CYL_FURN='tv_stand', CYL_SIDE='east', CYL_SEED=1, B_PICK_PRIOR='-3.87,4.0,3.1416', D2_WALKERS=0, PICK_FLOW_FREE_DIR=1)),
     mc2=dict(zh='邊櫃 0.6 m 東側（不限經過方向）', env=dict(CYL_FURN='media_cabinet', CYL_SIDE='east', CYL_SEED=1, B_PICK_PRIOR='-3.87,6.6,3.1416', D2_WALKERS=0, PICK_FLOW_FREE_DIR=1)),
 )
+# 速度上限檢查（Howard 12/16「可能是車速限制導致的」）：各權重組合每段時間差 ≤0.1 s ⇒ 時間由速度上限＋排定時程決定、權重只改平順。
+# 權重固定 F，把軟體速度上限（都不是硬體極限；導航 0.26＝輪速 95% 不動）一起放大 1.5／2 倍：抓取點／抓取線速度（PICK_FLOW_V_CYL、PICK_LINE_V_CYL 0.10）、
+# 放盒／收臂關節峰速（D2_BIN_QD 0.8、PASS_STOW_QD 0.6 rad/s）、放盒收臂中底盤限速（D2_BIN_V 0.15）。基準＝F（J 以 F 成功趟為 1.5）。
+SPEED_ENV = dict(s15=dict(PICK_FLOW_V_CYL=0.15, PICK_LINE_V_CYL=0.15, D2_BIN_QD=1.2, PASS_STOW_QD=0.9, D2_BIN_V=0.22),
+                 s20=dict(PICK_FLOW_V_CYL=0.20, PICK_LINE_V_CYL=0.20, D2_BIN_QD=1.6, PASS_STOW_QD=1.2, D2_BIN_V=0.26))
+PANEL.update({k: dict(F, _env=v) for k, v in SPEED_ENV.items()})
+SPEED_SCEN = dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'], p1=SCEN['p1'])
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
-            place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')))
+            place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
+            speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20'), ref='F'))
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
 SCEN = T['scen']
 if T.get('panel'):
     PANEL = {k: PANEL[k] for k in T['panel']}
+else:
+    PANEL = {k: v for k, v in PANEL.items() if '_env' not in v}
+REF = T.get('ref', 'O')                                               # J 的基準組（該情境成功趟平均）；速度檢查用 F
+BASE2 = tuple(dict.fromkeys((REF, 'F')))                              # 先跑、最後重複的組
 
 
 WALL_MAX = 600                                                        # 一趟牆鐘上限（茶几段正常 3–4.5 分、Nav2 看門狗重跑再加 2.5 分）；超過 ⇒ 收掉、記 wall_timeout
@@ -145,15 +157,15 @@ def plan():
     """先 O、F 第 1 趟（各情境都有基準就能先看）→ 單軸 7 組 → O、F 第 2 趟。"""
     P = []
     for s in SCEN:
-        for k in ('O', 'F'):
+        for k in BASE2:
             P.append((s, k, 1))
     for k in PANEL:
-        if k in ('O', 'F'):
+        if k in BASE2:
             continue
         for s in SCEN:
             P.append((s, k, 1))
     for s in SCEN:
-        for k in ('O', 'F'):
+        for k in BASE2:
             P.append((s, k, 2))
     return P
 
@@ -164,7 +176,8 @@ def tag_of(s, k, r):
 
 def env_of(s, k):
     e = {kk: str(v) for kk, v in dict(T['base_env'], **SCEN[s]['env']).items()}
-    e.update(SF.env_of(PANEL[k]))
+    e.update(SF.env_of({kk: v for kk, v in PANEL[k].items() if kk != '_env'}))
+    e.update({kk: str(v) for kk, v in (PANEL[k].get('_env') or {}).items()})   # 速度檢查：權重以外的設定
     return e
 
 
@@ -176,7 +189,7 @@ def analyze(out):
     res = dict(scen={}, panel=PANEL)
     allJ = {k: [] for k in PANEL}
     for s in SCEN:
-        oks = [x for x in by.get((s, 'O'), []) if x.get('ok') and x.get('T_seg') is not None]
+        oks = [x for x in by.get((s, REF), []) if x.get('ok') and x.get('T_seg') is not None]
         if not oks:
             res['scen'][s] = dict(zh=SCEN[s]['zh'], note='O 沒有成功趟，無基準'); continue
         ref = dict(T_seg=np.mean([x['T_seg'] for x in oks]), jerk_base_rms=np.mean([x['jerk_base_rms'] for x in oks]),
@@ -237,7 +250,7 @@ def main():
         for l in open(os.path.join(out, 'runs.jsonl')):
             x = json.loads(l)
             done.add(x['tag'])
-            if x['k'] == 'O' and x['r'] == 1 and not x['res'].get('ok'):
+            if x['k'] == REF and x['r'] == 1 and not x['res'].get('ok'):
                 base_fail.add(x['s'])
     for i, (s, k, r) in enumerate(P):
         tag = tag_of(s, k, r)
@@ -254,7 +267,7 @@ def main():
         print('%d/%d %s ok=%s T=%s dmin=%s why=%s (%.0f s)' % (i + 1, len(P), tag, res.get('ok'), res.get('T_seg'), res.get('walker_dmin'), res.get('why'), time.time() - t_), flush=True)
         if (i + 1) % 8 == 0:
             analyze(out)
-        if k == 'O' and r == 1 and not res.get('ok'):
+        if k == REF and r == 1 and not res.get('ok'):
             base_fail.add(s)
         if i == 0 and not res.get('ok'):                              # 第一趟（原權重）就失敗 ⇒ 多半是段落設定問題，停下來不要白跑
             print('first run failed, stop', flush=True)
