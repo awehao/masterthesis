@@ -19,6 +19,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+from PIL import Image
+
 HERE = Path(__file__).resolve().parent
 SRC, DST = sys.argv[1], sys.argv[2]
 E = 914400
@@ -208,7 +210,46 @@ files['ppt/slides/slide30.xml'] = s30.encode()
 s27 = txt('ppt/slides/slide27.xml')
 old27 = '<a:t>修正狀態預測：門把接近時更新，閉爪後凍結；</a:t>'
 assert s27.count(old27) == 1
-files['ppt/slides/slide27.xml'] = s27.replace(old27, '<a:t>以關節位置的預測誤差修正模型偏差；</a:t>').encode()
+s27 = s27.replace(old27, '<a:t>以關節位置的預測誤差修正模型偏差；</a:t>')
+
+# 12/16 Howard「那一頁的公式太難，可以用什麼圖解取代」⇒ 兩組公式圖換成圖解（第27頁/產生圖解.py）
+EMU = 914400
+FIG27 = [('式1_在途命令前推', 'rId3', '圖解_在途命令前推', '左_在途命令前推圖解.png', 'image901.png', 0.70, 3.00),
+         ('式2_有界TCP補償', 'rId4', '圖解_有界TCP補償', '左_TCP積分補償圖解.png', 'image902.png', 0.70, 5.24)]
+FIG_W = 5.6
+
+
+def shape_block(xml, key):
+    """回傳含 key 的 <p:sp>／<p:pic> 區塊（唯一）。"""
+    hits = [m for m in re.finditer(r'<p:(sp|pic)>.*?</p:\1>', xml, re.S) if key in m.group(0)]
+    assert len(hits) == 1, (key, len(hits))
+    return hits[0].group(0)
+
+
+def move_y(xml, key, y):
+    b = shape_block(xml, key)
+    nb = re.sub(r'(<a:off x="\d+" y=")\d+(")', lambda m: f'{m.group(1)}{round(y * EMU)}{m.group(2)}', b, count=1)
+    return xml.replace(b, nb)
+
+
+rels27 = txt('ppt/slides/_rels/slide27.xml.rels')
+for old_name, rid, new_name, png, media, x, y in FIG27:
+    b = shape_block(s27, f'name="{old_name}"')
+    w, h = Image.open(HERE / '第27頁' / png).size
+    cx, cy = round(FIG_W * EMU), round(FIG_W * h / w * EMU)
+    nb = b.replace(f'name="{old_name}"', f'name="{new_name}"')
+    nb = re.sub(r'descr="[^"]*"', f'descr="{new_name}"', nb)
+    nb = re.sub(r'<a:off x="\d+" y="\d+"/><a:ext cx="\d+" cy="\d+"/>',
+                f'<a:off x="{round(x * EMU)}" y="{round(y * EMU)}"/><a:ext cx="{cx}" cy="{cy}"/>', nb, count=1)
+    s27 = s27.replace(b, nb)
+    old_target = re.search(rf'Id="{rid}"[^>]*Target="\.\./media/([^"]+)"', rels27).group(1)
+    rels27 = rels27.replace(f'Target="../media/{old_target}"', f'Target="../media/{media}"')
+    files[f'ppt/media/{media}'] = (HERE / '第27頁' / png).read_bytes()
+    files.pop(f'ppt/media/{old_target}')       # image53／image54 只有這頁用
+s27 = move_y(s27, 'name="模型偏置與末端補償"', 4.08)
+s27 = move_y(s27, '偏置估測', 4.46)
+files['ppt/slides/slide27.xml'] = s27.encode()
+files['ppt/slides/_rels/slide27.xml.rels'] = rels27.encode()
 
 # ---- 備忘稿：口語講稿
 sp = speech()
