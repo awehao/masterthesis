@@ -1453,27 +1453,22 @@ def page18_merged():
     s = frame("全身運動學與增廣模型", 2, 18)
     lx, lw = .55, 6.25
     sub = "5B4A72"
-    # ---- 全身運動學（12/16 晚 Howard「18 公式還是太多」⇒ 只留末端正向運動學一式，構型與末端速度改文字）
+    # ---- 12/17 Howard「第 18 我想要的是運動學公式跟增廣公式」⇒ 運動學三式＋增廣式＋狀態組成；三列分塊式拿掉
     s.text(lx, 1.33, lw, .34, "全身運動學（底盤＋手臂共同決定末端）", 16, INK, True, "l", spacing=110)
-    s.rect(lx, 1.70, lw, 1.17, "F3EEF7", "DCCFE8", .8, geom="roundRect")
-    rich(s, lx + .12, 1.75, lw - .2, .32, "九維構型：底盤位姿（x、y、θ）＋六軸關節角", 14, spacing=105)
-    s.text(lx + .12, 2.10, 1.05, .36, "末端位姿", 14, sub, True, "l", valign="ctr", spacing=105)
-    formula(s, HERE / "第18頁" / "式2_正向運動學.png", lx + 1.20, 2.11, pt=20)
-    rich(s, lx + .12, 2.50, lw - .2, .32, "末端速度＝底盤速度＋關節速度兩部分疊加", 14, spacing=105)
-    # ---- 增廣預測模型（三列保留；合成式改文字）
-    s.text(lx, 3.00, lw, .34, "增廣預測模型（三個狀態區塊）", 16, INK, True, "l", spacing=110)
-    rows = [("底盤誤差", "EDE7F6", "式1_底盤誤差.png", "GMPC 小誤差模型；係數只由參考速度決定"),
-            ("關節設定點", "B39DDB", "式2_設定點積分.png", "控制器輸出的變化率積分成設定點"),
-            ("實際關節", "D1C4E9", "式3_關節追蹤.png", "每個取樣步往設定點靠近 α 比例（逐軸辨識）")]
-    y, rh, gap = 3.40, .62, .08
-    for name, col, png, note in rows:
-        s.rect(lx, y, 1.35, rh, col, "8E7CC3", .75, geom="roundRect")
-        s.text(lx, y, 1.35, rh, name, 14.5, INK, True, "ctr", valign="ctr", spacing=105)
-        formula(s, dirp / png, lx + 1.50, y + .02, pt=19)
-        s.text(lx + 1.50, y + .34, 4.70, .26, note, 12, sub, False, "l", spacing=105)
-        y += rh + gap
-    rich(s, lx, y + .04, lw, .34, "三列合成一個【線性模型】：狀態 15 維、輸入 9 維，可直接放進 QP", 13.5, spacing=110)
-    rich(s, lx, 6.08, lw, .60,
+    s.rect(lx, 1.70, lw, 1.56, "F3EEF7", "DCCFE8", .8, geom="roundRect")
+    y = 1.76
+    for name, png in (("九維構型", "式1_全身構型.png"), ("末端位姿", "式2_正向運動學.png"),
+                      ("末端速度", "式3_末端速度.png")):
+        s.text(lx + .12, y, 1.10, .46, name, 14, sub, True, "l", valign="ctr", spacing=105)
+        formula(s, HERE / "第18頁" / png, lx + 1.30, y + .05, pt=19)
+        y += .48
+    s.text(lx, 3.40, lw, .34, "增廣預測模型（底盤誤差＋手臂設定點追蹤）", 16, INK, True, "l", spacing=110)
+    formula(s, HERE / "第18頁" / "式4_增廣預測模型.png", lx + .12, 3.82, pt=21)
+    rich(s, lx + 3.15, 3.80, 3.10, .36, "線性，可直接放進【QP】", 14, spacing=105)
+    s.text(lx + .12, 4.20, lw - .12, .30, "係數由底盤小誤差模型與手臂設定點追蹤模型（α 逐軸辨識）組成", 12.5, sub, False, "l",
+           spacing=105)
+    s.picture(dirp / "狀態組成_精簡.png", lx, 4.58, 6.20, 6.20 * 1.16 / 6.2)
+    rich(s, lx, 5.90, lw, .60,
          "末端位姿由預測的底盤位姿與實際關節位置重建，\n底盤與手臂因此經同一個【末端追蹤目標】耦合", 14, spacing=118)
     # ---- 右：設定點追蹤動畫＋說明
     gw = 6.00
