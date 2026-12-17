@@ -1455,18 +1455,24 @@ def page18_merged():
     sub = "5B4A72"
     # ---- 12/17 Howard「第 18 我想要的是運動學公式跟增廣公式」⇒ 運動學三式＋增廣式＋狀態組成；三列分塊式拿掉
     s.text(lx, 1.33, lw, .34, "全身運動學（底盤＋手臂共同決定末端）", 16, INK, True, "l", spacing=110)
-    s.rect(lx, 1.70, lw, 1.56, "F3EEF7", "DCCFE8", .8, geom="roundRect")
-    y = 1.76
+    s.rect(lx, 1.70, lw, 1.48, "F3EEF7", "DCCFE8", .8, geom="roundRect")
+    y = 1.75
     for name, png in (("九維構型", "式1_全身構型.png"), ("末端位姿", "式2_正向運動學.png"),
                       ("末端速度", "式3_末端速度.png")):
         s.text(lx + .12, y, 1.10, .46, name, 14, sub, True, "l", valign="ctr", spacing=105)
         formula(s, HERE / "第18頁" / png, lx + 1.30, y + .05, pt=19)
-        y += .48
-    # 12/17 Howard「你沒有寫出 15 維模型」⇒ 分塊矩陣展開（照論文 F_k、G_k、d_k），下方接狀態組成
-    s.text(lx, 3.40, lw, .34, "增廣預測模型（15 維，線性可直接放進 QP）", 16, INK, True, "l", spacing=110)
-    s.picture(dirp / "式5_15維增廣模型.png", lx, 3.78, 6.25, 1.28)
-    s.picture(dirp / "狀態組成_精簡.png", lx, 5.10, 5.60, 5.60 * 1.16 / 6.2)
-    rich(s, lx, 6.22, lw, .60,
+        y += .46
+    # 12/17 Howard「你沒有寫出 15 維模型」→「形式不能跟九維模型一樣嘛」⇒ 增廣模型比照九維構型：框內一列一式＋係數分塊矩陣
+    s.text(lx, 3.30, lw, .34, "增廣預測模型（線性，可直接放進 QP）", 16, INK, True, "l", spacing=110)
+    s.rect(lx, 3.67, lw, 2.50, "F3EEF7", "DCCFE8", .8, geom="roundRect")
+    y = 3.72
+    for name, png in (("增廣狀態", "式7_增廣狀態.png"), ("控制輸入", "式8_控制輸入.png"),
+                      ("預測模型", "式9_增廣預測式.png")):
+        s.text(lx + .12, y, 1.15, .46, name, 14, sub, True, "l", valign="ctr", spacing=105)
+        formula(s, dirp / png, lx + 1.30, y + .05, pt=19)
+        y += .46
+    s.picture(dirp / "式6_FGd分塊矩陣.png", lx + .10, y + .02, 6.10, 1.00)
+    rich(s, lx, 6.25, lw, .60,
          "末端位姿由預測的底盤位姿與實際關節位置重建，\n底盤與手臂因此經同一個【末端追蹤目標】耦合", 14, spacing=118)
     # ---- 右：設定點追蹤動畫＋說明
     gw = 6.00
