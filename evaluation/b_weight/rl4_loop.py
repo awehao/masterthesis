@@ -1,7 +1,9 @@
 """後續研究 B rl_4 訓練迴圈（12/18）：分階段速度決策（rl4_phase.py＋rl4_train.py）。系統 Python 跑；訓練端用 .venv-dl0。
 用法：rl4_loop.py <訓練資料夾> [--episodes N]
 config.json（rl4_train.py --ref 先寫好同位置 F 參考）另可設：
-  train_ctx  訓練位置（scenario_panel.PLACE_SCEN 的鍵；預設 ct／ea／eb，課程第一階段無行人）
+  train_ctx  訓練位置（scenario_panel.PLACE_SCEN 的鍵；12/18 審查：預設 ct／ea，邊桌 B 保留當沒看過的位置；課程第一階段無行人）
+  eval_ctx   評估位置（輪流；預設 ct／ea／eb）。評估趟只記錄、不進緩衝、不更新（12/18 審查：評估資料不混進訓練）
+  zero_first 開頭幾輪「RL4-zero」（RL4_DET＝1、無策略檔 ⇒ 動作 0）：新版選位（PICK_V_AUTO）＋速度＝F，分開「選位的差異」與「RL 的效果」；不進訓練
   extra_ctx  其他情境（dict：鍵→env，例如行人；loc 指向參考用的位置）
   eval_every 每幾趟插一趟確定性評估（RL4_DET=1，位置輪流）
   range      RL4_RANGE（預設 grasp=0.75,1.5;bin=0.75,1.5;stow=0.75,2.0）
@@ -18,7 +20,7 @@ sys.path.insert(0, HERE)
 ROOT = os.path.dirname(os.path.dirname(HERE))
 VPY = os.path.join(ROOT, '.venv-dl0', 'bin', 'python')
 F_W = '0.3934,1.6847,5.0,3.1434'
-DEFAULT = dict(train_ctx=['ct', 'ea', 'eb'], extra_ctx={}, eval_every=10, range='grasp=0.75,1.5;bin=0.75,1.5;stow=0.75,2.0', tag_prefix='rl4', seed=20261218,
+DEFAULT = dict(train_ctx=['ct', 'ea'], eval_ctx=['ct', 'ea', 'eb'], zero_first=1, extra_ctx={}, eval_every=10, range='grasp=0.75,1.5;bin=0.75,1.5;stow=0.75,2.0', tag_prefix='rl4', seed=20261218,
                extra_env={})
 
 
@@ -74,20 +76,25 @@ def main():
     k = len(done)
     while k < n_ep:
         tag = '%s_e%04d' % (cf['tag_prefix'], k)
-        if cf['eval_every'] and k % cf['eval_every'] == cf['eval_every'] - 1:
-            kind, key = 'eval', cf['train_ctx'][(k // cf['eval_every']) % len(cf['train_ctx'])]
+        nz = int(cf.get('zero_first', 0)) * len(cf['eval_ctx'])
+        if k < nz:                                                    # RL4-zero 基準（每個評估位置各一趟／輪）
+            kind, key = 'zero', cf['eval_ctx'][k % len(cf['eval_ctx'])]
+        elif cf['eval_every'] and (k - nz) % cf['eval_every'] == cf['eval_every'] - 1:
+            kind, key = 'eval', cf['eval_ctx'][((k - nz) // cf['eval_every']) % len(cf['eval_ctx'])]
         else:
             kind, key = 'train', keys[int(rng.integers(len(keys)))]
         loc, env = ctx_env(cf, key)
         env.update(B_W=F_W, RL4='1', RL4_LOG=os.path.join(d, 'logs', tag), RL4_POLICY=os.path.join(d, 'policy.npz'), RL4_SEED=str(int(cf['seed']) + k),
                    RL4_RANGE=cf['range'], PICK_V_AUTO='1', PICK_V_AUTO_LIST='0.10,0.12,0.15', **{kk: str(v) for kk, v in cf['extra_env'].items()})
-        if kind == 'eval':
+        if kind in ('eval', 'zero'):
             env['RL4_DET'] = '1'
+        if kind == 'zero':
+            env['RL4_POLICY'] = os.path.join(d, 'no_policy.npz')     # 不存在 ⇒ 均值 0 ⇒ 動作 0（速度＝F）
         sc = SPN.run_one(tag, env)
         reap_mask()
         sp = os.path.join(d, 'scores', tag + '.json')
         json.dump(sc, open(sp, 'w'), ensure_ascii=False, indent=1, default=str)
-        tr = train_step(d, tag, loc, sp)
+        tr = train_step(d, tag, loc, sp) if kind == 'train' else dict(note='not_trained')
         rec = dict(k=k, tag=tag, kind=kind, ctx=key, loc=loc, ok=sc.get('ok'), T=sc.get('T_seg'), why=sc.get('why'), jb=sc.get('jerk_base_rms'), ja=sc.get('jerk_arm_rms'),
                    ep=sc.get('close_ep_mm'), wd=sc.get('walker_dmin'), mile=sc.get('mile'), train=tr)
         with open(epf, 'a') as f:
