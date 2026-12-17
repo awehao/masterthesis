@@ -1478,37 +1478,79 @@ def page18_merged():
     標題改回「全身運動學與增廣模型」，Lite 6 說明移到右側動畫下方。"""
     dirp = HERE / "第18頁_合併版"
     s = frame("全身運動學與增廣模型", 2, 18)
-    lx, lw = .55, 6.25
+    from PIL import Image
+    lx, lw = .55, 6.30
     sub = "5B4A72"
-    # ---- 12/17 Howard「第 18 我想要的是運動學公式跟增廣公式」⇒ 運動學三式＋增廣式＋狀態組成；三列分塊式拿掉
-    # 12/17 Howard「可以不用放末端位姿、末端速度」⇒ 運動學只留九維構型一列
-    s.text(lx, 1.33, lw, .34, "全身構型（底盤＋手臂共同決定末端）", 16, INK, True, "l", spacing=110)
-    s.rect(lx, 1.70, lw, .58, "F3EEF7", "DCCFE8", .8, geom="roundRect")
-    s.text(lx + .12, 1.76, 1.15, .46, "九維構型", 14, sub, True, "l", valign="ctr", spacing=105)
-    formula(s, HERE / "第18頁" / "式1_全身構型.png", lx + 1.30, 1.81, pt=19)
-    # 12/17 Howard「你沒有寫出 15 維模型」→「形式不能跟九維模型一樣嘛」⇒ 增廣模型比照九維構型：框內一列一式＋係數分塊矩陣
-    s.text(lx, 2.55, lw, .34, "增廣預測模型（線性，可直接放進 QP）", 16, INK, True, "l", spacing=110)
-    # 12/17 Howard「18 公式太多，不用寫出矩陣」⇒ 拿掉 F_k、G_k、d_k 分塊矩陣，每列改加一行白話
-    s.rect(lx, 2.92, lw, 2.46, "F3EEF7", "DCCFE8", .8, geom="roundRect")
-    y = 2.98
-    for name, png, note in (("增廣狀態", "式7_增廣狀態.png", "底盤誤差 3 維＋實際關節位置 6 維＋關節設定點 6 維"),
-                            ("控制輸入", "式8_控制輸入.png", "底盤速度修正 3 維＋設定點變化率 6 維"),
-                            ("預測模型", "式9_增廣預測式.png", "底盤小誤差模型＋手臂設定點追蹤（α 逐軸辨識）")):
-        s.text(lx + .12, y, 1.15, .46, name, 14, sub, True, "l", valign="ctr", spacing=105)
-        formula(s, dirp / png, lx + 1.30, y + .05, pt=19)
-        s.text(lx + 1.30, y + .45, lw - 1.40, .28, note, 12.5, sub, False, "l", spacing=105)
-        y += .78
-    rich(s, lx, 5.62, lw, .60,
-         "末端位姿由預測的底盤位姿與實際關節位置重建，\n底盤與手臂因此經同一個【末端追蹤目標】耦合", 14, spacing=118)
-    # ---- 右：設定點追蹤動畫＋說明
+    # 12/17 Howard「做好看一點」⇒ 三色對應右圖（藍＝底盤、紫＝實際關節位置、灰＝設定點），
+    # 增廣狀態與控制輸入畫成依維度比例的色塊；預測式放白底框；兩側下方說明各放一張淡色卡片、上下對齊
+    C_B, C_Q, C_S = ("DCE6F4", "7F9CC9"), ("E4D7F2", "8E6CC4"), ("ECECEF", "A3A3AD")
+    CARD = ("F8F5FB", "DCCFE8")
+
+    def head(n, y, title, note):
+        s.rect(lx, y + .03, .32, .32, d.PURPLE, None, 0, geom="ellipse")
+        s.text(lx, y + .03, .32, .32, str(n), 14, d.WHITE, True, "ctr", valign="ctr", margin=0)
+        s.text(lx + .42, y, 2.2, .38, title, 17, INK, True, "l", valign="ctr", margin=0)
+        s.text(lx + .42 + .245 * len(title) + .12, y + .02, 4.0, .36, note, 13, sub, False, "l", valign="ctr", margin=0)
+
+    def pic(png, x, y, pt):
+        w, h = Image.open(png).size
+        k = pt / 34 / 300
+        s.picture(png, x, y, w * k, h * k)
+        return w * k, h * k
+
+    def blocks(x0, y, unit, h, items):
+        x = x0
+        for dim, col, sym, name in items:
+            w = dim * unit - .05
+            s.rect(x, y, w, h, col[0], col[1], 1.0, geom="roundRect")
+            pw, ph = Image.open(dirp / sym).size
+            k = 15 / 34 / 300
+            s.picture(dirp / sym, x + (w - pw * k) / 2, y + .07, pw * k, ph * k)
+            s.text(x, y + h - .28, w, .24, name, 11, INK, False, "ctr", valign="ctr", margin=0)
+            x += dim * unit
+
+    # ① 全身構型
+    head(1, 1.36, "全身構型", "底盤＋手臂共同決定末端")
+    s.rect(lx, 1.80, lw, .62, CARD[0], CARD[1], .8, geom="roundRect")
+    pic(HERE / "第18頁" / "式1_全身構型.png", lx + .22, 1.80 + (.62 - .35) / 2, 19)
+    for x, w, col, t in ((lx + 3.40, 1.22, C_B, "底盤位姿 3 維"), (lx + 4.70, 1.22, C_Q, "手臂關節 6 維")):
+        s.rect(x, 1.94, w, .34, col[0], col[1], .8, geom="roundRect")
+        s.text(x, 1.94, w, .34, t, 11.5, INK, False, "ctr", valign="ctr", margin=0)
+
+    # ② 增廣預測模型
+    head(2, 2.60, "增廣預測模型", "線性，可直接放進 QP")
+    s.rect(lx, 3.04, lw, 2.48, CARD[0], CARD[1], .8, geom="roundRect")
+    bx, unit, bh = lx + 1.15, 4.98 / 15, .62
+    pic(dirp / "符號_zeta.png", lx + .18, 3.14 + (bh - .27) / 2, 17)
+    blocks(bx, 3.14, unit, bh, [(3, C_B, "符號_eB.png", "底盤誤差 (3)"),
+                                (6, C_Q, "符號_qa.png", "實際關節位置 (6)"),
+                                (6, C_S, "符號_sa.png", "關節設定點 (6)")])
+    pic(dirp / "符號_u.png", lx + .18, 3.86 + (bh - .26) / 2, 17)
+    blocks(bx, 3.86, unit, bh, [(3, C_B, "符號_dxi.png", "速度修正 (3)"),
+                                (6, C_S, "符號_ua.png", "設定點變化率 (6)")])
+    s.rect(lx + .18, 4.62, lw - .36, .78, d.WHITE, "B9A3D6", 1.0, geom="roundRect")
+    fw, _ = Image.open(dirp / "式9_增廣預測式.png").size
+    pic(dirp / "式9_增廣預測式.png", lx + (lw - fw * 21 / 34 / 300) / 2, 4.68, 21)
+    s.text(lx + .18, 5.04, lw - .36, .30, "底盤：小誤差模型　｜　手臂：設定點積分＋逐軸一階追蹤（α）", 12, sub, False, "ctr",
+           valign="ctr", margin=0)
+
+    # ---- 右：設定點追蹤動畫
     gw = 6.00
     gh = gw * 961 / 1500
     gx, gy = 7.00, 1.36
     s.picture(HERE / "第19頁/右_設定點追蹤響應_動畫_第一格.png", gx, gy, gw, gh)   # 組進簡報時換回原 GIF
     caption(s, gx, gy + gh + .02, gw, "設定點與實際關節位置之追蹤關係")
-    rich(s, gx, gy + gh + .42, gw, 1.25,
-         "　　Lite 6 以位置命令驅動：控制器輸出【設定點變化率】，設定點積分後再由伺服追蹤。"
-         "命令停止後關節仍追向設定點，所以【設定點變化率不等於關節速度】，增廣狀態因此同時保留實際關節位置與設定點。", 14, spacing=125)
+
+    # ---- 下方兩張說明卡片（左右對齊）
+    cy, ch = 5.72, 1.14
+    s.rect(lx, cy, lw, ch, CARD[0], CARD[1], .8, geom="roundRect")
+    rich(s, lx + .18, cy, lw - .30, ch,
+         "末端位姿由預測的底盤位姿與實際關節位置重建，\n底盤與手臂因此經同一個【末端追蹤目標】耦合", 14, spacing=125, valign="ctr")
+    s.rect(gx, cy, gw - .05, ch, CARD[0], CARD[1], .8, geom="roundRect")
+    rich(s, gx + .18, cy, gw - .35, ch,
+         "Lite 6 以位置命令驅動：控制器輸出【設定點變化率】，積分成設定點後由伺服追蹤。"
+         "命令停止後關節仍追向設定點，【設定點變化率不等於關節速度】，所以狀態同時保留關節位置與設定點。",
+         14, spacing=125, valign="ctr")
     return s, dirp
 
 
