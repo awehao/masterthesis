@@ -253,9 +253,9 @@ s27 = s27.replace(old27, '<a:t>以關節位置的預測誤差修正模型偏差�
 
 # 12/16 Howard「那一頁的公式太難，可以用什麼圖解取代」⇒ 兩組公式圖換成圖解（第27頁/產生圖解.py）
 EMU = 914400
-FIG27 = [('式1_在途命令前推', 'rId3', '圖解_在途命令前推', '左_在途命令前推圖解.png', 'image901.png', 0.70, 3.00),
-         ('式2_有界TCP補償', 'rId4', '圖解_有界TCP補償', '左_TCP積分補償圖解.png', 'image902.png', 0.70, 5.24)]
-FIG_W = 5.6
+FIG27 = [('式1_在途命令前推', 'rId3', '圖解_在途命令前推', '左_在途命令前推圖解.png', 'image901.png', 0.62, 2.95),
+         ('式2_有界TCP補償', 'rId4', '圖解_有界TCP補償', '左_TCP積分補償圖解.png', 'image902.png', 0.62, 5.37)]
+FIG_SCALE = .95   # 12/17 第三版圖解：兩張同一縮放比例（圖內 12 pt → 約 11.4 pt）；寬高依 PNG（300 dpi）換算
 
 
 def shape_block(xml, key):
@@ -275,7 +275,8 @@ rels27 = txt('ppt/slides/_rels/slide27.xml.rels')
 for old_name, rid, new_name, png, media, x, y in FIG27:
     b = shape_block(s27, f'name="{old_name}"')
     w, h = Image.open(HERE / '第27頁' / png).size
-    cx, cy = round(FIG_W * EMU), round(FIG_W * h / w * EMU)
+    fw = w / 300 * FIG_SCALE
+    cx, cy = round(fw * EMU), round(fw * h / w * EMU)
     nb = b.replace(f'name="{old_name}"', f'name="{new_name}"')
     nb = re.sub(r'descr="[^"]*"', f'descr="{new_name}"', nb)
     nb = re.sub(r'<a:off x="\d+" y="\d+"/><a:ext cx="\d+" cy="\d+"/>',
@@ -285,8 +286,9 @@ for old_name, rid, new_name, png, media, x, y in FIG27:
     rels27 = rels27.replace(f'Target="../media/{old_target}"', f'Target="../media/{media}"')
     files[f'ppt/media/{media}'] = (HERE / '第27頁' / png).read_bytes()
     files.pop(f'ppt/media/{old_target}')       # image53／image54 只有這頁用
-s27 = move_y(s27, 'name="模型偏置與末端補償"', 4.08)
-s27 = move_y(s27, '偏置估測', 4.46)
+s27 = move_y(s27, 'name="模型偏置與末端補償"', 4.22)
+s27 = move_y(s27, '偏置估測', 4.60)
+s27 = move_y(s27, '手臂連桿與夾爪的淨空', 6.85)   # 圖 2 變高，底部一行下移（此頁底部無參考文獻條）
 files['ppt/slides/slide27.xml'] = s27.encode()
 files['ppt/slides/_rels/slide27.xml.rels'] = rels27.encode()
 

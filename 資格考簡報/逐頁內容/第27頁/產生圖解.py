@@ -1,26 +1,45 @@
 #!/usr/bin/env python3
-"""第 27 頁（新第 26 頁）兩組公式改圖解（12/16 Howard「那一頁的公式太難，可以用什麼圖解取代」）。
+"""第 27 頁（新第 26 頁）兩張圖解。
 
-12/16 Howard 看第一版「不太好懂」→ 改成最少元素：
-左_在途命令前推圖解.png：一條時間帶三段（已執行｜已送出還沒生效 0.08 s｜QP 規劃的新命令），弧形箭頭＝先把中間那段走完。
-左_TCP積分補償圖解.png：左右對照，沒有補償夾爪一直差一點；有補償把命令目標往前挪 ι（有上限）就到位。
-字型比照右側流程圖（標楷體＋STIX 數學）。
+12/16 第一版「不太好懂」→ 第二版（標楷體、時間帶＋弧形箭頭、左右夾爪對照，存於 舊版/）。
+12/17 Howard「補償那一頁的圖解很爛，修正」⇒ 第三版：
+  左_在途命令前推圖解.png：時間軸＋命令帶（已執行｜在途命令 D_k 步 0.08 s｜QP 新命令），
+      上方狀態列：回報狀態 ●（t_k）→ 依在途命令前推 f_p → 預測起點 ◆（t_k^eff）。
+  左_TCP積分補償圖解.png：同一條接近方向上下兩列；無補償 TCP 停在目標前（持續誤差 e_p），
+      有界積分補償把命令目標移到 p^d+ι（|ι|≤ι̅），TCP 到達 p^d。
+依論文 3.7.1 式（f_p、t_k^eff = t_k + D_k Δt_p）與 3.7.2 式（e_p = p^d − p_E、ι 限幅、p^{d,cmd} = p^d + ι）。
+字型改 Noto Sans CJK TC（與簡報內文的黑體一致）。12/17 Howard「圖上不要有公式」⇒ 符號全改中文。
 """
 from pathlib import Path
-import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
-from matplotlib.patches import Rectangle, FancyArrowPatch
+from matplotlib.patches import FancyArrowPatch, Rectangle, Circle, Polygon
 
-FONT = "/home/howardchen/masterthesis/預口試論文/overleaf/fonts/kaiu.ttf"
-font_manager.fontManager.addfont(FONT)
-plt.rcParams["font.family"] = font_manager.FontProperties(fname=FONT).get_name()
-plt.rcParams["mathtext.fontset"] = "stix"
-PURPLE, INK, SUB, GRAY = "#5b3a9b", "#1f1530", "#4a3b66", "#8a8494"
-PALE, MID = "#ede7f6", "#d1c4e9"
 HERE = Path(__file__).resolve().parent
+CACHE = Path.home() / ".cache" / "slide_fonts"
+
+
+def tc_font(ttc, idx_name="Noto Sans CJK TC"):
+    """從 Noto CJK 字型集合取出繁中字面（matplotlib 3.6 讀 .ttc 只取第一個字面＝日文）。"""
+    from fontTools.ttLib import TTCollection
+    CACHE.mkdir(parents=True, exist_ok=True)
+    out = CACHE / (Path(ttc).stem + "-TC.otf")
+    if not out.exists():
+        for f in TTCollection(ttc).fonts:
+            if f["name"].getDebugName(1) == idx_name:
+                f.save(out)
+                break
+    font_manager.fontManager.addfont(str(out))
+    return font_manager.FontProperties(fname=str(out)).get_name()
+
+
+plt.rcParams["font.family"] = tc_font("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+plt.rcParams["mathtext.fontset"] = "stix"
+PURPLE, INK, GRAY = "#840684", "#202124", "#8B8B8B"
+LAV, LAV2, LIGHT = "#E9D5EA", "#F6ECF6", "#EDEDED"
+FS = 12
 
 
 def canvas(w, h):
@@ -32,84 +51,96 @@ def canvas(w, h):
     return fig, ax
 
 
-def arrow(ax, p0, p1, color=INK, lw=1.0, style="-|>", ms=8, ls="-"):
-    ax.add_patch(FancyArrowPatch(p0, p1, arrowstyle=style, mutation_scale=ms, color=color, lw=lw, linestyle=ls,
-                                 shrinkA=0, shrinkB=0))
+def arrow(ax, p0, p1, color=INK, lw=1.2, style="-|>", ms=10, ls="-"):
+    ax.add_patch(FancyArrowPatch(p0, p1, arrowstyle=style, mutation_scale=ms, color=color, lw=lw,
+                                 linestyle=ls, shrinkA=0, shrinkB=0))
 
 
 def delay_timeline():
-    """一條時間帶分三段：已執行｜已送出還沒生效｜QP 規劃的新命令；弧形箭頭＝先把中間那段走完。"""
-    W, H = 6.4, 1.18
-    fig, ax = canvas(W, H)
-    xa, xk, xe, xb = 0.08, 0.98, 3.68, 6.32
-    yb, hb = 0.40, 0.30
-    segs = ((xa, xk, "#dcd8e2", GRAY, "已執行"),
-            (xk, xe, MID, PURPLE, "已送出、還沒生效（0.08 s）"),
-            (xe, xb, PURPLE, "white", "QP 規劃的新命令"))
-    for x0, x1, fc, tc, lab in segs:
-        ax.add_patch(Rectangle((x0, yb), x1 - x0, hb, fc=fc, ec="white", lw=1.5))
-        ax.text((x0 + x1) / 2, yb + hb / 2, lab, ha="center", va="center", fontsize=12.5, color=tc)
-    # 兩個時刻
-    ax.plot([xk], [yb], "o", ms=7, color=GRAY, zorder=5, clip_on=False)
-    ax.plot([xe], [yb], "o", ms=8, color=PURPLE, zorder=5, clip_on=False)
-    ax.text(xk, yb - 0.20, "現在：讀回報狀態", ha="center", va="center", fontsize=12.5, color=INK)
-    ax.text(xe, yb - 0.20, "新命令生效：預測起點", ha="center", va="center", fontsize=12.5, color=PURPLE)
-    # 先把在途命令走完
-    ax.add_patch(FancyArrowPatch((xk, yb + hb + 0.04), (xe, yb + hb + 0.04), arrowstyle="-|>",
-                                 mutation_scale=10, color=INK, lw=1.1, connectionstyle="arc3,rad=-0.15"))
-    ax.text((xk + xe) / 2, H - 0.10, "先把這段命令照著走完", ha="center", va="center", fontsize=12.5, color=INK)
-    fig.savefig(HERE / "左_在途命令前推圖解.png", dpi=300, facecolor="white")
+    w, h = 6.4, 1.18
+    fig, ax = canvas(w, h)
+    x0, xk, xe, x1 = .30, 1.25, 3.55, 6.15
+    yb, hb = .34, .30
+    # 命令帶（在途段寫出 D_k 步與 0.08 s）
+    for a, b, fc, tc, lab in ((x0, xk, LIGHT, GRAY, "已執行"),
+                              (xk, xe, LAV, INK, "在途命令（已送出，0.08 s）"),
+                              (xe, x1, PURPLE, "white", "QP 新命令")):
+        ax.add_patch(Rectangle((a, yb), b - a, hb, fc=fc, ec="white", lw=1.5))
+        ax.text((a + b) / 2, yb + hb / 2, lab, ha="center", va="center", fontsize=FS, color=tc)
+    # 時間軸與刻度
+    ya = .26
+    arrow(ax, (x0, ya), (w - .10, ya), color=GRAY, lw=1.0, ms=8)
+    for x in (xk, xe):
+        ax.plot([x, x], [ya - .04, 1.00], color=GRAY, lw=.8, ls=(0, (3, 2)))
+    ax.text(xk, .10, "現在", ha="center", va="center", fontsize=FS, color=INK)
+    ax.text(xe, .10, "新命令生效", ha="center", va="center", fontsize=FS, color=PURPLE)
+    # 狀態列：回報狀態 → 前推 → 預測起點
+    ys = .86
+    ax.add_patch(Circle((xk, ys), .07, fc="white", ec=INK, lw=1.6, zorder=3))
+    ax.text(xk - .13, ys, "回報狀態", ha="right", va="center", fontsize=FS, color=INK)
+    arrow(ax, (xk + .10, ys), (xe - .12, ys), color=INK, lw=1.4, ms=11)
+    ax.text((xk + xe) / 2, ys + .17, "依在途命令前推", ha="center", va="center", fontsize=FS, color=INK)
+    d = .095
+    ax.add_patch(Polygon([(xe - d, ys), (xe, ys + d), (xe + d, ys), (xe, ys - d)], closed=True,
+                         fc=PURPLE, ec=PURPLE, zorder=3))
+    ax.text(xe + .16, ys, "預測起點：QP 從這裡開始預測", ha="left", va="center", fontsize=FS, color=PURPLE)
+    fig.savefig(HERE / "左_在途命令前推圖解.png", dpi=300, facecolor="white", bbox_inches="tight", pad_inches=.04)
     plt.close(fig)
 
 
-def gripper(ax, tcp, y, color=INK):
-    """俯視夾爪：腕＋掌＋上下兩指，指尖之間的點為 TCP。"""
-    palm = tcp - 0.24
-    ax.plot([palm - 0.42, palm], [y, y], color=color, lw=3.0, solid_capstyle="butt")
-    ax.plot([palm, palm], [y - 0.22, y + 0.22], color=color, lw=3.0, solid_capstyle="projecting")
-    for s in (-1, 1):
-        ax.plot([palm, tcp + 0.05], [y + s * 0.22, y + s * 0.22], color=color, lw=3.0, solid_capstyle="butt")
-    ax.plot([tcp], [y], "o", ms=5.5, color=color, zorder=6)
+def gripper(ax, tcp, y, color):
+    """側視平行夾爪，開口朝 +x；tcp 為兩指尖連線中點。"""
+    x = tcp
+    g = .15
+    kw = dict(color=color, lw=2.6, solid_capstyle="round")
+    ax.plot([x - .78, x - .32], [y, y], **kw)              # 手腕
+    ax.plot([x - .32, x - .32], [y - g, y + g], **kw)      # 掌
+    ax.plot([x - .32, x + .02], [y + g, y + g], **kw)      # 上指
+    ax.plot([x - .32, x + .02], [y - g, y - g], **kw)      # 下指
+    ax.add_patch(Circle((x, y), .035, fc=color, ec=color, zorder=4))
 
 
 def obj(ax, cx, y):
-    ax.add_patch(plt.Circle((cx, y), 0.16, fc="#f3eef8", ec=GRAY, lw=1.0, zorder=2))
-    ax.plot([cx], [y], marker="*", ms=12, color="#c0392b", zorder=5)
+    ax.add_patch(Circle((cx, y), .105, fc="#FFFFFF", ec=GRAY, lw=1.3, zorder=2))
 
 
 def tcp_integral():
-    """左右對照：沒有補償差一點到不了；有補償把命令目標往前挪 ι（有上限）就到位。"""
-    W, H = 6.4, 1.28
-    fig, ax = canvas(W, H)
-    y = 0.58
-    ax.plot([3.18, 3.18], [0.06, H - 0.06], color="#cfcad6", lw=0.9)
-    # 左：沒有補償
-    ax.text(0.10, H - 0.13, "沒有補償", ha="left", va="center", fontsize=13, color=GRAY)
-    cxl, tl = 2.15, 1.80
-    obj(ax, cxl, y)
-    gripper(ax, tl, y, color=GRAY)
-    ax.text(cxl, y + 0.33, "目標", ha="center", va="center", fontsize=12.5, color="#c0392b")
-    ax.annotate("", xy=(cxl, y - 0.36), xytext=(tl, y - 0.36),
-                arrowprops=dict(arrowstyle="|-|", color=INK, lw=0.9, mutation_scale=3))
-    ax.text((tl + cxl) / 2, y - 0.49, "一直差一點", ha="center", va="center", fontsize=12.5, color=INK)
-    # 右：有補償
-    ax.text(3.32, H - 0.13, "有補償：命令目標往前挪（有上限）", ha="left", va="center", fontsize=13, color=PURPLE)
-    cxr = 4.80
-    obj(ax, cxr, y)
-    gripper(ax, cxr, y, color=INK)
-    xc = cxr + 0.62
-    ax.plot([xc], [y], marker="D", ms=6.5, color=PURPLE, zorder=6)
-    ax.text(xc + 0.12, y, "命令目標", ha="left", va="center", fontsize=12.5, color=PURPLE)
-    arrow(ax, (cxr, y - 0.36), (xc, y - 0.36), color=PURPLE, lw=1.1, ms=8)
-    for xx in (cxr, xc):
-        ax.plot([xx, xx], [y - 0.42, y - 0.30], color=PURPLE, lw=0.9)
-    ax.text((cxr + xc) / 2, y - 0.49, r"挪 $\iota$", ha="center", va="center", fontsize=12.5, color=PURPLE)
-    ax.text(cxr, y + 0.33, "到位", ha="center", va="center", fontsize=12.5, color=INK)
-    fig.savefig(HERE / "左_TCP積分補償圖解.png", dpi=300, facecolor="white")
+    w, h = 6.4, 1.36
+    fig, ax = canvas(w, h)
+    xt = 2.25
+    y1, y2 = .92, .36
+    ax.plot([xt, xt], [.18, 1.17], color=PURPLE, lw=.9, ls=(0, (3, 2)), zorder=1)
+    ax.text(xt, 1.27, "原始目標", ha="center", va="center", fontsize=FS, color=PURPLE)
+    # 無補償：TCP 停在目標前
+    ax.text(.04, y1, "無補償", ha="left", va="center", fontsize=FS, color=GRAY, fontweight="bold")
+    obj(ax, xt, y1)
+    xs = xt - .56
+    gripper(ax, xs, y1, GRAY)
+    ax.annotate("", xy=(xt, y1 - .25), xytext=(xs, y1 - .25),
+                arrowprops=dict(arrowstyle="<->", color=GRAY, lw=1.0, shrinkA=0, shrinkB=0))
+    ax.text((xs + xt) / 2, y1 - .25, "誤差", ha="center", va="center", fontsize=FS - 1.5, color=GRAY,
+            bbox=dict(fc="white", ec="none", pad=1.2))
+    ax.text(xt + .25, y1, "TCP 停在目標前，留下持續誤差", ha="left", va="center",
+            fontsize=FS - .5, color=INK)
+    # 有界積分補償：命令目標往前移 ι，TCP 到達原始目標
+    ax.text(.04, y2, "有界積分補償", ha="left", va="center", fontsize=FS, color=PURPLE, fontweight="bold")
+    obj(ax, xt, y2)
+    gripper(ax, xt, y2, INK)
+    xc = xt + .42
+    dd = .085
+    ax.add_patch(Polygon([(xc - dd, y2), (xc, y2 + dd), (xc + dd, y2), (xc, y2 - dd)], closed=True,
+                         fc=PURPLE, ec=PURPLE, zorder=3))
+    ax.annotate("", xy=(xc, y2 - .24), xytext=(xt, y2 - .24),
+                arrowprops=dict(arrowstyle="-|>", color=PURPLE, lw=1.1, shrinkA=0, shrinkB=0, mutation_scale=9))
+    ax.text(xc + .25, y2 + .11, "命令目標往前移（修正量有上限）", ha="left",
+            va="center", fontsize=FS - .5, color=PURPLE)
+    ax.text(xc + .25, y2 - .16, "TCP 到達原始目標，完成仍以原始目標判定", ha="left", va="center",
+            fontsize=FS - 1, color=INK)
+    fig.savefig(HERE / "左_TCP積分補償圖解.png", dpi=300, facecolor="white", bbox_inches="tight", pad_inches=.04)
     plt.close(fig)
 
 
 if __name__ == "__main__":
     delay_timeline()
     tcp_integral()
-    print(HERE / "左_在途命令前推圖解.png", HERE / "左_TCP積分補償圖解.png")
+    print("左_在途命令前推圖解.png", "左_TCP積分補償圖解.png")
