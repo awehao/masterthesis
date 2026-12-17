@@ -55,26 +55,28 @@ def draw(d, x, y, text, cj, la, fill):
         x += f.getlength(s)
 
 
-def patch(im, first_line_orig, tops, bottom, x0, xr, new_text, pitch, W, extra_clear=(), px=None, cal=0):
+def patch(im, first_line_orig, tops, bottom, x0, xr, new_text, pitch, W, extra_clear=(), px=None, cal=0, bold=False, thr=140, fix=None):
     """tops：原段各行墨跡上緣；bottom：原段最後一行下緣；x0：行首；xr：清除右界；W：換行寬。"""
     a = np.asarray(im.convert('L')).astype(int)
     rgb = np.asarray(im.convert('RGB')).astype(int)
     T = tops[cal]
     # 1) 字級：用原第一行寬度挑最接近的 px
     meas = a[T:T + 34, x0 - 6:xr]
-    cols = np.where((meas < 140).any(0))[0]
+    cols = np.where((meas < thr).any(0))[0]
     w_orig = cols.max() - cols.min()
-    best = px or min(range(22, 40), key=lambda p: abs(width(first_line_orig, *fonts(p)) - w_orig))
-    cj, la = fonts(best)
+    best = px or min(range(22, 44), key=lambda p: abs(width(first_line_orig, *fonts(p, bold)) - w_orig))
+    cj, la = fonts(best, bold)
     # 2) 位置：拿原第一行文字試排，找重疊最大的 dx, dy
-    reg = (a[T - 16:T + 40, x0 - 8:xr] < 150)
+    reg = (a[T - 16:T + 40, x0 - 8:xr] < thr + 10)
     bestscore, bdx, bdy = -1, 0, 0
-    for dy in range(-16, 6):
+    for dy in (range(-16, 6) if fix is None else ()):
         for dx in range(-6, 7):
             r = render((xr - x0 + 8, 56), 8 + dx, 16 + dy, first_line_orig, cj, la, 255) > 110
             s = (r & reg).sum() / max(1, (r | reg).sum())
             if s > bestscore:
                 bestscore, bdx, bdy = s, dx, dy
+    if fix is not None:
+        bdx, bdy = fix
     # 3) 顏色：原段深色像素；背景：區域最常見顏色
     box = rgb[tops[0] - 4:bottom + 4, x0:xr].reshape(-1, 3)
     lum = box.sum(1)
