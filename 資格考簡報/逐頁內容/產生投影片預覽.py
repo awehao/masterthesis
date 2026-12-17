@@ -1462,13 +1462,11 @@ def page18_merged():
         s.text(lx + .12, y, 1.10, .46, name, 14, sub, True, "l", valign="ctr", spacing=105)
         formula(s, HERE / "第18頁" / png, lx + 1.30, y + .05, pt=19)
         y += .48
-    s.text(lx, 3.40, lw, .34, "增廣預測模型（底盤誤差＋手臂設定點追蹤）", 16, INK, True, "l", spacing=110)
-    formula(s, HERE / "第18頁" / "式4_增廣預測模型.png", lx + .12, 3.82, pt=21)
-    rich(s, lx + 3.15, 3.80, 3.10, .36, "線性，可直接放進【QP】", 14, spacing=105)
-    s.text(lx + .12, 4.20, lw - .12, .30, "係數由底盤小誤差模型與手臂設定點追蹤模型（α 逐軸辨識）組成", 12.5, sub, False, "l",
-           spacing=105)
-    s.picture(dirp / "狀態組成_精簡.png", lx, 4.58, 6.20, 6.20 * 1.16 / 6.2)
-    rich(s, lx, 5.90, lw, .60,
+    # 12/17 Howard「你沒有寫出 15 維模型」⇒ 分塊矩陣展開（照論文 F_k、G_k、d_k），下方接狀態組成
+    s.text(lx, 3.40, lw, .34, "增廣預測模型（15 維，線性可直接放進 QP）", 16, INK, True, "l", spacing=110)
+    s.picture(dirp / "式5_15維增廣模型.png", lx, 3.78, 6.25, 1.28)
+    s.picture(dirp / "狀態組成_精簡.png", lx, 5.10, 5.60, 5.60 * 1.16 / 6.2)
+    rich(s, lx, 6.22, lw, .60,
          "末端位姿由預測的底盤位姿與實際關節位置重建，\n底盤與手臂因此經同一個【末端追蹤目標】耦合", 14, spacing=118)
     # ---- 右：設定點追蹤動畫＋說明
     gw = 6.00
