@@ -1418,37 +1418,51 @@ def page17_mpc():
     右側沿用論文圖 3.1 動畫（轉完疊 MPC／GMPC 對照），下方加傳統 MPC 與 GMPC 三列對照表。"""
     dirp = HERE / "第17頁"
     s = frame("底盤幾何誤差模型", 2, 17)
-    # 12/17 Howard「這一頁到底要表達什麼不太懂」⇒ 頂端一句重點；左邊三步「怎麼算」；右邊「跟傳統 MPC 比的兩個好處」
-    s.rect(.55, 1.28, 12.25, .52, "F3EEF7", "DCCFE8", .8, geom="roundRect")
-    rich(s, .70, 1.30, 12.0, .48,
-         "重點：GMPC 在 SE(2) 上定義底盤誤差 →【轉向不跳變】，且【誤差模型是線性的】，可直接接到下一頁的全身模型",
-         16, valign="ctr")
-    lx, lw = .60, 5.25
+    # 12/17 Howard「主要要講到我為何使用 GMPC 而不是 MPC，不要寫什麼重點、什麼下一頁之類的話」
+    # ⇒ 左上：兩個理由；右上：論文圖 3.1 動畫；下方：傳統 MPC 與 GMPC 的運動模型／誤差／誤差預測並排
     sub = "5B4A72"
-    blocks = [("① 底盤運動模型（本體速度）", "式1_本體速度.png", 2.00,
-               "位姿用 3×3 矩陣表示（位置＋朝向）；速度在車身座標下量測"),
-              ("② 追蹤誤差：相對變換取對數", "式2b_幾何追蹤誤差.png", 3.22,
-               "目前位姿相對參考位姿的變換 → 前後、左右、偏航三個誤差")]
-    for head, png, y, note in blocks:
-        s.text(lx, y, lw, .34, head, 16, INK, True, "l", spacing=110)
-        h = formula(s, dirp / png, lx + .15, y + .38, pt=18)
-        s.text(lx + .15, y + .42 + h, lw - .15, .28, note, 12.5, sub, False, "l", spacing=105)
-    s.text(lx, 4.44, lw, .34, "③ 小誤差下的誤差模型（線性）", 16, INK, True, "l", spacing=110)
-    h = formula(s, dirp / "式3b_離散誤差模型_兩行.png", lx + .15, 4.82, pt=18)
-    s.text(lx + .15, 4.88 + h, lw - .15, .28, "係數只由參考速度決定；就是下一頁增廣模型的第一塊", 12.5, sub, False, "l",
-           spacing=105)
-    gw = 7.00
+    lx, lw = .60, 5.75
+    s.text(lx, 1.33, lw, .40, "為何底盤採用 GMPC 而非傳統 MPC", 18, INK, True, "l", spacing=110)
+    reasons = [("① 轉向時誤差不跳變",
+                "傳統 MPC 把角度直接相減，跨 ±π 時誤差跳 2π；\nGMPC 以相對變換取對數，誤差隨實際旋轉連續變化"),
+               ("② 誤差模型是線性的",
+                "不必對 sin θ、cos θ 反覆線性化，係數只由參考速度決定，\n可與手臂模型合成同一個 QP 一起求解")]
+    y = 1.90
+    for head, body in reasons:
+        s.text(lx, y, lw, .34, head, 16, d.PURPLE, True, "l", spacing=110)
+        s.text(lx + .25, y + .36, lw - .25, .66, body, 14, INK, False, "l", spacing=118)
+        y += 1.15
+    gw = 6.40
     gh = gw * 530 / 1500
-    gx, gy = 5.95, 1.88
+    gx, gy = 6.55, 1.40
     s.picture(dirp / "預覽_對照畫面.png", gx, gy, gw, gh)      # 組進簡報時換回原 GIF（同比例）
     caption(s, gx, gy + gh + .02, gw, "旋轉與角度主值表示之比較")
-    s.text(gx, gy + gh + .42, gw, .34, "跟傳統 MPC 比的兩個好處", 16, INK, True, "l", spacing=110)
-    rows = [("偏航角跨 ±π", "主值相減跳 2π（右圖黑線）\n需另外換回 ±π",
-             "誤差連續、不跳變\n（右圖紫線）"),
-            ("預測模型", "含 sin θ、cos θ\n需在工作點線性化",
-             "小誤差下就是線性\n係數只由【參考速度】決定")]
-    table(s, gx, gy + gh + .80, [1.45, 2.75, 2.80], ["比較項目", "傳統 MPC", "GMPC（本研究底盤）"],
-          rows, hh=.36, rh=.66, size=13.5)
+    # ---- 下方並排對照
+    x0, ty = .55, 4.42
+    cw = [1.55, 5.05, 5.65]
+    hh, rh = .36, .68
+    for k, (head, w) in enumerate(zip(["比較項目", "傳統 MPC（x、y、θ 當一般向量）", "GMPC（本研究底盤，SE(2)）"], cw)):
+        xx = x0 + sum(cw[:k])
+        s.rect(xx, ty, w, hh, d.PURPLE, d.WHITE, .65)
+        s.text(xx + .08, ty, w - .16, hh, head, 14, d.WHITE, True, "ctr" if k == 0 else "l", valign="ctr", spacing=105)
+    rows = [("運動模型", "式4_MPC運動學.png", "x、y、θ 當三個獨立數字", "式6_GMPC運動模型.png", "位姿為剛體變換（位置＋朝向）"),
+            ("追蹤誤差", "式5_MPC誤差.png", "角度直接相減，跨 ±π 時跳 2π（右圖黑線）",
+             "式2b_幾何追蹤誤差.png", "相對變換取對數，誤差連續（右圖紫線）；δξ 為速度修正量"),
+            ("誤差預測", None, "含 sin θ、cos θ，需在每個工作點線性化",
+             "式8_GMPC誤差模型.png", "小誤差下為線性，係數只由參考速度決定")]
+    y = ty + hh
+    for i, (name, f_mpc, n_mpc, f_g, n_g) in enumerate(rows):
+        bg = "E5D4E7" if i % 2 == 0 else "F1E9F2"
+        for k, w in enumerate(cw):
+            s.rect(x0 + sum(cw[:k]), y, w, rh, bg, d.WHITE, .65)
+        s.text(x0 + .04, y, cw[0] - .08, rh, name, 14, INK, True, "ctr", valign="ctr", spacing=105)
+        for (fp, n, xc) in ((f_mpc, n_mpc, x0 + cw[0]), (f_g, n_g, x0 + cw[0] + cw[1])):
+            if fp:
+                formula(s, dirp / fp, xc + .12, y + .05, pt=16)
+                s.text(xc + .12, y + .38, 5.4, .27, n, 12.5, sub, False, "l", spacing=105)
+            else:
+                s.text(xc + .12, y, 4.9, rh, n, 14, INK, False, "l", valign="ctr", spacing=105)
+        y += rh
     return s, dirp
 
 
