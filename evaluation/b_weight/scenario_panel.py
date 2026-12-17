@@ -104,12 +104,16 @@ def _phase_env(g, b, s_):
     return e
 PHASE_SET = dict(P1=(1, 0, 0), P2=(0, 1, 0), P3=(0, 0, 1), P4=(1, 1, 0), P5=(1, 0, 1), P6=(0, 1, 1), P7=(1, 1, 1))
 PANEL.update({k: dict(F, _env=_phase_env(*v)) for k, v in PHASE_SET.items()})
+# 12/18 收臂上限：放盒固定 ×1.5（P6），收臂關節速度 ×2／×2.5／×3（1.6／2.0／2.4 rad/s，Lite 6 上限 3.0），收臂底盤框同 ×1.5（0.225）
+for _k, _qd in (('S20', 1.6), ('S25', 2.0), ('S30', 2.4)):
+    PANEL[_k] = dict(F, _env=dict(D2_BIN_V=0.225, D2_BIN_QD=1.2, D2_BIN_STOW_V=0.225, D2_BIN_STOW_QD=_qd))
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
             place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
             speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20', 'shw', 'vmax'), ref='F', rep2=('vmax',)),
             final=dict(scen=FINAL_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'vmax', 'rl'), ref='F', reps=3),
-            phase=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'), ref='F', reps=3))
+            phase=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'), ref='F', reps=3),
+            stowmax=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'S20', 'S25', 'S30'), ref='F', reps=3))   # F／P6 沿用 phase_1 紀錄（同標籤）
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
 SCEN = T['scen']
