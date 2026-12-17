@@ -1489,20 +1489,32 @@ def page18_merged():
         pp.set("indent", "-285750")
         d.el("a:buFont", pp, typeface="Wingdings", pitchFamily="2", charset="2")
         d.el("a:buChar", pp, char="Ø")
-    hx, fx, nx = .46, .61, 4.40
+    # 12/17 Howard「還是希望稍微有所不同」（不要和第 17 頁一模一樣）⇒ 兩種小變化：
+    # A：左右對調（動畫在左、公式在右）；B：公式放一塊淡紫底板、小標改紫色（預設）
+    import os
+    variant = os.environ.get("P18_VARIANT", "B")
+    gw = 5.30
+    gh = gw * 961 / 1500
+    if variant == "A":
+        hx, gx = 6.45, .45
+        head_color = INK
+    else:
+        hx, gx = .55, 7.50
+        head_color = d.PURPLE
+        panel = s.rect(.32, 2.26, 6.95, 3.58, "F7F3FA", "E6DCEF", .6, geom="roundRect")
+        d.el("a:gd", panel.find(".//a:avLst", NS), name="adj", fmla="val 5000")   # 圓角縮小
+    fx, nx = hx + .15, hx + 3.92
     rows = [("九維全身構型", 2.36, [("第18頁/式1_全身構型.png", 2.76, "底盤位姿＋六軸關節")]),
             ("增廣狀態與控制輸入", 3.36, [("第18頁_合併版/式7_增廣狀態.png", 3.76, "底盤誤差＋實際關節＋設定點"),
                                      ("第18頁_合併版/式8_控制輸入.png", 4.26, "底盤速度修正＋設定點變化率")]),
             ("增廣預測模型", 4.88, [("第18頁_合併版/式9_增廣預測式.png", 5.30, "底盤小誤差＋手臂設定點追蹤")])]
     for head, hy, fs in rows:
-        s.text(hx, hy, 6.5, .36, head, 16, INK, True, "l", spacing=110)
+        s.text(hx, hy, 6.5, .36, head, 16, head_color, True, "l", spacing=110)
         for png, y, note in fs:
             fh = formula(s, HERE / png, fx, y, pt=22)
             s.text(nx, y + fh / 2 - .17, 2.75, .34, note, 13, soft, False, "l", valign="ctr", margin=0)
-    # ---- 右：設定點追蹤動畫
-    gw = 5.30
-    gh = gw * 961 / 1500
-    gx, gy = 7.50, 2.25
+    # ---- 設定點追蹤動畫
+    gy = 2.25
     s.picture(HERE / "第19頁/右_設定點追蹤響應_動畫_第一格.png", gx, gy, gw, gh)   # 組進簡報時換回原 GIF
     caption(s, gx, gy + gh + .02, gw, "設定點與實際關節位置之追蹤關係", 14)
     rich(s, .32, 6.10, 12.4, .80,
