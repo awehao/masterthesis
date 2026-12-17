@@ -1422,25 +1422,29 @@ def page17_mpc():
     # ⇒ 左上：兩個理由；右上：論文圖 3.1 動畫；下方：傳統 MPC 與 GMPC 的運動模型／誤差／誤差預測並排
     sub = "5B4A72"
     lx, lw = .60, 5.75
-    s.text(lx, 1.33, lw, .40, "為何底盤採用 GMPC 而非傳統 MPC", 18, INK, True, "l", spacing=110)
+    # 12/17 Howard「最一開始完全沒提到 GMPC」「寫在第 17 不行嘛」⇒ 頁首先交代 GMPC 出處與定義
+    rich(s, lx, 1.30, 12.3, .42,
+         "本研究底盤追蹤以 Tang 等人提出的【幾何模型預測控制（GMPC）】[11] 為基礎：以 SE(2) 描述底盤位姿，並在其上定義追蹤誤差",
+         15)
+    s.text(lx, 1.82, lw, .40, "為何底盤採用 GMPC 而非傳統 MPC", 18, INK, True, "l", spacing=110)
     reasons = [("① 轉向時誤差不跳變",
                 "傳統 MPC 把角度直接相減，跨 ±π 時誤差跳 2π；\nGMPC 以相對變換取對數，誤差隨實際旋轉連續變化"),
                ("② 誤差模型是線性的",
                 "不必對 sin θ、cos θ 反覆線性化，係數只由參考速度決定，\n可與手臂模型合成同一個 QP 一起求解")]
-    y = 1.90
+    y = 2.34
     for head, body in reasons:
         s.text(lx, y, lw, .34, head, 16, d.PURPLE, True, "l", spacing=110)
         s.text(lx + .25, y + .36, lw - .25, .66, body, 14, INK, False, "l", spacing=118)
-        y += 1.15
-    gw = 6.40
+        y += 1.04
+    gw = 6.20
     gh = gw * 530 / 1500
-    gx, gy = 6.55, 1.40
+    gx, gy = 6.70, 1.86
     s.picture(dirp / "預覽_對照畫面.png", gx, gy, gw, gh)      # 組進簡報時換回原 GIF（同比例）
     caption(s, gx, gy + gh + .02, gw, "旋轉與角度主值表示之比較")
     # ---- 下方並排對照
-    x0, ty = .55, 4.42
+    x0, ty = .55, 4.46
     cw = [1.55, 5.05, 5.65]
-    hh, rh = .36, .68
+    hh, rh = .36, .66
     for k, (head, w) in enumerate(zip(["比較項目", "傳統 MPC（x、y、θ 當一般向量）", "GMPC（本研究底盤，SE(2)）"], cw)):
         xx = x0 + sum(cw[:k])
         s.rect(xx, ty, w, hh, d.PURPLE, d.WHITE, .65)

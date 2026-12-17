@@ -148,11 +148,50 @@ pres_rels = txt('ppt/_rels/presentation.xml.rels')
 rid_of = {m.group(2): m.group(1) for m in re.finditer(r'Id="(rId\d+)"[^>]*Target="slides/(slide\d+\.xml)"', pres_rels)}
 
 # ---- 第 17 頁
-b17, g17, m17 = preview_body(HERE / '第17頁/預覽_17MPC對照版.pptx', '預覽_對照畫面')
-x, r, nm = transplant(txt('ppt/slides/slide17.xml'), txt('ppt/slides/_rels/slide17.xml.rels'), b17, m17,
-                      keep={"矩形 2", "文字方塊 4"}, gif_name="圖片 32", gif_g=g17, tag='s17mpc')
-files['ppt/slides/slide17.xml'], files['ppt/slides/_rels/slide17.xml.rels'] = x.encode(), r.encode()
-files.update(nm)
+# 12/17 Howard「17 有點太擁擠了，從以前的那個改」⇒ 不再移植對照表版預覽頁，回到原稿版面（兩點＋三組公式＋GIF＋下方段落），
+# 只換兩處文字：第一點交代 GMPC 出處、下方段落改成傳統 MPC 與 GMPC 的差別（為何採用 GMPC）
+x17 = txt('ppt/slides/slide17.xml')
+
+
+def sp_span(x, name):
+    i = x.index(f'name="{name}"')
+    return x.rfind('<p:sp>', 0, i), x.index('</p:sp>', i) + 7
+
+
+s, e = sp_span(x17, '文字方塊 7')
+b7 = x17[s:e]
+rp_plain = re.search(r'<a:r>(<a:rPr[^>]*>(?:(?!</a:rPr>).)*</a:rPr>)<a:t>全向底盤', b7, re.S).group(1)
+rp_blue = re.search(r'<a:r>(<a:rPr[^>]*>(?:(?!</a:rPr>).)*</a:rPr>)<a:t>SE\(2\)</a:t>', b7, re.S).group(1)
+rp_bold = rp_plain.replace('b="0"', 'b="1"', 1)
+
+
+def runs(spec, sz=None):
+    out = []
+    for t, rp in spec:
+        if sz:
+            rp = rp.replace('<a:rPr ', f'<a:rPr sz="{sz}" ', 1)
+        out.append(f'<a:r>{rp}<a:t>{t}</a:t></a:r>')
+    return ''.join(out)
+
+
+m = re.search(r'(<a:p><a:pPr(?:(?!</a:pPr>).)*</a:pPr>)((?:(?!<a:endParaRPr).)*)(<a:endParaRPr)', b7, re.S)
+assert '全向底盤' in m.group(2)
+b7n = b7[:m.start(2)] + runs([("底盤追蹤以 Tang 等人的", rp_plain), ("幾何模型預測控制（GMPC）", rp_blue),
+                               (" [11] 為基礎，位姿以平面剛體運動群", rp_plain), ("SE(2)", rp_blue), ("表示", rp_plain)]) + b7[m.end(2):]
+x17 = x17[:s] + b7n + x17[e:]
+
+s, e = sp_span(x17, '文字方塊 29')
+b29 = x17[s:e]
+m = re.search(r'<a:p>(<a:pPr>(?:(?!</a:pPr>).)*</a:pPr>)(?:(?!</a:p>).)*</a:p>', b29, re.S)
+ppr = m.group(1)
+assert '相對變換' in m.group(0)
+p_mpc = f'<a:p>{ppr}' + runs([("傳統 MPC：", rp_bold),
+                              ("x、y、θ 當一般向量相減，偏航角跨越 ±π 時誤差跳 2π（右圖 b），且需反覆線性化", rp_plain)], 1700) + '</a:p>'
+p_gmpc = f'<a:p>{ppr}' + runs([("GMPC：", rp_blue),
+                               ("由相對變換取對數，誤差保持連續；小誤差模型為線性，可與手臂模型合成同一個 QP", rp_plain)], 1700) + '</a:p>'
+b29n = b29[:m.start()] + p_mpc + p_gmpc + b29[m.end():]
+x17 = x17[:s] + b29n + x17[e:]
+files['ppt/slides/slide17.xml'] = x17.encode()
 
 # ---- 第 19 頁 → 合併頁
 b18, g18, m18 = preview_body(HERE / '第18頁_合併版/預覽_18合併版.pptx', '右_設定點追蹤響應_動畫_第一格')
@@ -250,6 +289,45 @@ s27 = move_y(s27, 'name="模型偏置與末端補償"', 4.08)
 s27 = move_y(s27, '偏置估測', 4.46)
 files['ppt/slides/slide27.xml'] = s27.encode()
 files['ppt/slides/_rels/slide27.xml.rels'] = rels27.encode()
+
+# ---- 12/17 Howard「最一開始完全沒提到 GMPC」→「那四頁修改版也給我好了」：第 5、7、9、15 頁補 GMPC
+s5 = txt('ppt/slides/slide5.xml')
+pat5 = re.compile(r'(<a:r>(<a:rPr[^>]*b="1"[^>]*>(?:(?!</a:rPr>).)*</a:rPr>)<a:t>共同規劃底盤與手臂的運動</a:t></a:r>)'
+                  r'(<a:r>(<a:rPr[^>]*>(?:(?!</a:rPr>).)*</a:rPr>)<a:t>。</a:t></a:r>)', re.S)
+m5 = pat5.search(s5)
+assert m5 and len(pat5.findall(s5)) == 1
+blue5, plain5 = m5.group(2), m5.group(4)
+add5 = (f'<a:r>{plain5}<a:t>此外，偏航角直接相減在跨越 ±π 時會跳變，因此底盤追蹤採用</a:t></a:r>'
+        f'<a:r>{blue5}<a:t>幾何模型預測控制（GMPC）</a:t></a:r><a:r>{plain5}<a:t>。</a:t></a:r>')
+s5 = s5[:m5.end()] + add5 + s5[m5.end():]
+# 多一句使段落第五行排滿、多出第六行 ⇒ 左圖與圖說下移 0.30 in；右圖縮 90%（右緣不動）、上緣移到 3.62 in，圖說下移 0.10 in
+for key, f in (('name="圖片 2"', lambda g: (g[0], g[1] + round(.30 * EMU), g[2], g[3])),
+               ('name="文字方塊 12"', lambda g: (g[0], g[1] + round(.30 * EMU), g[2], g[3])),
+               ('name="圖片 5"', lambda g: (g[0] + g[2] - round(g[2] * .9), round(3.62 * EMU), round(g[2] * .9), round(g[3] * .9))),
+               ('name="文字方塊 7"', lambda g: (g[0], g[1] + round(.10 * EMU), g[2], g[3]))):
+    b = shape_block(s5, key)
+    s5 = s5.replace(b, set_geom(b, f(geom(b))))
+files['ppt/slides/slide5.xml'] = s5.encode()
+
+s7 = txt('ppt/slides/slide7.xml')
+for a, b in [('<a:t>協調操作與環境互動。本研究進一步整合底盤</a:t>', '<a:t>協調操作與環境互動。本研究以 </a:t>'),
+             ('<a:t>幾何預測</a:t>', '<a:t>GMPC</a:t>')]:
+    assert s7.count(a) == 1, a
+    s7 = s7.replace(a, b)
+pat7 = re.compile(r'(<a:t>GMPC</a:t></a:r><a:r>(?:(?!</a:r>).)*?<a:t>)與手臂追蹤模型', re.S)
+assert len(pat7.findall(s7)) == 1
+s7 = pat7.sub(r'\1 為底盤追蹤基礎，進一步整合手臂追蹤模型', s7)
+files['ppt/slides/slide7.xml'] = s7.encode()
+
+s9 = txt('ppt/slides/slide9.xml')
+a9 = '<a:t>以</a:t></a:r><a:r><a:rPr lang="zh-TW" altLang="zh-TW" sz="1600" b="1"'
+assert s9.count(a9) == 1
+s9 = s9.replace(a9, '<a:t>以延伸自 GMPC 的</a:t></a:r><a:r><a:rPr lang="zh-TW" altLang="zh-TW" sz="1600" b="1"')
+files['ppt/slides/slide9.xml'] = s9.encode()
+
+s15 = txt('ppt/slides/slide15.xml')
+assert s15.count('<a:t>全身預測控制器</a:t>') == 1
+files['ppt/slides/slide15.xml'] = s15.replace('<a:t>全身預測控制器</a:t>', '<a:t>全身預測控制器（W-GMPC）</a:t>').encode()
 
 # ---- 備忘稿：口語講稿
 sp = speech()
