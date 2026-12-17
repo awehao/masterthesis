@@ -79,17 +79,29 @@ SPEED_ENV = dict(s15=dict(PICK_FLOW_V_CYL=0.15, PICK_LINE_V_CYL=0.15, D2_BIN_QD=
                  vmax=dict(PICK_V_AUTO=1, D2_BIN_V=0.2775, D2_BIN_QD=3.0, PASS_STOW_QD=3.0, PASS_STOW_V=0.2775))
 PANEL.update({k: dict(F, _env=v) for k, v in SPEED_ENV.items()})
 SPEED_SCEN = dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'], p1=SCEN['p1'])
+# 12/17 RL 最終比較（rl_3 訓練完）：F／vmax／RL（決定式、最終策略），5 情境 × 3 趟；eaw＝邊桌 A＋行人偏移 75（訓練中 3 次碰撞／淨空中止的時段）
+_EA = dict(PLACE_SCEN['ea']['env']); _EA.pop('D2_WALKERS', None)
+FINAL_SCEN = dict(ct=PLACE_SCEN['ct'], p1=SCEN['p1'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'],
+                  eaw=dict(zh='邊桌 A＋行人偏移 75', env=dict(_EA, D2_WALKER_T0=75)))
+_RL3 = os.path.join(os.path.dirname(os.path.dirname(HERE)), '後續研究', 'B_學習式權重', 'rl_3')
+def _rl_env():
+    import json as _j
+    cf_ = _j.load(open(os.path.join(_RL3, 'config.json')))
+    return dict(cf_.get('extra_env') or {}, RL_BASE=cf_['base'], RL_POLICY=os.path.join(_RL3, 'policy_final.npz'), RL_DET='1', RL_EVERY=str(cf_.get('rl_every', 10)),
+                RL_LOG=os.path.join(_RL3, 'final_logs', 'final'), B_W_ONCE='1')
+PANEL['rl'] = dict(_only_env=True)                                    # env 在 env_of 時才讀（rl_3 config／最終策略檔）
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
             place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
-            speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20', 'shw', 'vmax'), ref='F', rep2=('vmax',)))
+            speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20', 'shw', 'vmax'), ref='F', rep2=('vmax',)),
+            final=dict(scen=FINAL_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'vmax', 'rl'), ref='F', reps=3))
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
 SCEN = T['scen']
 if T.get('panel'):
     PANEL = {k: PANEL[k] for k in T['panel']}
 else:
-    PANEL = {k: v for k, v in PANEL.items() if '_env' not in v}
+    PANEL = {k: v for k, v in PANEL.items() if '_env' not in v and '_only_env' not in v}
 REF = T.get('ref', 'O')                                               # J 的基準組（該情境成功趟平均）；速度檢查用 F
 BASE2 = tuple(dict.fromkeys((REF, 'F')))                              # 先跑、最後重複的組
 
@@ -161,6 +173,8 @@ def run_one(tag, env):
 
 def plan():
     """先 O、F 第 1 趟（各情境都有基準就能先看）→ 單軸 7 組 → O、F 第 2 趟。"""
+    if T.get('reps'):                                                 # 12/17 最終比較：每組每情境 reps 趟，輪流跑（第 r 輪各組各情境一趟）
+        return [(s, k, r) for r in range(1, int(T['reps']) + 1) for s in SCEN for k in PANEL]
     P = []
     for s in SCEN:
         for k in BASE2:
@@ -182,6 +196,9 @@ def tag_of(s, k, r):
 
 def env_of(s, k):
     e = {kk: str(v) for kk, v in dict(T['base_env'], **SCEN[s]['env']).items()}
+    if PANEL[k].get('_only_env'):                                     # RL：權重由策略給，不設 B_W
+        e.update({kk: str(v) for kk, v in _rl_env().items()})
+        return e
     e.update(SF.env_of({kk: v for kk, v in PANEL[k].items() if kk != '_env'}))
     e.update({kk: str(v) for kk, v in (PANEL[k].get('_env') or {}).items()})   # 速度檢查：權重以外的設定
     return e
