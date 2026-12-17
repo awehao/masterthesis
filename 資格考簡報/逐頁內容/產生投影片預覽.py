@@ -1484,15 +1484,17 @@ def page18_merged():
     formula(s, HERE / "第18頁" / "式1_全身構型.png", lx + 1.30, 1.81, pt=19)
     # 12/17 Howard「你沒有寫出 15 維模型」→「形式不能跟九維模型一樣嘛」⇒ 增廣模型比照九維構型：框內一列一式＋係數分塊矩陣
     s.text(lx, 2.55, lw, .34, "增廣預測模型（線性，可直接放進 QP）", 16, INK, True, "l", spacing=110)
-    s.rect(lx, 2.92, lw, 2.72, "F3EEF7", "DCCFE8", .8, geom="roundRect")
+    # 12/17 Howard「18 公式太多，不用寫出矩陣」⇒ 拿掉 F_k、G_k、d_k 分塊矩陣，每列改加一行白話
+    s.rect(lx, 2.92, lw, 2.46, "F3EEF7", "DCCFE8", .8, geom="roundRect")
     y = 2.98
-    for name, png in (("增廣狀態", "式7_增廣狀態.png"), ("控制輸入", "式8_控制輸入.png"),
-                      ("預測模型", "式9_增廣預測式.png")):
+    for name, png, note in (("增廣狀態", "式7_增廣狀態.png", "底盤誤差 3 維＋實際關節位置 6 維＋關節設定點 6 維"),
+                            ("控制輸入", "式8_控制輸入.png", "底盤速度修正 3 維＋設定點變化率 6 維"),
+                            ("預測模型", "式9_增廣預測式.png", "底盤小誤差模型＋手臂設定點追蹤（α 逐軸辨識）")):
         s.text(lx + .12, y, 1.15, .46, name, 14, sub, True, "l", valign="ctr", spacing=105)
         formula(s, dirp / png, lx + 1.30, y + .05, pt=19)
-        y += .52
-    s.picture(dirp / "式6_FGd分塊矩陣.png", lx + .10, y + .02, 6.10, 1.00)
-    rich(s, lx, 5.88, lw, .60,
+        s.text(lx + 1.30, y + .45, lw - 1.40, .28, note, 12.5, sub, False, "l", spacing=105)
+        y += .78
+    rich(s, lx, 5.62, lw, .60,
          "末端位姿由預測的底盤位姿與實際關節位置重建，\n底盤與手臂因此經同一個【末端追蹤目標】耦合", 14, spacing=118)
     # ---- 右：設定點追蹤動畫＋說明
     gw = 6.00
