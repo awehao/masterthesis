@@ -82,7 +82,8 @@ SPEED_SCEN = dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'],
 # 12/17 RL 最終比較（rl_3 訓練完）：F／vmax／RL（決定式、最終策略），5 情境 × 3 趟；eaw＝邊桌 A＋行人偏移 75（訓練中 3 次碰撞／淨空中止的時段）
 _EA = dict(PLACE_SCEN['ea']['env']); _EA.pop('D2_WALKERS', None)
 FINAL_SCEN = dict(ct=PLACE_SCEN['ct'], p1=SCEN['p1'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'],
-                  eaw=dict(zh='邊桌 A＋行人偏移 75', env=dict(_EA, D2_WALKER_T0=75)))
+                  eaw=dict(zh='邊桌 A＋行人偏移 75', env=dict(_EA, D2_WALKER_T0=75)),
+                  ctw=dict(zh='茶几種子 7＋行人偏移 35.1（訓練第 177 趟碰撞）', env=dict(CYL_SEED=7, CYL_SIDE='west', D2_WALKER_T0=35.1)))
 _RL3 = os.path.join(os.path.dirname(os.path.dirname(HERE)), '後續研究', 'B_學習式權重', 'rl_3')
 def _rl_env():
     import json as _j
