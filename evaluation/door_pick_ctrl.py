@@ -61,6 +61,8 @@ APP_TOL_Z = float(os.environ['PICK_APP_TOL_Z']) if os.environ.get('PICK_APP_TOL_
 APP_V = float(os.environ['PICK_APP_V']) if os.environ.get('PICK_APP_V') else None   # 接近段底盤速度框（任務限制；s60／s68／s69：沿茶几邊 0.19 m/s 接近，停止軌跡底盤淨空 0.098–0.099 被停）；未設＝原行為
 BIN = os.environ.get('D2_BIN', '0') == '1'                            # Howard 11/19「車子後面放一個盒子 放夾取物」：抬起確認後放進車尾收納盒（rear_bin.py）→ 收臂（相機朝前）→ 返回／下一件
 BIN_QD = float(os.environ.get('D2_BIN_QD', '0.8'))                    # 放盒關節空間移動峰速上限（rad/s；最小急動峰速 1.875×）
+BIN_STOW_QD = float(os.environ.get('D2_BIN_STOW_QD', '0'))             # 12/17 分階段速度檢查：放盒後收臂（BIN_STOW）關節峰速另設；0＝同 BIN_QD（原行為）
+BIN_STOW_V = float(os.environ.get('D2_BIN_STOW_V', '0'))               # 12/17 同上：收臂中底盤速度框另設；0＝同 BIN_V（原行為）
 JBLEND = os.environ.get('PICK_JBLEND', '1') == '1'                   # Howard 11/24「motm 超卡、會震盪」：照導航夾圓柱的手臂展開改關節空間內插（收臂→選位抓取解），TCP 參考＝內插構型掛在預測底盤上的 FK，後段才併到世界固定抓取線；同時給關節姿態引導（原卡氏內插＋無姿態引導 ⇒ 替身與 Isaac 都 ±1 rad/s 來回打滿、約 1 Hz）
 JB_G0 = float(os.environ.get('PICK_JB_G0', '0.55'))                    # β 超過此值後才開始由關節內插 FK 併到世界抓取線
 JB_WQ = float(os.environ.get('PICK_JB_WQ', '2.0'))
@@ -668,7 +670,8 @@ class TablePickCtrl(P.DoorPassCtrl):
     def _bin_start(self, q, ph):
         self.q_b0 = np.asarray(q[3:], float).copy()
         self.bin_target = RBIN.q_place()[0] if ph == 'BIN_MOVE' else P.Q_STOW
-        self.T_bm = 1.875 * float(np.abs(self.bin_target - self.q_b0).max()) / BIN_QD + 0.5
+        qd_ = BIN_STOW_QD if (ph == 'BIN_STOW' and BIN_STOW_QD > 0) else BIN_QD
+        self.T_bm = 1.875 * float(np.abs(self.bin_target - self.q_b0).max()) / qd_ + 0.5
         self._goto(ph, T=round(self.T_bm, 2), q_target=[round(float(x), 4) for x in self.bin_target])
 
     def _bin_q(self, t_abs):
@@ -898,7 +901,8 @@ class TablePickCtrl(P.DoorPassCtrl):
     def _bin_vlim(self, qp):
         """放盒段底盤速度框 [vx, vy, wz]（任務限制＋近家具減速＋抓完起步斜坡）；同一式供速度框與參考時間縮放。"""
         nv_ = P.near_v(qp[:3])
-        lim_ = np.array([min(BIN_V, nv_ if nv_ is not None else 9.0)] * 2 + [BIN_WZ])   # 放盒中底盤速度框（任務限制）＋近家具減速
+        bv_ = BIN_STOW_V if (self.phase == 'BIN_STOW' and BIN_STOW_V > 0) else BIN_V
+        lim_ = np.array([min(bv_, nv_ if nv_ is not None else 9.0)] * 2 + [BIN_WZ])   # 放盒中底盤速度框（任務限制）＋近家具減速
         if FLOW_VRAMP and self.phase == 'BIN_MOVE':                    # 抓完起步斜坡（原：限速框一解除即 0.06→0.2 m/s、偏航 0.05→0.5 rad/s 同一拍）
             if getattr(self, '_ex_u0', None) is None:
                 self._ex_u0 = (float(np.hypot(self.u_prev[0], self.u_prev[1])), abs(float(self.u_prev[2])), float(self.t))

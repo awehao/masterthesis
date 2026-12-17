@@ -79,6 +79,7 @@ SPEED_ENV = dict(s15=dict(PICK_FLOW_V_CYL=0.15, PICK_LINE_V_CYL=0.15, D2_BIN_QD=
                  vmax=dict(PICK_V_AUTO=1, D2_BIN_V=0.2775, D2_BIN_QD=3.0, PASS_STOW_QD=3.0, PASS_STOW_V=0.2775))
 PANEL.update({k: dict(F, _env=v) for k, v in SPEED_ENV.items()})
 SPEED_SCEN = dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'], p1=SCEN['p1'])
+SPEED_SCEN_NW = dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'])   # 12/17 分階段速度檢查：三個無行人位置
 # 12/17 RL 最終比較（rl_3 訓練完）：F／vmax／RL（決定式、最終策略），5 情境 × 3 趟；eaw＝邊桌 A＋行人偏移 75（訓練中 3 次碰撞／淨空中止的時段）
 _EA = dict(PLACE_SCEN['ea']['env']); _EA.pop('D2_WALKERS', None)
 FINAL_SCEN = dict(ct=PLACE_SCEN['ct'], p1=SCEN['p1'], ea=PLACE_SCEN['ea'], eb=PLACE_SCEN['eb'],
@@ -91,11 +92,24 @@ def _rl_env():
     return dict(cf_.get('extra_env') or {}, RL_BASE=cf_['base'], RL_POLICY=os.path.join(_RL3, 'policy_final.npz'), RL_DET='1', RL_EVERY=str(cf_.get('rl_every', 10)),
                 RL_LOG=os.path.join(_RL3, 'final_logs', 'final'), B_W_ONCE='1')
 PANEL['rl'] = dict(_only_env=True)                                    # env 在 env_of 時才讀（rl_3 config／最終策略檔）
+# 12/17 分階段速度檢查（F 權重固定）：抓取 G／放盒 B／收臂 S 各 ×1 或 ×1.5 的 2³ 組合。抓取 ×1.5＝選位在 0.10／0.12／0.15 找得到的最高檔（幾何不可行就自動留 0.10）；
+#   放盒＝D2_BIN_V 0.15→0.225、D2_BIN_QD 0.8→1.2；收臂（放盒後 BIN_STOW）＝D2_BIN_STOW_V／D2_BIN_STOW_QD（door_pick_ctrl 12/17 新開關），不加速時明寫回 F 值。
+def _phase_env(g, b, s_):
+    e = {}
+    if g:
+        e.update(PICK_V_AUTO=1, PICK_V_AUTO_LIST='0.10,0.12,0.15')
+    if b:
+        e.update(D2_BIN_V=0.225, D2_BIN_QD=1.2)
+    e.update(D2_BIN_STOW_V=0.225 if s_ else 0.15, D2_BIN_STOW_QD=1.2 if s_ else 0.8)
+    return e
+PHASE_SET = dict(P1=(1, 0, 0), P2=(0, 1, 0), P3=(0, 0, 1), P4=(1, 1, 0), P5=(1, 0, 1), P6=(0, 1, 1), P7=(1, 1, 1))
+PANEL.update({k: dict(F, _env=_phase_env(*v)) for k, v in PHASE_SET.items()})
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
             place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
             speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20', 'shw', 'vmax'), ref='F', rep2=('vmax',)),
-            final=dict(scen=FINAL_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'vmax', 'rl'), ref='F', reps=3))
+            final=dict(scen=FINAL_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'vmax', 'rl'), ref='F', reps=3),
+            phase=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'), ref='F', reps=3))
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
 SCEN = T['scen']
