@@ -15,6 +15,7 @@ B_W＝'kq,kb,ka,kw'（正數；1,1,1,1＝原權重）：
   carry：放盒（BIN_*）與持物（CARRY）
   其餘段落（開門、抽屜…）＝預設組。"""
 import os
+import sys
 
 import numpy as np
 
@@ -38,6 +39,8 @@ ONCE = os.environ.get('B_W_ONCE', '0') == '1'                       # 12/15 更�
                                                                      # B_W_ONCE=1：只在最外層套一次（內層沿用已縮放的 cfg 與 arm）、排程只按外層呼叫前進。預設 0＝12/15 搜尋用的原語意（勿中途改）。
 _DEPTH = [0]
 RL_ON = bool(os.environ.get('RL_LOG') or os.environ.get('RL_POLICY'))   # 強化學習執行端（rl_actor.py）：倍率由策略給；語意固定 B_W_ONCE
+RL4_ON = os.environ.get('RL4', '0') == '1'                             # 12/18 rl_4 分階段速度決策（rl4_phase.py）；權重仍由 B_W／RL 決定
+_RL4 = None
 if RL_ON:
     ONCE = True
 GROUPS = ('drive', 'reach', 'carry')
@@ -124,8 +127,15 @@ def install(mult=None):
     if getattr(GW.GMPC.solve, '_b_weight', False):
         return
     m0 = mult or MULT
-    if m0 is None and POLICY is None and not RL_ON:
+    if m0 is None and POLICY is None and not RL_ON and not RL4_ON:
         return
+    global _RL4
+    if RL4_ON and _RL4 is None:
+        try:
+            from b_weight import rl4_phase as _R4
+        except ImportError:
+            import rl4_phase as _R4
+        _RL4 = _R4
     sched = None if POLICY is None else _Sched(POLICY, m0 or dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0))
     actor = None
     if RL_ON:
@@ -142,6 +152,13 @@ def install(mult=None):
             STATS['inner'] = STATS.get('inner', 0) + 1
             return orig(self, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, **kw)
         m = actor(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm, group_of) if actor is not None else (m0 if sched is None else sched())
+        if m is None:                                                 # 12/18 只開 RL4（沒給 B_W）⇒ 原倍率
+            m = dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0)
+        if _RL4 is not None:                                          # 12/18 rl_4：障礙物觀測＋放盒／收臂決策掛點（控制工作程序內）
+            _RL4.observe(X_now, xi_prev, obstacles)
+            _PK = sys.modules.get('door_pick_ctrl')
+            if _PK is not None and getattr(_PK, 'PHASE_HOOK', 'x') is None:
+                _PK.PHASE_HOOK = _RL4.phase_hook
         STATS['calls'] += 1
         if STATS['calls'] in (1, 1000) or STATS['calls'] % 5000 == 0:       # 確認包裝在控制工作程序內生效（印到世界節點紀錄）
             print('[b_weight] pid=%d calls=%d mult=%s ctx=%s stats=%s' % (os.getpid(), STATS['calls'], {k: round(v, 3) for k, v in m.items()}, CTX, STATS), flush=True)
@@ -186,6 +203,8 @@ def speed_govern(f_b, f_a):
 def speed_packet(pa):
     """取物封包到控制器時（door_ahead_exec）：抓取點／抓取線速度裁到 f_b·V_HW 以下（選位算的最高檔是上限，速度低 ⇒ 經過線更短，仍可行）；
     圓柱封包順便記選位最高檔（空間特徵 v_sel）。"""
+    if _RL4 is not None:                                              # 12/18 rl_4：抓取速度由分階段決策給
+        return _RL4.grasp_packet(pa)
     if not SPEED_ON or not isinstance(pa, dict):
         return pa
     fl = pa.get('flow')

@@ -108,7 +108,7 @@ def seg_table_ctrl(c, pk):
 if os.environ.get('ARM_AVOID', '0') == '1':                          # （12/14 更正：須在下方 fork 控制工作程序之前安裝，否則只包到主程序、工作程序不受影響）後續研究 A：手臂動態避障（arm_avoid/arm_obst.py 包裝 GMPC.solve）；未設＝不匯入、行為與原本相同
     from arm_avoid import arm_obst as _AA                            # noqa: E402
     _AA.install()
-if os.environ.get('B_W') or os.environ.get('B_W_POLICY') or os.environ.get('RL_LOG') or os.environ.get('RL_POLICY'):            # 後續研究 B：W-GMPC 權重倍率（B_W 固定、B_W_POLICY 依段落）（b_weight/weights.py 包裝 GMPC.solve；fork 前安裝）；未設＝不匯入、行為與原本相同
+if os.environ.get('B_W') or os.environ.get('B_W_POLICY') or os.environ.get('RL_LOG') or os.environ.get('RL_POLICY') or os.environ.get('RL4') == '1':            # 後續研究 B：W-GMPC 權重倍率（B_W 固定、B_W_POLICY 依段落）（b_weight/weights.py 包裝 GMPC.solve；fork 前安裝）；未設＝不匯入、行為與原本相同
     from b_weight import weights as _BW                              # noqa: E402
     _BW.install()
 if os.environ.get('SOLVE_CAPTURE'):                                   # 後續研究（求解過長）：擷取全身求解呼叫供離線重播（solve_speed/capture.py）；未設＝不匯入

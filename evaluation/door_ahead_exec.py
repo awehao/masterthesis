@@ -34,7 +34,7 @@ LATE_RECOVER = os.environ.get('D2_LATE_RECOVER', '0') == '1'      # 12/15 晚到
 LATE_MAX_TICKS = int(os.environ.get('D2_LATE_MAX', '20'))           # 連續恢復上限（拍）；超過 ⇒ 同原本收尾
 RECOVER_MODES = ('pass', 'pick')                                     # 先做穿門／取物段（狀態＝設定點、在途管線、上一命令）；開門段（閉鏈）與抓持段之後
 _BWP = None
-if os.environ.get('B_W_POLICY') or os.environ.get('RL_LOG') or os.environ.get('RL_POLICY'):                                      # 後續研究 B 段落策略：每拍把模式／段落寫給權重倍率包裝（b_weight/weights.py）；未設＝不匯入
+if os.environ.get('B_W_POLICY') or os.environ.get('RL_LOG') or os.environ.get('RL_POLICY') or os.environ.get('RL4') == '1':                                      # 後續研究 B 段落策略：每拍把模式／段落寫給權重倍率包裝（b_weight/weights.py）；未設＝不匯入
     from b_weight import weights as _BWP
 
 
@@ -139,7 +139,7 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
             if snap.get('arm_hist') is not None and mode == 'grasp' and hasattr(ctrl, 'bias_obs_update'):   # 偏置觀測（只用實測快照；同一快照只更新一次）
                 ctrl.bias_obs_update(snap['arm_hist'])
             pa_ = snap.get('pick_app')
-            if pa_ is not None and _BWP is not None and getattr(_BWP, 'SPEED_ON', False):   # 12/16 RL_SPEED：抓取點／抓取線速度裁到 RL 底盤速度比例（選位最高檔是上限）
+            if pa_ is not None and _BWP is not None and (getattr(_BWP, 'SPEED_ON', False) or getattr(_BWP, '_RL4', None) is not None):   # 12/18 rl_4 抓取決策   # 12/16 RL_SPEED：抓取點／抓取線速度裁到 RL 底盤速度比例（選位最高檔是上限）
                 pa_ = _BWP.speed_packet(pa_)
             if pa_ is not None and mode == 'pass' and pa_.get('kind', 'cyl') == 'cyl':   # 取物：監督送取物封包 ⇒ 同一拍換取物控制器（同一 mpc、承接狀態，不停車）
                 import door_pick_ctrl as _PK

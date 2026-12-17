@@ -63,6 +63,7 @@ BIN = os.environ.get('D2_BIN', '0') == '1'                            # Howard 1
 BIN_QD = float(os.environ.get('D2_BIN_QD', '0.8'))                    # 放盒關節空間移動峰速上限（rad/s；最小急動峰速 1.875×）
 BIN_STOW_QD = float(os.environ.get('D2_BIN_STOW_QD', '0'))             # 12/17 分階段速度檢查：放盒後收臂（BIN_STOW）關節峰速另設；0＝同 BIN_QD（原行為）
 BIN_STOW_V = float(os.environ.get('D2_BIN_STOW_V', '0'))               # 12/17 同上：收臂中底盤速度框另設；0＝同 BIN_V（原行為）
+PHASE_HOOK = None                                                      # 12/18 rl_4：放盒／收臂開始時的速度決策（b_weight.rl4_phase.phase_hook）；None＝原行為
 JBLEND = os.environ.get('PICK_JBLEND', '1') == '1'                   # Howard 11/24「motm 超卡、會震盪」：照導航夾圓柱的手臂展開改關節空間內插（收臂→選位抓取解），TCP 參考＝內插構型掛在預測底盤上的 FK，後段才併到世界固定抓取線；同時給關節姿態引導（原卡氏內插＋無姿態引導 ⇒ 替身與 Isaac 都 ±1 rad/s 來回打滿、約 1 Hz）
 JB_G0 = float(os.environ.get('PICK_JB_G0', '0.55'))                    # β 超過此值後才開始由關節內插 FK 併到世界抓取線
 JB_WQ = float(os.environ.get('PICK_JB_WQ', '2.0'))
@@ -670,6 +671,8 @@ class TablePickCtrl(P.DoorPassCtrl):
     def _bin_start(self, q, ph):
         self.q_b0 = np.asarray(q[3:], float).copy()
         self.bin_target = RBIN.q_place()[0] if ph == 'BIN_MOVE' else P.Q_STOW
+        if PHASE_HOOK is not None:                                    # 12/18 rl_4：依該段手臂位移決定本段速度（改模組 BIN_*）
+            PHASE_HOOK(self, ph, float(np.abs(self.bin_target - self.q_b0).max()))
         qd_ = BIN_STOW_QD if (ph == 'BIN_STOW' and BIN_STOW_QD > 0) else BIN_QD
         self.T_bm = 1.875 * float(np.abs(self.bin_target - self.q_b0).max()) / qd_ + 0.5
         self._goto(ph, T=round(self.T_bm, 2), q_target=[round(float(x), 4) for x in self.bin_target])
