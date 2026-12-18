@@ -12,7 +12,7 @@ for i in $(seq 15); do n=$(pgrep -fc "$PAT" || true); [ "$n" = "0" ] && break; s
 [ "$n" = "0" ] || { echo "已有相關節點在跑（$n）⇒ 拒跑"; exit 99; }
 PIDS=()
 cleanup(){ for p in "${PIDS[@]}"; do kill -INT -- "-$p" 2>/dev/null; done; sleep 5; for p in "${PIDS[@]}"; do kill -KILL -- "-$p" 2>/dev/null; done; }
-trap cleanup EXIT
+trap cleanup EXIT; trap "exit 143" TERM INT HUP                   # 12/18：收到 TERM（kill_all／看門狗）也跑 cleanup，避免 door_leaf_scan_mask 等自成行程群組的子程序變孤兒
 PYS="env -u VIRTUAL_ENV PATH=/usr/local/bin:/usr/bin:/bin /usr/bin/python3"
 export D2_RTF="${D2_RTF:-0.3}" B_RTF="${D2_RTF:-0.3}" B_SWEEP_S="${B_SWEEP_S:-0.030}" B_POOL_N="${B_POOL_N:-2}" B_POOL_N_PL="${B_POOL_N_PL:-2}" B_PLANNER_CPUS="${B_PLANNER_CPUS:-4,12}"
 export D2_PLANT=isaac D2_LENIENT=0 B_APP_HO=1 B_DEADLINE_MS="${B_DEADLINE_MS:-150}" AHEAD_DIAG_DEADLINE_MS="${AHEAD_DIAG_DEADLINE_MS:-150}" CAND_STREAM="${CAND_STREAM:-0}"   # 介面替身核對：與 run_d2_isaac.sh 同設定（不寬鬆）
