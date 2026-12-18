@@ -328,7 +328,7 @@ def main():
         tag = tag_of(s, k, r)
         if tag in done:
             continue
-        if s in base_fail:                                            # 12/16：該情境原權重第一趟就失敗 ⇒ 情境本身不可行，其餘組合不跑
+        if s in base_fail and '--no-base-skip' not in sys.argv:       # 12/19 --no-base-skip：基準組失敗本身是結果（行人情境 F 淨空中止），其餘組照跑。12/16：該情境原權重第一趟就失敗 ⇒ 情境本身不可行，其餘組合不跑
             print('skip %s（%s 原權重失敗）' % (tag, s), flush=True)
             continue
         t_ = time.time()
