@@ -29,7 +29,7 @@ OBS, ACT = 10, 1                                                        # rl4_ph
 SAC.OBS, SAC.ACT = OBS, ACT
 PH = ('grasp', 'bin', 'stow')
 DEF = dict(hidden=64, lr=3e-4, gamma=1.0, tau=0.01, batch=128, ups_per_ep=40, warmup=24, init_std=0.5, target_entropy=-1.0,
-           reward_scale=10.0, init_alpha=0.05, alpha_lr=1e-3, FAIL_PEN=1.5, seed=0, ref={})
+           reward_scale=10.0, init_alpha=0.05, alpha_lr=1e-3, FAIL_PEN=1.5, seed=0, ref={}, D_SAFE=0.30, PEN_SAFE=0.5, PEN_RT=0.2)
 
 
 def phase_cost(tag, ref=None):
@@ -112,6 +112,11 @@ def rewards(L, tag, sc, ref, cf):
                 r[i] -= 0.2 * (float(sc['close_ep_mm']) / ref['e_F'] - 1.0)
     if not sc.get('ok'):
         r[-1] -= cf['FAIL_PEN']
+    if sc.get('walker_dmin') is not None and float(sc['walker_dmin']) < cf['D_SAFE']:   # 12/18 第二階段：與評分同式的行人淨空與即時性扣分（放最後一個決策；γ＝1 前面的決策都看得到）
+        r[-1] -= cf['PEN_SAFE']
+    tk = sc.get('ticks') or {}
+    if tk.get('n'):
+        r[-1] -= cf['PEN_RT'] * 100.0 * float(tk['over50']) / float(tk['n'])
     return r, pc
 
 

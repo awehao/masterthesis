@@ -41,6 +41,9 @@ def ctx_env(cf, key):
     import scenario_panel as SPN
     if key in cf['extra_ctx']:
         c = dict(cf['extra_ctx'][key])
+        t0 = c.pop('_t0', None)                                       # 12/18 第二階段：行人時間偏移均勻抽（[lo, hi]）
+        if t0:
+            c['D2_WALKER_T0'] = round(float(np.random.default_rng().uniform(*t0)), 1)
         return c.pop('loc'), {k: str(v) for k, v in c.items()}
     return key, {k: str(v) for k, v in SPN.PLACE_SCEN[key]['env'].items()}
 
@@ -72,7 +75,7 @@ def main():
     epf = os.path.join(d, 'episodes.jsonl')
     done = [json.loads(l_) for l_ in open(epf)] if os.path.exists(epf) else []
     rng = np.random.default_rng(int(cf['seed']) + len(done))
-    keys = list(cf['train_ctx']) + list(cf['extra_ctx'].keys())
+    keys = list(cf['train_ctx']) + [k for k in cf['extra_ctx'] if not k.startswith('eval_')]   # eval_ 開頭的情境只用在評估
     k = len(done)
     while k < n_ep:
         tag = '%s_e%04d' % (cf['tag_prefix'], k)
@@ -85,7 +88,11 @@ def main():
             kind, key = 'train', keys[int(rng.integers(len(keys)))]
         loc, env = ctx_env(cf, key)
         env.update(B_W=F_W, RL4='1', RL4_LOG=os.path.join(d, 'logs', tag), RL4_POLICY=os.path.join(d, 'policy.npz'), RL4_SEED=str(int(cf['seed']) + k),
-                   RL4_RANGE=cf['range'], PICK_V_AUTO='1', PICK_V_AUTO_LIST='0.10,0.12,0.15', **{kk: str(v) for kk, v in cf['extra_env'].items()})
+                   RL4_RANGE=cf['range'], **{kk: str(v) for kk, v in cf['extra_env'].items()})
+        if cf.get('grasp', 'rl') == 'off':                            # 12/18 第二階段：抓取固定原 F 選位＋原速（審查 g0 設定），RL 只管放盒／收臂
+            env['RL4_GRASP'] = 'off'
+        else:
+            env.update(PICK_V_AUTO='1', PICK_V_AUTO_LIST='0.10,0.12,0.15', RL4_GRASP=cf.get('grasp', 'rl'))
         if kind in ('eval', 'zero'):
             env['RL4_DET'] = '1'
         if kind == 'zero':
@@ -95,7 +102,7 @@ def main():
         sp = os.path.join(d, 'scores', tag + '.json')
         json.dump(sc, open(sp, 'w'), ensure_ascii=False, indent=1, default=str)
         tr = train_step(d, tag, loc, sp) if kind == 'train' else dict(note='not_trained')
-        rec = dict(k=k, tag=tag, kind=kind, ctx=key, loc=loc, ok=sc.get('ok'), T=sc.get('T_seg'), why=sc.get('why'), jb=sc.get('jerk_base_rms'), ja=sc.get('jerk_arm_rms'),
+        rec = dict(k=k, tag=tag, kind=kind, ctx=key, loc=loc, t0=env.get('D2_WALKER_T0'), ok=sc.get('ok'), T=sc.get('T_seg'), why=sc.get('why'), jb=sc.get('jerk_base_rms'), ja=sc.get('jerk_arm_rms'),
                    ep=sc.get('close_ep_mm'), wd=sc.get('walker_dmin'), mile=sc.get('mile'), train=tr)
         with open(epf, 'a') as f:
             f.write(json.dumps(rec, default=str) + '\n')
