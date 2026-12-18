@@ -59,3 +59,22 @@ with open(os.path.join(OUT, 'rl4s2_episodes.csv'), 'w', newline='') as f:
     w.writerow(['episode', 'kind', 'context', 'location', 'walker', 'walker_t0', 'ok', 'J', 'time_ratio', 'smooth_ratio', 'walker_dmin', 'f_bin', 'f_stow'])
     w.writerows(rows)
 print(len(rows), 'episodes')
+
+# 第二階段 b 最終比較逐趟（final2.csv，來自 rl_4s2b/final_analysis.json；J 只算成功趟，失敗留空）
+FA = os.path.join(R, 'final_analysis.json')
+if os.path.exists(FA):
+    fa = json.load(open(FA))
+    SC = dict(p1='茶几＋行人 t0 39', ctw='茶几種子 7＋行人', eaw='邊桌 A＋行人 t0 75', ct='茶几', ea='邊桌 A', eb='邊桌 B')
+    S2SET = dict(F='F（原速）', P6='P6（放盒＋收臂 ×1.5）', g0='g0（第一階段策略）', s2='RL（第二階段 b）', h2='h2（手寫規則）')
+    S2SHORT = dict(F='F', P6='P6', g0='g0', s2='RL', h2='h2')
+    PH = dict(grasp='抓取', bin='放盒', stow='收臂', out='出發')
+    with open(os.path.join(OUT, 'final2.csv'), 'w', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['scenario_key', 'scenario', 'walker', 'set_key', 'short', 'set', 'run', 'ok', 'J', 'T_s', 'binstow_s', 'walker_dmin_binstow', 'fail_phase'])
+        for sk, lab in SC.items():
+            for k, v in fa['scen'][sk]['sets'].items():
+                for r in v['runs']:
+                    w.writerow([sk, lab, '有' if sk in ('p1', 'ctw', 'eaw') else '無', k, S2SHORT[k], S2SET[k], r['tag'].rsplit('_', 1)[1], 1 if r['ok'] else 0,
+                                '' if r['J'] is None else r['J'], '' if r['T'] is None else round(r['T'], 2), '' if r['binstow'] is None else r['binstow'],
+                                '' if r['dmin_binstow'] is None else r['dmin_binstow'], '' if r['ok'] else PH.get(r['fail_at'], r['fail_at'] or '')])
+    print('final2 rows written')

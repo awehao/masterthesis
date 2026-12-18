@@ -76,6 +76,7 @@ for s in SC_ORDER:
         if not xs:
             continue
         Js, Jok, T, bs, dbs, fail_at = [], [], [], [], [], []
+        runs = []
         for x in xs:
             r_ = x['res']
             ph = phases(x['tag'])
@@ -101,10 +102,13 @@ for s in SC_ORDER:
             dd = [ph[q]['dmin'] for q in ('bin', 'stow') if ph.get(q, {}).get('dmin') is not None]
             if dd:
                 dbs.append(min(dd))
+            bsd = (ph['bin']['dur'] + ph['stow']['dur']) if (r_.get('ok') and ph.get('bin', {}).get('dur') is not None and ph.get('stow', {}).get('dur') is not None) else None
+            runs.append(dict(tag=x['tag'], ok=bool(r_.get('ok')), J=None if (ref is None or not r_.get('ok')) else round(float(Jok[-1]), 4), T=r_.get('T_seg'),
+                             binstow=None if bsd is None else round(bsd, 2), dmin_binstow=None if not dd else round(float(min(dd)), 3), fail_at=None if r_.get('ok') else ph.get('_last')))
         S[k] = dict(n=len(xs), ok=sum(1 for x in xs if x['res'].get('ok')), J=None if not Js else round(float(np.mean(Js)), 4),
                     J_ok=None if not Jok else round(float(np.mean(Jok)), 4), T_ok=None if not T else round(float(np.mean(T)), 2),
                     binstow_s=None if not bs else round(float(np.mean(bs)), 2), dmin_binstow=None if not dbs else round(float(min(dbs)), 3),
-                    fail_at=fail_at, tags=[x['tag'] for x in xs])
+                    fail_at=fail_at, tags=[x['tag'] for x in xs], runs=runs)
     res['scen'][s] = dict(ref_T=None if ref is None else round(float(ref['T_seg']), 2), sets=S)
 if len(sys.argv) > 1:
     json.dump(res, open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
