@@ -40,6 +40,10 @@ def _parse_range(s):
 
 RANGE = _parse_range(os.environ.get('RL4_RANGE', ''))
 GRASP_MODE = os.environ.get('RL4_GRASP', 'rl')
+# 12/18 第二階段 b：狀態只看行人（排除家具 static、速度 <0.1 m/s 的障礙物），預測窗 RL4_OBS_H 秒（預設 8，涵蓋放盒＋收臂）；
+# 三個欄位改成 行人目前距離（≤5 m）／預測窗內最近距離（≤2.5 m）／到最近的時間（÷窗長）。預設 'all'＝原本（最近障礙物、3 s）。
+OBS_MODE = os.environ.get('RL4_OBS', 'all')
+OBS_H = float(os.environ.get('RL4_OBS_H', '8.0'))
 
 
 def factor(ph, a):
@@ -106,6 +110,23 @@ def observe(X_now, xi_prev, obstacles):
         xp = np.asarray(xi_prev, float)
         c, s_ = math.cos(th), math.sin(th)
         vw = np.array([c * xp[0] - s_ * xp[1], s_ * xp[0] + c * xp[1]])
+        if OBS_MODE == 'walker':
+            dw, dca, tca = 5.0, 5.0, OBS_H
+            for o in obstacles or []:
+                vo = np.array([float(o.get('vx', 0.0)), float(o.get('vy', 0.0))])
+                if o.get('static') or float(np.hypot(*vo)) < 0.1:
+                    continue
+                rel = np.array([float(o['x']) - p[0], float(o['y']) - p[1]])
+                r = float(o.get('radius', 0.0))
+                rv = vo - vw
+                vv = float(rv @ rv)
+                t_ = 0.0 if vv < 1e-9 else min(max(-float(rel @ rv) / vv, 0.0), OBS_H)
+                dw = min(dw, float(np.linalg.norm(rel)) - r)
+                dp = float(np.linalg.norm(rel + rv * t_)) - r
+                if dp < dca:
+                    dca, tca = dp, t_
+            ST.obs = dict(v=float(np.hypot(xp[0], xp[1])), dmin=dw, dpred=dca, ttc=tca)
+            return
         dmin, dpred, ttc = 5.0, 5.0, 5.0
         for o in obstacles or []:
             rel = np.array([float(o['x']) - p[0], float(o['y']) - p[1]])
@@ -127,7 +148,10 @@ def observe(X_now, xi_prev, obstacles):
 
 def features(ph, dq=0.0, vsel=0.0):
     o = ST.obs
-    f = [1.0 if ph == x else 0.0 for x in PHASES] + [dq / 3.0, o['v'] / 0.3, min(o['dmin'], 2.5) / 2.0, min(o['dpred'], 2.5) / 2.0, o['ttc'] / 5.0, vsel, 1.0]
+    if OBS_MODE == 'walker':
+        f = [1.0 if ph == x else 0.0 for x in PHASES] + [dq / 3.0, o['v'] / 0.3, min(o['dmin'], 5.0) / 4.0, min(o['dpred'], 2.5) / 2.0, o['ttc'] / OBS_H, vsel, 1.0]
+    else:
+        f = [1.0 if ph == x else 0.0 for x in PHASES] + [dq / 3.0, o['v'] / 0.3, min(o['dmin'], 2.5) / 2.0, min(o['dpred'], 2.5) / 2.0, o['ttc'] / 5.0, vsel, 1.0]
     return np.clip(np.nan_to_num(np.asarray(f, float), nan=0.0, posinf=5.0, neginf=-5.0), -5.0, 5.0)
 
 

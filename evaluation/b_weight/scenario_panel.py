@@ -118,8 +118,9 @@ PANEL['g0'] = dict(F, _env=dict(_R4G, RL4_GRASP='off', RL4_POLICY=os.path.join(_
 PANEL['g1'] = dict(F, _env=dict(_R4E, RL4_GRASP='f', RL4_POLICY=os.path.join(_R4D, 'policy_final_v99.npz'), RL4_LOG=os.path.join(_R4D, 'final_logs', 'g1')))
 # 12/18 rl_4 第二階段（行人情境訓練）：凍結 rl_4s2 最終策略，抓取同 g0（原選位原速），RL 只決定放盒／收臂。
 # 行人情境：p1／eaw 在訓練分布內（ct、ea 位置＋t0 35–80），ctw 換圓柱種子 7（訓練沒有），ebw 是沒訓練的位置（t0 60 由無行人軌跡離線估計：出發／抓取 >1.8 m、放盒 0.73、收臂 0.68 m）
-_R4S2 = os.path.join(os.path.dirname(_R4D), 'rl_4s2')
-PANEL['s2'] = dict(F, _env=dict(_R4G, RL4_GRASP='off', RL4_POLICY=os.path.join(_R4S2, 'policy_final.npz'), RL4_LOG=os.path.join(_R4S2, 'final_logs', 's2')))
+# 12/18 19:30 改用 rl_4s2b（狀態只看行人、預測 8 s；rl_4s2 狀態看不到行人已停）
+_R4S2 = os.path.join(os.path.dirname(_R4D), 'rl_4s2b')
+PANEL['s2'] = dict(F, _env=dict(_R4G, RL4_GRASP='off', RL4_OBS='walker', RL4_OBS_H=8, RL4_POLICY=os.path.join(_R4S2, 'policy_final.npz'), RL4_LOG=os.path.join(_R4S2, 'final_logs', 's2')))
 W_SCEN = dict(p1=FINAL_SCEN['p1'], ctw=FINAL_SCEN['ctw'], eaw=FINAL_SCEN['eaw'],
               ebw=dict(zh='邊桌 B＋行人偏移 60（未訓練位置）', env=dict({k: v for k, v in PLACE_SCEN['eb']['env'].items() if k != 'D2_WALKERS'}, D2_WALKER_T0=60)))
 # 12/18 開門段分階段速度（原權重 O；F 在開門段 0/6）：放開門把後收臂 PASS_STOW_V／QD 0.15／0.6 → ×1.5；穿門 PASS_DOOR_V／PASS_NEAR_V 0.15／0.12 → ×1.5。收尾點 pick_phase（取物控制器第一個事件：含放手、收臂、穿門、開到茶几；本流程沒有 pass_done）
