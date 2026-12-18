@@ -10,7 +10,8 @@
 狀態（OBS_DIM＝10）：階段 one-hot(3)、該段手臂最大關節位移、底盤速度、最近動態障礙物距離（現在、3 s 等速預測最小）、碰面時間、
   抓取可行最高檔餘裕、偏置。障礙物由 weights 包裝的每次外層求解 observe() 更新。
 開關：RL4=1。RL4_POLICY＝策略檔（不存在＝探索用 tanh(N(0, RL4_EXPLORE_STD))）；RL4_LOG＝記錄前綴（<前綴>.<pid>.jsonl，每決策一行）；
-  RL4_DET=1 取均值；RL4_SEED；RL4_RANGE＝'grasp=lo,hi;bin=lo,hi;stow=lo,hi'。沒設 RL4＝不匯入、行為不變。"""
+  RL4_DET=1 取均值；RL4_SEED；RL4_RANGE＝'grasp=lo,hi;bin=lo,hi;stow=lo,hi'。沒設 RL4＝不匯入、行為不變。
+  RL4_GRASP（12/18 第二份審查）：rl＝抓取由 RL 決策（預設）；f＝不決策、抓取速度固定 F（≤ 選位可行檔）；off＝不碰取物封包（配合 PICK_V_AUTO=0 ⇒ 原選位＋原速）。"""
 import json
 import math
 import os
@@ -38,6 +39,7 @@ def _parse_range(s):
 
 
 RANGE = _parse_range(os.environ.get('RL4_RANGE', ''))
+GRASP_MODE = os.environ.get('RL4_GRASP', 'rl')
 
 
 def factor(ph, a):
@@ -164,8 +166,10 @@ def grasp_packet(pa):
     fl = pa.get('flow')
     if not isinstance(fl, dict) or fl.get('v_cap') is None:
         return pa
+    if GRASP_MODE == 'off':
+        return pa
     v_sel = float(fl['v_cap'])
-    f = decide('grasp', vsel=v_sel / F_VAL['grasp']['v'] - 1.0, extra=dict(v_sel=round(v_sel, 4)))
+    f = 1.0 if GRASP_MODE == 'f' else decide('grasp', vsel=v_sel / F_VAL['grasp']['v'] - 1.0, extra=dict(v_sel=round(v_sel, 4)))
     vmax = F_VAL['grasp']['v'] * f
     for k in ('v_cap', 'v_line'):
         if fl.get(k) is not None:
