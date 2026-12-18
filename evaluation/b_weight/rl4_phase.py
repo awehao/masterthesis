@@ -44,6 +44,11 @@ GRASP_MODE = os.environ.get('RL4_GRASP', 'rl')
 # 三個欄位改成 行人目前距離（≤5 m）／預測窗內最近距離（≤2.5 m）／到最近的時間（÷窗長）。預設 'all'＝原本（最近障礙物、3 s）。
 OBS_MODE = os.environ.get('RL4_OBS', 'all')
 OBS_H = float(os.environ.get('RL4_OBS_H', '8.0'))
+# 12/18 手寫規則對照（不經策略）：'bin=1.0,1.15,1.5;stow=0.5,0.9,1.8' ＝ 該段開始時行人預測最近距離（RL4_OBS=walker 的 dpred，m）< 門檻 ⇒ 慢倍率，否則快倍率。預設空＝用策略。
+RULE = {}
+for _it in filter(None, os.environ.get('RL4_RULE', '').split(';')):
+    _k, _v = _it.split('=')
+    RULE[_k.strip()] = tuple(float(x) for x in _v.split(','))
 
 
 def factor(ph, a):
@@ -157,6 +162,14 @@ def features(ph, dq=0.0, vsel=0.0):
 
 def decide(ph, dq=0.0, vsel=0.0, extra=None):
     s = features(ph, dq, vsel)
+    if ph in RULE:
+        thr, f_slow, f_fast = RULE[ph]
+        f = f_slow if ST.obs['dpred'] < thr else f_fast
+        ST.dec[ph] = f
+        ST.log(dict(k=ST.k, ph=ph, w=round(time.time(), 3), pol='rule', s=[round(float(x), 5) for x in s], a=[0.0], a_mean=[0.0], f=round(f, 4),
+                    extra=dict(rule=list(RULE[ph]), dpred=round(float(ST.obs['dpred']), 3))))
+        ST.k += 1
+        return f
     a, a_mean = ST.policy().act(s)
     f = factor(ph, a[0])
     ST.dec[ph] = f
