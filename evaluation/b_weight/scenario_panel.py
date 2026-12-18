@@ -107,13 +107,19 @@ PANEL.update({k: dict(F, _env=_phase_env(*v)) for k, v in PHASE_SET.items()})
 # 12/18 收臂上限：放盒固定 ×1.5（P6），收臂關節速度 ×2／×2.5／×3（1.6／2.0／2.4 rad/s，Lite 6 上限 3.0），收臂底盤框同 ×1.5（0.225）
 for _k, _qd in (('S20', 1.6), ('S25', 2.0), ('S30', 2.4)):
     PANEL[_k] = dict(F, _env=dict(D2_BIN_V=0.225, D2_BIN_QD=1.2, D2_BIN_STOW_V=0.225, D2_BIN_STOW_QD=_qd))
+# 12/18 rl_4 最終比較：RL4-zero（新版選位、動作 0）與 RL4（凍結策略 v99，確定性）；F／P6 沿用 phase_1 紀錄
+_R4D = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '後續研究', 'B_學習式權重', 'rl_4')
+_R4E = dict(RL4=1, RL4_DET=1, PICK_V_AUTO=1, PICK_V_AUTO_LIST='0.10,0.12,0.15', RL4_RANGE='grasp=0.75,1.5;bin=0.75,1.5;stow=0.75,2.0')
+PANEL['z'] = dict(F, _env=dict(_R4E, RL4_POLICY=os.path.join(_R4D, 'no_policy.npz'), RL4_LOG=os.path.join(_R4D, 'final_logs', 'z')))
+PANEL['r4'] = dict(F, _env=dict(_R4E, RL4_POLICY=os.path.join(_R4D, 'policy_final_v99.npz'), RL4_LOG=os.path.join(_R4D, 'final_logs', 'r4')))
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
             place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
             speed=dict(scen=SPEED_SCEN, prefix='sps1', script='run_seg.sh', base_env={}, panel=('F', 's15', 's20', 'shw', 'vmax'), ref='F', rep2=('vmax',)),
             final=dict(scen=FINAL_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'vmax', 'rl'), ref='F', reps=3),
             phase=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'), ref='F', reps=3),
-            stowmax=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'S20', 'S25', 'S30'), ref='F', reps=3))   # F／P6 沿用 phase_1 紀錄（同標籤）
+            stowmax=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'S20', 'S25', 'S30'), ref='F', reps=3),
+            rl4final=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'z', 'r4'), ref='F', reps=3))   # F／P6 沿用 phase_1 紀錄（同標籤）
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
 SCEN = T['scen']
