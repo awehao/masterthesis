@@ -116,6 +116,12 @@ PANEL['r4'] = dict(F, _env=dict(_R4E, RL4_POLICY=os.path.join(_R4D, 'policy_fina
 _R4G = {k: v for k, v in _R4E.items() if k not in ('PICK_V_AUTO', 'PICK_V_AUTO_LIST')}
 PANEL['g0'] = dict(F, _env=dict(_R4G, RL4_GRASP='off', RL4_POLICY=os.path.join(_R4D, 'policy_final_v99.npz'), RL4_LOG=os.path.join(_R4D, 'final_logs', 'g0')))
 PANEL['g1'] = dict(F, _env=dict(_R4E, RL4_GRASP='f', RL4_POLICY=os.path.join(_R4D, 'policy_final_v99.npz'), RL4_LOG=os.path.join(_R4D, 'final_logs', 'g1')))
+# 12/18 rl_4 第二階段（行人情境訓練）：凍結 rl_4s2 最終策略，抓取同 g0（原選位原速），RL 只決定放盒／收臂。
+# 行人情境：p1／eaw 在訓練分布內（ct、ea 位置＋t0 35–80），ctw 換圓柱種子 7（訓練沒有），ebw 是沒訓練的位置（t0 60 由無行人軌跡離線估計：出發／抓取 >1.8 m、放盒 0.73、收臂 0.68 m）
+_R4S2 = os.path.join(os.path.dirname(_R4D), 'rl_4s2')
+PANEL['s2'] = dict(F, _env=dict(_R4G, RL4_GRASP='off', RL4_POLICY=os.path.join(_R4S2, 'policy_final.npz'), RL4_LOG=os.path.join(_R4S2, 'final_logs', 's2')))
+W_SCEN = dict(p1=FINAL_SCEN['p1'], ctw=FINAL_SCEN['ctw'], eaw=FINAL_SCEN['eaw'],
+              ebw=dict(zh='邊桌 B＋行人偏移 60（未訓練位置）', env=dict({k: v for k, v in PLACE_SCEN['eb']['env'].items() if k != 'D2_WALKERS'}, D2_WALKER_T0=60)))
 # 12/18 開門段分階段速度（原權重 O；F 在開門段 0/6）：放開門把後收臂 PASS_STOW_V／QD 0.15／0.6 → ×1.5；穿門 PASS_DOOR_V／PASS_NEAR_V 0.15／0.12 → ×1.5。收尾點 pick_phase（取物控制器第一個事件：含放手、收臂、穿門、開到茶几；本流程沒有 pass_done）
 _O = dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0)
 PANEL['DS'] = dict(_O, _env=dict(PASS_STOW_V=0.225, PASS_STOW_QD=0.9))
@@ -130,6 +136,8 @@ TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}
             stowmax=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'S20', 'S25', 'S30'), ref='F', reps=3),
             rl4final=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'z', 'r4'), ref='F', reps=3),
             rl4final2=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'z', 'r4', 'g0', 'g1'), ref='F', reps=3),
+            rl4s2w=dict(scen=W_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2'), ref='F', reps=3),   # F 沿用 rl_3 最終比較（spf1 同標籤）
+            rl4s2n=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2'), ref='F', reps=3),  # F／P6／g0 沿用，只跑 s2
             doorspeed=dict(scen=dict(n=DOOR_SCEN['n'], w=DOOR_SCEN['w']), prefix='spds2', script='run_stub.sh', base_env=dict(D2_END_AT='pick_phase'), panel=('O', 'DS', 'DP', 'DSP'), ref='O', reps=3))   # F／P6 沿用 phase_1 紀錄（同標籤）
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
