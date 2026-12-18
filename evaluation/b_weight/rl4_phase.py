@@ -99,6 +99,7 @@ class _State:
             return
         if self.fh is None or self.pid != os.getpid():
             self.pid = os.getpid()
+            os.makedirs(os.path.dirname(pre) or '.', exist_ok=True)   # 12/19 最終比較 rl_4s2b/final_logs 不存在 ⇒ 開檔例外讓控制器停下（spf1_p1_s2_r1）
             self.fh = open('%s.%d.jsonl' % (pre, self.pid), 'a', buffering=1)
         self.fh.write(json.dumps(rec) + '\n')
 
