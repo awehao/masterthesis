@@ -53,67 +53,73 @@ def phases(tag):
     return out
 
 
-rows = []
-for p in PANELS:
-    f = os.path.join(B, p, 'runs.jsonl')
-    if os.path.exists(f):
-        rows += [json.loads(l) for l in open(f)]
-by = {}
-for r in rows:
-    if r['tag'] in INVALID:
-        continue
-    by.setdefault((r['s'], r['k']), []).append(r)
-res = dict(invalid=INVALID, scen={})
-for s in SC_ORDER:
-    fs = [x['res'] for x in by.get((s, 'F'), []) if x['res'].get('ok')]
-    ref = None
-    if fs:
-        ref = dict(T_seg=np.mean([x['T_seg'] for x in fs]), jerk_base_rms=np.mean([x['jerk_base_rms'] for x in fs]), jerk_arm_rms=np.mean([x['jerk_arm_rms'] for x in fs]),
-                   close_ep_mm=np.mean([x['close_ep_mm'] for x in fs if x.get('close_ep_mm')] or [1.0]))
-    S = {}
-    for k in SETS:
-        xs = by.get((s, k), [])
-        if not xs:
+
+def main():
+    rows = []
+    for p in PANELS:
+        f = os.path.join(B, p, 'runs.jsonl')
+        if os.path.exists(f):
+            rows += [json.loads(l) for l in open(f)]
+    by = {}
+    for r in rows:
+        if r['tag'] in INVALID:
             continue
-        Js, Jok, T, bs, dbs, fail_at = [], [], [], [], [], []
-        runs = []
-        for x in xs:
-            r_ = x['res']
-            ph = phases(x['tag'])
-            if ref is not None:
+        by.setdefault((r['s'], r['k']), []).append(r)
+    res = dict(invalid=INVALID, scen={})
+    for s in SC_ORDER:
+        fs = [x['res'] for x in by.get((s, 'F'), []) if x['res'].get('ok')]
+        ref = None
+        if fs:
+            ref = dict(T_seg=np.mean([x['T_seg'] for x in fs]), jerk_base_rms=np.mean([x['jerk_base_rms'] for x in fs]), jerk_arm_rms=np.mean([x['jerk_arm_rms'] for x in fs]),
+                       close_ep_mm=np.mean([x['close_ep_mm'] for x in fs if x.get('close_ep_mm')] or [1.0]))
+        S = {}
+        for k in SETS:
+            xs = by.get((s, k), [])
+            if not xs:
+                continue
+            Js, Jok, T, bs, dbs, fail_at = [], [], [], [], [], []
+            runs = []
+            for x in xs:
+                r_ = x['res']
+                ph = phases(x['tag'])
+                if ref is not None:
+                    if r_.get('ok'):
+                        j = r_['T_seg'] / ref['T_seg'] + 0.3 * 0.5 * (r_['jerk_base_rms'] / ref['jerk_base_rms'] + r_['jerk_arm_rms'] / ref['jerk_arm_rms']) \
+                            + 0.2 * (r_.get('close_ep_mm') or ref['close_ep_mm']) / ref['close_ep_mm']
+                        if r_.get('walker_dmin') is not None and r_['walker_dmin'] < 0.30:
+                            j += 0.5
+                        tk = r_.get('ticks') or {}
+                        if tk.get('n'):
+                            j += 0.2 * 100.0 * tk['over50'] / tk['n']
+                        Jok.append(j)
+                    else:
+                        j = 3.0
+                    Js.append(j)
                 if r_.get('ok'):
-                    j = r_['T_seg'] / ref['T_seg'] + 0.3 * 0.5 * (r_['jerk_base_rms'] / ref['jerk_base_rms'] + r_['jerk_arm_rms'] / ref['jerk_arm_rms']) \
-                        + 0.2 * (r_.get('close_ep_mm') or ref['close_ep_mm']) / ref['close_ep_mm']
-                    if r_.get('walker_dmin') is not None and r_['walker_dmin'] < 0.30:
-                        j += 0.5
-                    tk = r_.get('ticks') or {}
-                    if tk.get('n'):
-                        j += 0.2 * 100.0 * tk['over50'] / tk['n']
-                    Jok.append(j)
+                    T.append(r_['T_seg'])
+                    if ph.get('bin', {}).get('dur') is not None and ph.get('stow', {}).get('dur') is not None:
+                        bs.append(ph['bin']['dur'] + ph['stow']['dur'])
                 else:
-                    j = 3.0
-                Js.append(j)
-            if r_.get('ok'):
-                T.append(r_['T_seg'])
-                if ph.get('bin', {}).get('dur') is not None and ph.get('stow', {}).get('dur') is not None:
-                    bs.append(ph['bin']['dur'] + ph['stow']['dur'])
-            else:
-                fail_at.append(ph.get('_last'))
-            dd = [ph[q]['dmin'] for q in ('bin', 'stow') if ph.get(q, {}).get('dmin') is not None]
-            if dd:
-                dbs.append(min(dd))
-            bsd = (ph['bin']['dur'] + ph['stow']['dur']) if (r_.get('ok') and ph.get('bin', {}).get('dur') is not None and ph.get('stow', {}).get('dur') is not None) else None
-            runs.append(dict(tag=x['tag'], ok=bool(r_.get('ok')), J=None if (ref is None or not r_.get('ok')) else round(float(Jok[-1]), 4), T=r_.get('T_seg'),
-                             binstow=None if bsd is None else round(bsd, 2), dmin_binstow=None if not dd else round(float(min(dd)), 3), fail_at=None if r_.get('ok') else ph.get('_last')))
-        S[k] = dict(n=len(xs), ok=sum(1 for x in xs if x['res'].get('ok')), J=None if not Js else round(float(np.mean(Js)), 4),
-                    J_ok=None if not Jok else round(float(np.mean(Jok)), 4), T_ok=None if not T else round(float(np.mean(T)), 2),
-                    binstow_s=None if not bs else round(float(np.mean(bs)), 2), dmin_binstow=None if not dbs else round(float(min(dbs)), 3),
-                    fail_at=fail_at, tags=[x['tag'] for x in xs], runs=runs)
-    res['scen'][s] = dict(ref_T=None if ref is None else round(float(ref['T_seg']), 2), sets=S)
-if len(sys.argv) > 1:
-    json.dump(res, open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
-print('排除：', INVALID)
-print('%-4s %-3s %5s %6s %6s %6s %6s %7s %s' % ('情境', '組', '成功', 'J', 'J成功', 'T', '盒+臂s', '盒臂dmin', '失敗段'))
-for s, v in res['scen'].items():
-    for k, x in v['sets'].items():
-        print('%-5s %-3s %2d/%-2d %6s %6s %6s %6s %7s %s' % (s, k, x['ok'], x['n'], x['J'], x['J_ok'], x['T_ok'], x['binstow_s'], x['dmin_binstow'], ','.join(str(a) for a in x['fail_at'])))
+                    fail_at.append(ph.get('_last'))
+                dd = [ph[q]['dmin'] for q in ('bin', 'stow') if ph.get(q, {}).get('dmin') is not None]
+                if dd:
+                    dbs.append(min(dd))
+                bsd = (ph['bin']['dur'] + ph['stow']['dur']) if (r_.get('ok') and ph.get('bin', {}).get('dur') is not None and ph.get('stow', {}).get('dur') is not None) else None
+                runs.append(dict(tag=x['tag'], ok=bool(r_.get('ok')), J=None if (ref is None or not r_.get('ok')) else round(float(Jok[-1]), 4), T=r_.get('T_seg'),
+                                 binstow=None if bsd is None else round(bsd, 2), dmin_binstow=None if not dd else round(float(min(dd)), 3), fail_at=None if r_.get('ok') else ph.get('_last')))
+            S[k] = dict(n=len(xs), ok=sum(1 for x in xs if x['res'].get('ok')), J=None if not Js else round(float(np.mean(Js)), 4),
+                        J_ok=None if not Jok else round(float(np.mean(Jok)), 4), T_ok=None if not T else round(float(np.mean(T)), 2),
+                        binstow_s=None if not bs else round(float(np.mean(bs)), 2), dmin_binstow=None if not dbs else round(float(min(dbs)), 3),
+                        fail_at=fail_at, tags=[x['tag'] for x in xs], runs=runs)
+        res['scen'][s] = dict(ref_T=None if ref is None else round(float(ref['T_seg']), 2), sets=S)
+    if len(sys.argv) > 1:
+        json.dump(res, open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
+    print('排除：', INVALID)
+    print('%-4s %-3s %5s %6s %6s %6s %6s %7s %s' % ('情境', '組', '成功', 'J', 'J成功', 'T', '盒+臂s', '盒臂dmin', '失敗段'))
+    for s, v in res['scen'].items():
+        for k, x in v['sets'].items():
+            print('%-5s %-3s %2d/%-2d %6s %6s %6s %6s %7s %s' % (s, k, x['ok'], x['n'], x['J'], x['J_ok'], x['T_ok'], x['binstow_s'], x['dmin_binstow'], ','.join(str(a) for a in x['fail_at'])))
+
+
+if __name__ == '__main__':
+    main()
