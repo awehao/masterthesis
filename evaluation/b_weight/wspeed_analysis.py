@@ -60,78 +60,84 @@ def phase_jerk(tag):
     return out
 
 
-rows = [json.loads(l) for l in open(os.path.join(PANEL_DIR, 'runs.jsonl'))]
-res = dict(locs={}, pooled={})
-for s in LOCS:
-    fs = [r['res'] for r in rows if r['s'] == s and r['k'] == 'F' and r['res'].get('ok')]
-    if not fs:
-        continue
-    ref = dict(T=np.mean([x['T_seg'] for x in fs]), jb=np.mean([x['jerk_base_rms'] for x in fs]), ja=np.mean([x['jerk_arm_rms'] for x in fs]),
-               e=np.mean([x.get('close_ep_mm') or 1.0 for x in fs]))
-    fph = [phase_jerk(r['tag']) for r in rows if r['s'] == s and r['k'] == 'F' and r['res'].get('ok')]
-    fph = [p for p in fph if p]
-    ref_bs = dict(jb=np.mean([p['bs']['jb'] for p in fph]), ja=np.mean([p['bs']['ja'] for p in fph]), dur=np.mean([p['bs']['dur'] for p in fph]))
-    L = {}
+
+def main():
+    rows = [json.loads(l) for l in open(os.path.join(PANEL_DIR, 'runs.jsonl'))]
+    res = dict(locs={}, pooled={})
+    for s in LOCS:
+        fs = [r['res'] for r in rows if r['s'] == s and r['k'] == 'F' and r['res'].get('ok')]
+        if not fs:
+            continue
+        ref = dict(T=np.mean([x['T_seg'] for x in fs]), jb=np.mean([x['jerk_base_rms'] for x in fs]), ja=np.mean([x['jerk_arm_rms'] for x in fs]),
+                   e=np.mean([x.get('close_ep_mm') or 1.0 for x in fs]))
+        fph = [phase_jerk(r['tag']) for r in rows if r['s'] == s and r['k'] == 'F' and r['res'].get('ok')]
+        fph = [p for p in fph if p]
+        ref_bs = dict(jb=np.mean([p['bs']['jb'] for p in fph]), ja=np.mean([p['bs']['ja'] for p in fph]), dur=np.mean([p['bs']['dur'] for p in fph]))
+        L = {}
+        for w in WS:
+            for v in VS:
+                xs = [r for r in rows if r['s'] == s and r['k'] == key(w, v)]
+                ok = [r for r in xs if r['res'].get('ok')]
+                if not xs:
+                    continue
+                Js, ts, sms, bsd, bsb, bsa = [], [], [], [], [], []
+                for r in ok:
+                    x = r['res']
+                    t = x['T_seg'] / ref['T']
+                    sm = 0.5 * (x['jerk_base_rms'] / ref['jb'] + x['jerk_arm_rms'] / ref['ja'])
+                    j = t + 0.3 * sm + 0.2 * (x.get('close_ep_mm') or ref['e']) / ref['e']
+                    tk = x.get('ticks') or {}
+                    if tk.get('n'):                                       # 同面板評分：控制拍 >50 ms 每 1% 加 0.2（無行人，淨空項不適用）
+                        j += 0.2 * 100.0 * tk['over50'] / tk['n']
+                    Js.append(j)
+                    ts.append(t)
+                    sms.append(sm)
+                    p = phase_jerk(r['tag'])
+                    if p:
+                        bsd.append(p['bs']['dur'])
+                        bsb.append(p['bs']['jb'] / ref_bs['jb'])
+                        bsa.append(p['bs']['ja'] / ref_bs['ja'])
+                m = lambda a, d=4: None if not a else round(float(np.mean(a)), d)   # noqa: E731
+                L[key(w, v)] = dict(w=w, v=v, n=len(xs), n_ok=len(ok), J=m(Js), J_sd=None if len(Js) < 2 else round(float(np.std(Js, ddof=1)), 4), Js=[round(j, 4) for j in Js],
+                                    t=m(ts), sm=m(sms), bs_dur=m(bsd, 2), bs_jb=m(bsb, 3), bs_ja=m(bsa, 3))
+        res['locs'][s] = dict(ref_T=round(float(ref['T']), 2), ref_bs_dur=round(float(ref_bs['dur']), 2), cells=L)
+
+    # 兩位置平均（兩位置都有成功趟才算）＋交互作用
     for w in WS:
         for v in VS:
-            xs = [r for r in rows if r['s'] == s and r['k'] == key(w, v)]
-            ok = [r for r in xs if r['res'].get('ok')]
-            if not xs:
-                continue
-            Js, ts, sms, bsd, bsb, bsa = [], [], [], [], [], []
-            for r in ok:
-                x = r['res']
-                t = x['T_seg'] / ref['T']
-                sm = 0.5 * (x['jerk_base_rms'] / ref['jb'] + x['jerk_arm_rms'] / ref['ja'])
-                j = t + 0.3 * sm + 0.2 * (x.get('close_ep_mm') or ref['e']) / ref['e']
-                tk = x.get('ticks') or {}
-                if tk.get('n'):                                       # 同面板評分：控制拍 >50 ms 每 1% 加 0.2（無行人，淨空項不適用）
-                    j += 0.2 * 100.0 * tk['over50'] / tk['n']
-                Js.append(j)
-                ts.append(t)
-                sms.append(sm)
-                p = phase_jerk(r['tag'])
-                if p:
-                    bsd.append(p['bs']['dur'])
-                    bsb.append(p['bs']['jb'] / ref_bs['jb'])
-                    bsa.append(p['bs']['ja'] / ref_bs['ja'])
-            m = lambda a, d=4: None if not a else round(float(np.mean(a)), d)   # noqa: E731
-            L[key(w, v)] = dict(w=w, v=v, n=len(xs), n_ok=len(ok), J=m(Js), J_sd=None if len(Js) < 2 else round(float(np.std(Js, ddof=1)), 4), Js=[round(j, 4) for j in Js],
-                                t=m(ts), sm=m(sms), bs_dur=m(bsd, 2), bs_jb=m(bsb, 3), bs_ja=m(bsa, 3))
-    res['locs'][s] = dict(ref_T=round(float(ref['T']), 2), ref_bs_dur=round(float(ref_bs['dur']), 2), cells=L)
+            k = key(w, v)
+            cs = [res['locs'][s]['cells'].get(k) for s in res['locs']]
+            if all(c and c['J'] is not None for c in cs) and cs:
+                res['pooled'][k] = dict(w=w, v=v, J=round(float(np.mean([c['J'] for c in cs])), 4), t=round(float(np.mean([c['t'] for c in cs])), 4),
+                                        sm=round(float(np.mean([c['sm'] for c in cs])), 4),
+                                        bs_jb=None if any(c['bs_jb'] is None for c in cs) else round(float(np.mean([c['bs_jb'] for c in cs])), 3),
+                                        bs_ja=None if any(c['bs_ja'] is None for c in cs) else round(float(np.mean([c['bs_ja'] for c in cs])), 3),
+                                        n_ok=sum(c['n_ok'] for c in cs), n=sum(c['n'] for c in cs))
+    P = res['pooled']
+    res['delta_vs_F'] = {w: {v: (None if key(w, v) not in P or key('F', v) not in P else round(P[key(w, v)]['J'] - P[key('F', v)]['J'], 4)) for v in VS} for w in WS if w != 'F'}
+    res['best_per_speed'] = {v: min((w for w in WS if key(w, v) in P), key=lambda w: P[key(w, v)]['J'], default=None) for v in VS}
+    # 雜訊：每格逐趟 J 的標準差（兩位置所有格平均）
+    sds = [c['J_sd'] for s in res['locs'] for c in res['locs'][s]['cells'].values() if c['J_sd'] is not None]
+    res['noise_sd_per_run'] = None if not sds else round(float(np.mean(sds)), 4)
 
-# 兩位置平均（兩位置都有成功趟才算）＋交互作用
-for w in WS:
-    for v in VS:
-        k = key(w, v)
-        cs = [res['locs'][s]['cells'].get(k) for s in res['locs']]
-        if all(c and c['J'] is not None for c in cs) and cs:
-            res['pooled'][k] = dict(w=w, v=v, J=round(float(np.mean([c['J'] for c in cs])), 4), t=round(float(np.mean([c['t'] for c in cs])), 4),
-                                    sm=round(float(np.mean([c['sm'] for c in cs])), 4),
-                                    bs_jb=None if any(c['bs_jb'] is None for c in cs) else round(float(np.mean([c['bs_jb'] for c in cs])), 3),
-                                    bs_ja=None if any(c['bs_ja'] is None for c in cs) else round(float(np.mean([c['bs_ja'] for c in cs])), 3),
-                                    n_ok=sum(c['n_ok'] for c in cs), n=sum(c['n'] for c in cs))
-P = res['pooled']
-res['delta_vs_F'] = {w: {v: (None if key(w, v) not in P or key('F', v) not in P else round(P[key(w, v)]['J'] - P[key('F', v)]['J'], 4)) for v in VS} for w in WS if w != 'F'}
-res['best_per_speed'] = {v: min((w for w in WS if key(w, v) in P), key=lambda w: P[key(w, v)]['J'], default=None) for v in VS}
-# 雜訊：每格逐趟 J 的標準差（兩位置所有格平均）
-sds = [c['J_sd'] for s in res['locs'] for c in res['locs'][s]['cells'].values() if c['J_sd'] is not None]
-res['noise_sd_per_run'] = None if not sds else round(float(np.mean(sds)), 4)
-
-for s, Ls in res['locs'].items():
-    print(f"== {s}（F 整段 {Ls['ref_T']} s；F 放盒＋收臂 {Ls['ref_bs_dur']} s）  J±sd [成功/趟]｜時間比｜平順比｜放盒收臂段 秒／底盤 jerk 比／手臂 jerk 比")
+    for s, Ls in res['locs'].items():
+        print(f"== {s}（F 整段 {Ls['ref_T']} s；F 放盒＋收臂 {Ls['ref_bs_dur']} s）  J±sd [成功/趟]｜時間比｜平順比｜放盒收臂段 秒／底盤 jerk 比／手臂 jerk 比")
+        for w in WS:
+            for v in VS:
+                c = Ls['cells'].get(key(w, v))
+                if not c:
+                    continue
+                sd = '' if c['J_sd'] is None else '±%.3f' % c['J_sd']
+                print(f"  {w:<3} ×{VX[v]:<5} J {c['J']}{sd} [{c['n_ok']}/{c['n']}] | t {c['t']} | sm {c['sm']} | 段 {c['bs_dur']} s / {c['bs_jb']} / {c['bs_ja']}")
+    print('== 兩位置平均 J（越低越好）')
+    print('權重      ' + ''.join('×%-8s' % VX[v] for v in VS))
     for w in WS:
-        for v in VS:
-            c = Ls['cells'].get(key(w, v))
-            if not c:
-                continue
-            sd = '' if c['J_sd'] is None else '±%.3f' % c['J_sd']
-            print(f"  {w:<3} ×{VX[v]:<5} J {c['J']}{sd} [{c['n_ok']}/{c['n']}] | t {c['t']} | sm {c['sm']} | 段 {c['bs_dur']} s / {c['bs_jb']} / {c['bs_ja']}")
-print('== 兩位置平均 J（越低越好）')
-print('權重      ' + ''.join('×%-8s' % VX[v] for v in VS))
-for w in WS:
-    print('%-9s ' % w + ''.join('%-9s' % ('—' if key(w, v) not in P else '%.3f' % P[key(w, v)]['J']) for v in VS))
-print('ΔJ（相對同速度 F，負＝較好）：', json.dumps(res['delta_vs_F'], ensure_ascii=False))
-print('各速度最佳權重：', res['best_per_speed'], '｜逐趟 J 標準差（平均）', res['noise_sd_per_run'])
-if len(sys.argv) > 1:
-    json.dump(res, open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
+        print('%-9s ' % w + ''.join('%-9s' % ('—' if key(w, v) not in P else '%.3f' % P[key(w, v)]['J']) for v in VS))
+    print('ΔJ（相對同速度 F，負＝較好）：', json.dumps(res['delta_vs_F'], ensure_ascii=False))
+    print('各速度最佳權重：', res['best_per_speed'], '｜逐趟 J 標準差（平均）', res['noise_sd_per_run'])
+    if len(sys.argv) > 1:
+        json.dump(res, open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
+
+
+if __name__ == '__main__':
+    main()
