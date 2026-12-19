@@ -167,7 +167,8 @@ TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}
             rl4s2w=dict(scen=W_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2', 'h2'), ref='F', reps=3),   # F 沿用 rl_3 最終比較（spf1 同標籤）
             rl4s2n=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2', 'h2'), ref='F', reps=3),
             wspeed=dict(scen=dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea']), prefix='spx1', script='run_seg.sh', base_env={}, panel=tuple(WS_KEYS), ref='F', reps=3),   # 12/19 速度 × 權重
-            karm=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F',) + tuple(KA_KEYS), ref='F', reps=3),   # 12/19 ka 再搜尋（×1.5）  # F／P6／g0 沿用，只跑 s2
+            karm=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F',) + tuple(KA_KEYS), ref='F', reps=3),   # 12/19 ka 再搜尋（×1.5）
+            kaw=dict(scen=dict(p1=W_SCEN['p1'], ctw=W_SCEN['ctw'], eaw=W_SCEN['eaw']), prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'wka12p5_v15', 'wka20p0_v15'), ref='F', reps=3),   # 12/19 新 ka 行人驗證（F／P6 沿用 rl4s2w；邊桌 B＋行人各組都死在抓取段不列）  # F／P6／g0 沿用，只跑 s2
             doorspeed=dict(scen=dict(n=DOOR_SCEN['n'], w=DOOR_SCEN['w']), prefix='spds2', script='run_stub.sh', base_env=dict(D2_END_AT='pick_phase'), panel=('O', 'DS', 'DP', 'DSP'), ref='O', reps=3))   # F／P6 沿用 phase_1 紀錄（同標籤）
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
