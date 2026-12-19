@@ -132,6 +132,21 @@ _O = dict(kq=1.0, kb=1.0, ka=1.0, kw=1.0)
 PANEL['DS'] = dict(_O, _env=dict(PASS_STOW_V=0.225, PASS_STOW_QD=0.9))
 PANEL['DP'] = dict(_O, _env=dict(PASS_DOOR_V=0.225, PASS_NEAR_V=0.18))
 PANEL['DSP'] = dict(_O, _env=dict(PASS_STOW_V=0.225, PASS_STOW_QD=0.9, PASS_DOOR_V=0.225, PASS_NEAR_V=0.18))
+# 12/19 速度 × 權重（外部建議：加速後最佳 W-GMPC 權重會不會變；能不能用權重壓下加速增加的抖動、保住省下的時間）
+#   速度＝放盒＋收臂同倍率 ×1.0／1.25／1.5／1.75（底盤 0.15×、關節 0.8×；×1.75＝0.2625 m/s 仍在單軸輪級 0.2775 內）
+#   權重（相對 F）：Sm 偏重平順（kb ×2、ka ×1.5）、qU 偏重追蹤（kq ×2.5）、aU 偏重手臂平順（ka ×2）；倍率包裝夾在 [0.1, 10]，不用 _f 的 [0.2, 5] 搜尋範圍
+#   F 權重 ×1.0＝F、×1.5＝P6 沿用 spx1 同標籤紀錄
+def _spd(m):
+    return dict(D2_BIN_V=round(0.15 * m, 4), D2_BIN_QD=round(0.8 * m, 4), D2_BIN_STOW_V=round(0.15 * m, 4), D2_BIN_STOW_QD=round(0.8 * m, 4))
+WS_W = dict(F=dict(F), Sm=dict(F, kb=round(F['kb'] * 2, 4), ka=round(F['ka'] * 1.5, 4)), qU=dict(F, kq=round(F['kq'] * 2.5, 4)), aU=dict(F, ka=round(F['ka'] * 2, 4)))
+WS_V = {'10': 1.0, '125': 1.25, '15': 1.5, '175': 1.75}
+WS_KEYS = []
+for _w, _wm in WS_W.items():
+    for _v, _m in WS_V.items():
+        _k = {('F', '10'): 'F', ('F', '15'): 'P6'}.get((_w, _v), 'w%s_v%s' % (_w, _v))
+        if _k not in ('F', 'P6'):
+            PANEL[_k] = dict(_wm, _env=_spd(_m))
+        WS_KEYS.append(_k)
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
             place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
@@ -142,7 +157,8 @@ TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}
             rl4final=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'z', 'r4'), ref='F', reps=3),
             rl4final2=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'z', 'r4', 'g0', 'g1'), ref='F', reps=3),
             rl4s2w=dict(scen=W_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2', 'h2'), ref='F', reps=3),   # F 沿用 rl_3 最終比較（spf1 同標籤）
-            rl4s2n=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2', 'h2'), ref='F', reps=3),  # F／P6／g0 沿用，只跑 s2
+            rl4s2n=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2', 'h2'), ref='F', reps=3),
+            wspeed=dict(scen=dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea']), prefix='spx1', script='run_seg.sh', base_env={}, panel=tuple(WS_KEYS), ref='F', reps=3),   # 12/19 速度 × 權重  # F／P6／g0 沿用，只跑 s2
             doorspeed=dict(scen=dict(n=DOOR_SCEN['n'], w=DOOR_SCEN['w']), prefix='spds2', script='run_stub.sh', base_env=dict(D2_END_AT='pick_phase'), panel=('O', 'DS', 'DP', 'DSP'), ref='O', reps=3))   # F／P6 沿用 phase_1 紀錄（同標籤）
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
