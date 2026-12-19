@@ -20,7 +20,7 @@ import sys
 import numpy as np
 
 KEYS = ('kq', 'kb', 'ka', 'kw')
-LO, HI = 0.1, 10.0                                                    # 倍率夾在 [0.1, 10]
+LO, HI = 0.1, float(os.environ.get('B_W_HI', '10.0'))               # 倍率夾在 [0.1, 10]；12/19 B_W_HI 可放寬上限（ka 再搜尋 12.5–20），預設 10＝原行為
 
 
 def parse(s):

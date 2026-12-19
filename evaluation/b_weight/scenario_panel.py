@@ -147,6 +147,14 @@ for _w, _wm in WS_W.items():
         if _k not in ('F', 'P6'):
             PANEL[_k] = dict(_wm, _env=_spd(_m))
         WS_KEYS.append(_k)
+# 12/19 ka 再搜尋（速度×權重發現 F 的 ka 卡在舊搜尋上限 5、ka 10 又碰到包裝夾限）：放盒＋收臂固定 ×1.5，其餘權重同 F，ka＝5（P6 沿用）／7.5／10（waU_v15 沿用）／12.5／15／20；
+#   B_W_HI＝25 放寬包裝上限（weights.py，預設 10）。看平順、閉爪誤差（抓取精度）、成功率；邊桌 B（rl_4 未訓練位置）一起測，避免 ka 只對兩個位置合適
+KA_KEYS = []
+for _ka in (5.0, 7.5, 10.0, 12.5, 15.0, 20.0):
+    _k = {5.0: 'P6', 10.0: 'waU_v15'}.get(_ka, 'wka%s_v15' % str(_ka).replace('.', 'p'))
+    if _k not in PANEL:
+        PANEL[_k] = dict(F, ka=_ka, _env=dict(_spd(1.5), B_W_HI=25))
+    KA_KEYS.append(_k)
 TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}),
             door=dict(scen=DOOR_SCEN, prefix='spd1', script='run_stub.sh', base_env=dict(D2_END_AT='pass_phase')),
             place=dict(scen=PLACE_SCEN, prefix='spp1', script='run_seg.sh', base_env={}, panel=('O', 'F', 'aD', 'aQ')),
@@ -158,7 +166,8 @@ TASK = dict(table=dict(scen=SCEN, prefix='sp1', script='run_seg.sh', base_env={}
             rl4final2=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'z', 'r4', 'g0', 'g1'), ref='F', reps=3),
             rl4s2w=dict(scen=W_SCEN, prefix='spf1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2', 'h2'), ref='F', reps=3),   # F 沿用 rl_3 最終比較（spf1 同標籤）
             rl4s2n=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F', 'P6', 'g0', 's2', 'h2'), ref='F', reps=3),
-            wspeed=dict(scen=dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea']), prefix='spx1', script='run_seg.sh', base_env={}, panel=tuple(WS_KEYS), ref='F', reps=3),   # 12/19 速度 × 權重  # F／P6／g0 沿用，只跑 s2
+            wspeed=dict(scen=dict(ct=PLACE_SCEN['ct'], ea=PLACE_SCEN['ea']), prefix='spx1', script='run_seg.sh', base_env={}, panel=tuple(WS_KEYS), ref='F', reps=3),   # 12/19 速度 × 權重
+            karm=dict(scen=SPEED_SCEN_NW, prefix='spx1', script='run_seg.sh', base_env={}, panel=('F',) + tuple(KA_KEYS), ref='F', reps=3),   # 12/19 ka 再搜尋（×1.5）  # F／P6／g0 沿用，只跑 s2
             doorspeed=dict(scen=dict(n=DOOR_SCEN['n'], w=DOOR_SCEN['w']), prefix='spds2', script='run_stub.sh', base_env=dict(D2_END_AT='pick_phase'), panel=('O', 'DS', 'DP', 'DSP'), ref='O', reps=3))   # F／P6 沿用 phase_1 紀錄（同標籤）
 _TK = sys.argv[sys.argv.index('--task') + 1] if '--task' in sys.argv else 'table'
 T = TASK[_TK]
