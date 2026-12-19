@@ -17,6 +17,11 @@ KA = [(5.0, 'P6'), (7.5, 'wka7p5_v15'), (10.0, 'waU_v15'), (12.5, 'wka12p5_v15')
 LOCS = ['ct', 'ea', 'eb']
 
 rows = [json.loads(l) for l in open(os.path.join(PD, 'runs.jsonl'))]
+for r in rows:                                                        # 沿用的重試趟（標籤加 r）在 12/19 修正前會評分失敗（找原標籤的檔）⇒ 這裡用重試趟檔重新評分
+    if any(str(w).startswith('score_error') for w in (r['res'].get('why') or [])) and os.path.exists(os.path.join(WA.SS.D, r['tag'] + 'r_stub.json')):
+        r['res'] = WA.SS.score(r['tag'] + 'r')
+        r['tag'] = r['tag'] + 'r'
+        r['rescored'] = True
 res = dict(locs={}, pooled={})
 for s in LOCS:
     fs = [r['res'] for r in rows if r['s'] == s and r['k'] == 'F' and r['res'].get('ok')]

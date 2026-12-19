@@ -234,8 +234,8 @@ def run_one(tag, env):
                 time.sleep(3)
             if _busy():
                 _kill_all(tag)
-        if not os.path.exists(os.path.join(D, tag + '_stub.json')) and os.path.exists(os.path.join(D, tag + 'r_stub.json')):
-            tag = tag + 'r'
+    if not os.path.exists(os.path.join(D, tag + '_stub.json')) and os.path.exists(os.path.join(D, tag + 'r_stub.json')):
+        tag = tag + 'r'                                               # 12/19 更正：沿用舊紀錄時也要認重試趟（原本只在新跑那一支，karm 沿用 ea_waU_v15_r3 時評分找不到檔）
     try:
         r = SF.seg_score.score(tag)
     except Exception as e:                                            # noqa: BLE001
