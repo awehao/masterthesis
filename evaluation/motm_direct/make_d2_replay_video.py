@@ -50,7 +50,27 @@ if WALK is not None:
 XL = [float(x) for x in os.environ.get('VIDEO_XLIM', '-0.9,2.1').split(',')]; YL = [float(x) for x in os.environ.get('VIDEO_YLIM', '-1.9,0.9').split(',')]
 
 
+# 12/20 VIDEO_MISSION=1：完整住宅任務的段落名（依 mission_score 同一組事件切段）＋任務時間（從交權起算）＋目前取物段落；未設＝原標示
+_EV_FULL = m['events']
+_bins = [e['t'] for e in _EV_FULL if e['what'] == 'pick_binned']
+_first = lambda w, after=-1e9: next((e['t'] for e in _EV_FULL if e['what'] == w and e['t'] > after), None)   # noqa: E731
+_T0M = _first('d2_takeover') or _first('d2_prepare')
+_MS = [(_T0M, '開門'), (_first('pass_start'), '穿門 → 開往茶几 → 移動中夾圓柱 → 放盒'),
+       (_bins[0] if _bins else None, '開往抽屜 → 開抽屜 → 夾筆 → 放盒'), (_bins[1] if len(_bins) > 1 else None, '關抽屜'),
+       (_first('pick_dr_closed'), '回程：推門穿過 → 關門'), (_first('pick_door_closed'), '回起點')]
+_PH = [(e['t'], str(e.get('phase') or e.get('to') or '')) for e in _EV_FULL if e['what'] in ('pick_phase', 'pass_phase')]
+
+
+def mission_txt(t):
+    lab = next((txt for t_, txt in reversed(_MS) if t_ is not None and t >= t_), '準備')
+    ph = next((p for t_, p in reversed(_PH) if t >= t_), '')
+    tm = '' if _T0M is None else '   任務時間 %.1f s' % max(0.0, t - _T0M)
+    return '%s%s%s' % (lab, ('（%s）' % ph) if ph else '', tm)
+
+
 def stage_txt(t):
+    if os.environ.get('VIDEO_MISSION') == '1':
+        return mission_txt(t)
     if DRAWER:
         e_ = lambda w: next((t_ for t_, w_ in ev if w_ == w), None)   # noqa: E731
         for w, txt in (('pick_lifted', '單一控制器：夾到筆、收臂持物返回'), ('pick_dr_observing', '單一控制器：俯視偵測筆 → 移動夾筆'), ('pick_dr_released', '單一控制器：放手退出 → 關節空間轉到俯視'),
