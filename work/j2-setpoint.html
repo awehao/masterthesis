@@ -1,0 +1,98 @@
+<div id="j2-offset-view">
+  <h3>伸展區 J2｜靜止時的關節位移</h3>
+  <div class="text-small text-muted">第二段測試 · 2.00–2.05 秒 · 設定點固定</div>
+  <svg id="j2-positions" class="tabular-nums" role="img" aria-label="關節與設定點相距 25.02 mrad。只有未補偏置的模型預測關節會大幅移向設定點。" style="width:100%;display:block"></svg>
+  <label class="form-label" for="j2-time">預測時間　<output class="tabular-nums" id="j2-duration" aria-live="polite">50 ms</output></label>
+  <input class="form-range" type="range" min="0" max="50" value="50" step="10" id="j2-time">
+  <hr>
+  <h3>同一關節整段測試的 50 ms 預測誤差</h3>
+  <div class="text-small text-muted">RMSE（mrad） · 5,995 個預測起點</div>
+  <svg id="j2-rms" role="img" class="tabular-nums" aria-label="直接積分 7.64，設定點未補偏置 10.17，設定點加偏置 0.86 mrad。" style="width:100%;display:block;height:116px"></svg>
+</div>
+<script>
+(()=>{
+  const root=document.getElementById('j2-offset-view');
+  const chart=root.querySelector('#j2-positions'), bars=root.querySelector('#j2-rms');
+  const slider=root.querySelector('#j2-time'), duration=root.querySelector('#j2-duration');
+  const ink='var(--foreground)', muted='var(--muted-foreground)', grid='var(--border)';
+  const colors=[ink,'var(--viz-series-1)','var(--viz-series-2)','var(--viz-series-3)'];
+  const names=['實測','直接積分','設定點未補偏置','設定點加偏置'];
+  const readings=[0,0,.000894,.001788,.001132,0], gap=25.018751621246338;
+  const rms=[7.6416,10.1703,.8566];
+  function shape(parent,tag,attributes,txt){
+    const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attributes))el.setAttribute(k,String(v));
+    if(txt!==undefined)el.textContent=txt;
+    parent.appendChild(el);
+  }
+  function textAt(svg,x,y,txt,anchor='start',fill=ink,size=13,weight=400){
+    shape(svg,'text',{x,y,fill,'text-anchor':anchor,'font-size':size,'font-weight':weight},txt);
+  }
+  function line(svg,x1,y1,x2,y2,stroke,width=1,dash='none'){
+    shape(svg,'line',{x1,y1,x2,y2,stroke,'stroke-width':width,'stroke-dasharray':dash});
+  }
+  function render(){
+    const w=Math.floor(chart.getBoundingClientRect().width);
+    if(!w)return;
+    const compact=w<490, step=Number(slider.value)/10, f=1-Math.pow(1-.09501,step);
+    const values=[readings[step],0,-gap*f,(2.30941994/.09501-gap)*f];
+    const left=compact?10:123, right=w-(compact?11:88), pitch=compact?57:47, first=compact?96:73;
+    const end=first+3*pitch, height=end+18;
+    chart.style.height=height+'px';
+    chart.setAttribute('viewBox','0 0 '+w+' '+height);
+    chart.replaceChildren();
+    duration.textContent=slider.value+' ms';
+    slider.setAttribute('aria-valuetext',duration.textContent);
+    textAt(chart,left,23,'設定點','start',muted);
+    textAt(chart,right,23,'起始位置','end',ink);
+    if(!compact)textAt(chart,w-2,23,'位移 (mrad)','end',muted,12);
+    const mid=(left+right)/2;
+    line(chart,left,40,mid-44,40,muted);
+    line(chart,mid+44,40,right,40,muted);
+    textAt(chart,mid,44,'25.02 mrad','middle',ink,13,500);
+    for(const x of [left,right]){
+      line(chart,x,34,x,46,muted,1.3);
+      if(!compact)line(chart,x,46,x,end+10,muted,1,'3 4');
+    }
+    values.forEach((v,i)=>{
+      const y=first+i*pitch,x=right+v/gap*(right-left),c=colors[i];
+      const label=(v<-.005?'−':'')+Math.abs(v).toFixed(2)+(compact?' mrad':'');
+      textAt(chart,compact?left:0,compact?y-17:y+5,names[i],'start',ink,13,i===2?500:400);
+      textAt(chart,compact?right:w-2,compact?y-17:y+5,label,'end',ink,14,500);
+      line(chart,left,y,right,y,grid,1.5);
+      line(chart,left,y-6,left,y+6,muted,1.5);
+      if(right-x>12){
+        shape(chart,'circle',{cx:right,cy:y,r:4,fill:'var(--background)',stroke:c,'stroke-width':1.7});
+        line(chart,x+6,y,right-4,y,c,3);
+        shape(chart,'path',{d:'M '+x+' '+y+' l 10 -6 v 12 Z',fill:c});
+      }else{
+        shape(chart,'circle',{cx:x,cy:y,r:5,fill:c});
+      }
+    });
+    bars.setAttribute('viewBox','0 0 '+w+' 116');
+    bars.replaceChildren();
+    const start=compact?110:left;
+    rms.forEach((v,i)=>{
+      const y=25+i*35, width=(w-start-56)*v/11;
+      textAt(bars,0,y+4,names[i+1],'start',ink,13);
+      shape(bars,'rect',{x:start,y:y-7,width,height:14,rx:2,fill:colors[i+1]});
+      textAt(bars,start+width+7,y+5,v.toFixed(2),'start',ink,14,500);
+    });
+  }
+  function restore(state){
+    const time=state?.privateContent?.time;
+    slider.value=[0,10,20,30,40,50].includes(time)?time:50;
+    render();
+  }
+  slider.addEventListener('input',render);
+  slider.addEventListener('change',()=>{
+    const time=Number(slider.value);
+    window.openai?.setWidgetState?.({modelContent:{prediction_ms:time},privateContent:{time}}).catch(()=>{});
+  });
+  window.addEventListener('openai:set_globals',e=>{
+    if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState);
+  });
+  restore(window.openai?.widgetState);
+  new ResizeObserver(render).observe(root);
+})();
+</script>
