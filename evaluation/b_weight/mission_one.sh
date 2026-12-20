@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 後續研究 B（12/20）：完整任務補跑一趟（只比成功趟、失敗重跑）。用法：mission_one.sh <輸出資料夾> <TAG> <種子> <P|K12c|O|C> [等哪個程序結束的 pgrep 樣式]
+# 後續研究 B（12/20）：完整任務補跑一趟（只比成功趟、失敗重跑）。用法：mission_one.sh <輸出資料夾> <TAG> <種子> <P|K12c|K12d|O|C> [等哪個程序結束的 pgrep 樣式]
 M=/home/howardchen/masterthesis; D=$M/evaluation/results/motm_direct/d2
 OUT=$1; TAG=$2; s=$3; k=$4; WAIT=${5:-}
 PY="env -u VIRTUAL_ENV PATH=/usr/bin:/bin /usr/bin/python3"
@@ -10,6 +10,7 @@ kill_tag() { pkill -f "[n]av_watchdog.sh $1" ; pkill -f "[s]tub_end_guard.sh $1"
 case $k in
   P) ARGS=("B_W_POLICY=drive=$F5;reach=$F5;carry=$F5" B_W_OBJ_ONLY=1 B_W_HI=25 "${SPD[@]}");;
   K12c) ARGS=("B_W_POLICY=drive=$F12;reach=$F12;carry=$F12;reach_marker=$F5;carry_marker=$F5" B_W_OBJ_ONLY=1 B_W_HI=25 "${SPD[@]}");;
+  K12d) ARGS=("B_W_POLICY=reach=$F12;carry=$F12;reach_marker=$F5;carry_marker=$F5" B_W_OBJ_ONLY=1 B_W_HI=25 "${SPD[@]}");;   # 12/20 行駛段原權重（沒給 drive 組＝1,1,1,1）
   O) ARGS=();;                                     # 12/20 原主線：不帶任何倍率、原速
   C) ARGS=(PRESET=candidate_b_weight);;            # 12/20 候選基準（同 K12c，走 PRESET）
   *) echo "未知組 $k"; exit 1;;

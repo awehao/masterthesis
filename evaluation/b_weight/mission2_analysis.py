@@ -11,7 +11,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 B = os.path.join(os.path.dirname(os.path.dirname(HERE)), '後續研究', 'B_學習式權重')
-SETS = [('P', 'ka 5（P6 設定）'), ('K12', 'ka 12.5'), ('K20', 'ka 20'), ('K12c', 'ka 12.5 只用於圓柱（筆 ka 5）')]
+SETS = [('O', '原主線（無倍率、原速；12/20 重跑）'), ('P', 'ka 5（P6 設定）'), ('K12', 'ka 12.5'), ('K20', 'ka 20'), ('K12c', 'ka 12.5 只用於圓柱（筆 ka 5）'), ('K12d', '同 K12c 但行駛段原權重')]
 REF = [('O', '12/16 原權重 O'), ('L', '12/16 查表 F（原速）')]
 OPS = ['door', 'cyl', 'drawer_pen', 'drawer_close', 'return_door', 'home']
 
@@ -45,25 +45,26 @@ def main():
             print(f"  {c['name']:<16} 成功 {c['n_ok']}/{c['n']} | 交權→回程關門 {c['T']}（平均 {c['T_mean']} s）| 整趟 jb {c['jb']} ja {c['ja']} | >50 ms {c['over50']}%"
                   + (f" | 失敗 {c['fail']}" if c['fail'] else ''))
             print('     ' + '｜'.join(f"{op} {c['ops'][op]['t']} s jb {c['ops'][op]['jb']} ja {c['ops'][op]['ja']}" for op in ('cyl', 'drawer_pen', 'door')))
-    # 同種子成對：P vs K12c（只取兩邊都成功的種子；同種子多趟成功取第一趟）
+    # 同種子成對（只取兩邊都成功的種子；同種子多趟成功取第一趟）：P vs K12c、原主線 O vs K12c
     seed = lambda t: int(re.match(r's(\d+)', t.split('_')[2]).group(1))   # noqa: E731
     first = {}
     for r in new:
-        k = r['tag'].split('_')[1]
-        if r.get('ok') and k in ('P', 'K12c'):
-            first.setdefault((k, seed(r['tag'])), r)
-    pairs = []
-    for s in sorted({s for (_, s) in first}):
-        if ('P', s) in first and ('K12c', s) in first:
-            a, b = first[('P', s)], first[('K12c', s)]
-            pairs.append(dict(seed=s, P=a['tag'], K12c=b['tag'], dT=round(b['T_mission'] - a['T_mission'], 2),
-                              **{f'd_{op}_t': round(b['ops'][op]['t'] - a['ops'][op]['t'], 2) for op in ('cyl', 'drawer_pen')},
-                              cyl_ja=(a['ops']['cyl']['jerk_arm_rms'], b['ops']['cyl']['jerk_arm_rms']),
-                              cyl_jb=(a['ops']['cyl']['jerk_base_rms'], b['ops']['cyl']['jerk_base_rms'])))
-    res['pairs_P_K12c'] = pairs
-    print('== 同種子 P vs K12c（K12c − P）')
-    for p in pairs:
-        print(f"  種子 {p['seed']}: 整趟 {p['dT']:+} s | 圓柱段 {p['d_cyl_t']:+} s ja {p['cyl_ja'][0]:.3f}→{p['cyl_ja'][1]:.3f} jb {p['cyl_jb'][0]:.3f}→{p['cyl_jb'][1]:.3f} | 筆段 {p['d_drawer_pen_t']:+} s")
+        if r.get('ok'):
+            first.setdefault((r['tag'].split('_')[1], seed(r['tag'])), r)
+    for A, Bk in (('P', 'K12c'), ('O', 'K12c'), ('O', 'K12d'), ('K12c', 'K12d')):
+        pairs = []
+        for s in sorted({s for (_, s) in first}):
+            if (A, s) in first and (Bk, s) in first:
+                a, b = first[(A, s)], first[(Bk, s)]
+                pairs.append(dict(seed=s, A=a['tag'], B=b['tag'], dT=round(b['T_mission'] - a['T_mission'], 2),
+                                  whole_ja=(a['jerk_arm_rms'], b['jerk_arm_rms']), whole_jb=(a['jerk_base_rms'], b['jerk_base_rms']),
+                                  **{f'd_{op}_t': round(b['ops'][op]['t'] - a['ops'][op]['t'], 2) for op in ('cyl', 'drawer_pen')},
+                                  cyl_ja=(a['ops']['cyl']['jerk_arm_rms'], b['ops']['cyl']['jerk_arm_rms']),
+                                  cyl_jb=(a['ops']['cyl']['jerk_base_rms'], b['ops']['cyl']['jerk_base_rms'])))
+        res['pairs_%s_%s' % (A, Bk)] = pairs
+        print('== 同種子 %s vs %s（%s − %s）' % (A, Bk, Bk, A))
+        for p in pairs:
+            print(f"  種子 {p['seed']}: 整趟 {p['dT']:+} s ja {p['whole_ja'][0]:.3f}→{p['whole_ja'][1]:.3f} jb {p['whole_jb'][0]:.3f}→{p['whole_jb'][1]:.3f} | 圓柱段 {p['d_cyl_t']:+} s ja {p['cyl_ja'][0]:.3f}→{p['cyl_ja'][1]:.3f} jb {p['cyl_jb'][0]:.3f}→{p['cyl_jb'][1]:.3f} | 筆段 {p['d_drawer_pen_t']:+} s")
     if len(sys.argv) > 1:
         json.dump(res, open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
 
