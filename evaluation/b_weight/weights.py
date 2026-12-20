@@ -43,7 +43,7 @@ RL4_ON = os.environ.get('RL4', '0') == '1'                             # 12/18 r
 _RL4 = None
 if RL_ON:
     ONCE = True
-GROUPS = ('drive', 'reach', 'carry')
+GROUPS = ('drive', 'reach', 'carry', 'reach_cyl', 'reach_marker', 'carry_cyl', 'carry_marker')   # 12/20 依物品分組（可選；沒給就同 reach／carry＝原行為）
 
 
 def parse_policy(s):
@@ -90,6 +90,8 @@ class _Sched:
 
     def __call__(self):
         g = group_of(CTX.get('mode'), CTX.get('phase'))
+        if g in ('reach', 'carry') and ('%s_%s' % (g, CTX.get('obj'))) in self.P:   # 12/20 依物品分組：圓柱與抽屜內的筆分開設（高 ka 讓筆接近不到位）
+            g = '%s_%s' % (g, CTX.get('obj'))
         tg = self.target(g)
         if self.cur is None:
             self.cur, self.g = dict(tg), g
