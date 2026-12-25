@@ -32,6 +32,7 @@ A_ARM = 19.984
 
 
 W2_DIRECT = os.environ.get('W2_DIRECT', '0') == '1'                    # W2 消融 E：直接積分模型（預設關；apply_w2_switches.py）
+W2_SPLIT = os.environ.get('W2_DIRECT', '0')                            # 12/26 拆成兩部分：'2'＝不知道手臂慢半拍（下垂照樣知道）、'3'＝不知道下垂（慢半拍照樣知道）；其他值不作用（patch_arm_split.py）
 
 
 class _DirectRateModel(S.ArmSetpointModel):
@@ -45,6 +46,12 @@ class _DirectRateModel(S.ArmSetpointModel):
 def make_cfg(ident):
     if W2_DIRECT:
         am = _DirectRateModel(alpha=np.full(S.NS, 1.0 - 1e-6), bias=np.zeros(S.NS), phys_dt=ident['phys_dt_measured_s'])
+    elif W2_SPLIT == '2':                                             # 模型以為手臂一步就到命令＋下垂；下垂的量測仍用真的反應時間（alpha_obs），估到的值和原本相同
+        a_ = np.full(S.NS, 1.0 - 1e-6)
+        am = S.ArmSetpointModel(alpha=a_, bias=a_ * np.asarray(ident['bias_rad'], float) / np.asarray(ident['alpha'], float), phys_dt=ident['phys_dt_measured_s'])
+        am.alpha_obs = np.asarray(ident['alpha'], float)
+    elif W2_SPLIT == '3':                                             # 反應時間照原本，下垂恆 0（任何寫入都歸零）
+        am = _DirectRateModel(alpha=np.asarray(ident['alpha'], float), bias=np.zeros(S.NS), phys_dt=ident['phys_dt_measured_s'])
     else:
         am = S.ArmSetpointModel(alpha=np.asarray(ident['alpha'], float), bias=np.asarray(ident['bias_rad'], float), phys_dt=ident['phys_dt_measured_s'])
     c = S.WGMPCConfigSP(N=5, dt=0.05, arm_model=am, w_s=1e-3, w_a=0.05, w_s_arm=0.05, row_scaling=True)

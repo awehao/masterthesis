@@ -22,6 +22,35 @@ import numpy as np
 PHYS = 0.01
 
 
+GRAV_BIAS = os.environ.get('ARM_GRAV_BIAS', '0') == '1'           # 12/26 下垂估計隨手臂姿勢更新（patch_grav_bias.py）；預設關＝抓門把時量到的值一路用到底
+
+
+class _GravBias:
+    """anchor：抓門把段每次估計值有變就記下（估計值, 當時姿勢的重力）；apply：之後各段把估計值換成「記下的＋重力差／關節剛度」。"""
+    def __init__(self):
+        self.g = self.b = self.d0 = self.G0 = None
+        self.kp = 600.0
+
+    def _G(self, q):
+        if self.g is None:
+            import door_body_model as _BM
+            import door_fast_kin as _FK
+            import door_pass_ctrl as _P
+            self.g = _FK.FastGravity2(_P.K, _BM.arm_bodies(_P.K))
+        return np.asarray(self.g(np.r_[np.zeros(3), np.asarray(q, float)[3:9]]), float) / self.kp
+
+    def anchor(self, ctrl, q):
+        am = ctrl.cfg.arm_model
+        b = np.asarray(am.bias, float)
+        if self.b is None or not np.array_equal(b, self.b):
+            self.kp = float(getattr(ctrl, 'joint_kp', self.kp))
+            self.b, self.d0, self.G0 = b.copy(), b / np.asarray(am.alpha, float), self._G(q)
+
+    def apply(self, ctrl, q):
+        am = ctrl.cfg.arm_model
+        am.bias = np.asarray(am.alpha, float) * (self.d0 + self._G(q) - self.G0)
+
+
 def _plant(S, cfg, q, s_prev, s_next, base):
     """由控制器輸出還原彈出管線的命令並推一步（控制器自己的受控對象模型）。"""
     u = np.r_[np.asarray(base, float), (np.asarray(s_next, float) - np.asarray(s_prev, float)) / PHYS]
@@ -45,6 +74,7 @@ def _seg_entry(o, fm=None):
 
 def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=None):
     """door＝door_ahead_open.DoorOpenPhase（可選）：抓持 READY 後在本程序內交接給開門執行層，之後同一套提前一拍協定。"""
+    _GB = _GravBias()
     try:                                                              # fork 後重建計算池鎖：父程序 fork 當下若有執行緒（預熱的候選串流轉送）握著鎖，子程序會繼承一把永遠不會被釋放的鎖（D2 c21：stream_not_done）
         import door_open_exec_ctrl as _XO
         _n_locked = sum(1 for _l in _XO._POOL_LOCKS.values() if _l.locked())
@@ -185,6 +215,11 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
             fm = snap.get('finger', finger0)
             if ctrl is not None:
                 ctrl._q_meas = np.asarray(q, float).copy()            # 實測狀態（預測前）：固定橫桿閉爪門檻／瞄準補償用（預測模型無重力下垂；Isaac 86／94 把手閉爪時實測 TCP 低 5 mm）
+            if GRAV_BIAS and ctrl is not None:                         # 在預測之前更新：本拍的預測、求解、尾段都用同一個估計
+                if mode == 'grasp':
+                    _GB.anchor(ctrl, q)
+                elif mode in ('pass', 'pick') and _GB.d0 is not None:
+                    _GB.apply(ctrl, q)
             if mode == 'open' and fm is not None and np.isfinite(np.asarray(fm, float)).all():   # 開門段：兩指實測開度同步進淨空／候選／停止尾段核對（Codex 第十趟）
                 import door_wbopt as _WB
                 _WB.FINGER_Q = (float(fm[0]), float(fm[1]))

@@ -910,7 +910,7 @@ class MovingGraspCtrl:
         if getattr(self, '_bo', None) is None:
             import offset_interval as OI
             self._bo_d0 = np.asarray(self.cfg.arm_model.bias, float) / al
-            self._bo = OI.IntervalOffsetObserver(al, PHYS, tau_s=BIAS_OBS_TAU, max_rad=0.3, d0=self._bo_d0)
+            self._bo = OI.IntervalOffsetObserver(getattr(self.cfg.arm_model, 'alpha_obs', al), PHYS, tau_s=BIAS_OBS_TAU, max_rad=0.3, d0=self._bo_d0)   # alpha_obs：只有 W2_DIRECT=2 才有（量下垂仍用真的反應時間）
             self.bias_log = []
         q0, q1 = hist[0][1], hist[-1][1]
         s_seq = [h_[2] for h_ in hist[1:]]
