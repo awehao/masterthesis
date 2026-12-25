@@ -100,6 +100,8 @@ def run(cx, st, pert=0):
     app = dict(kind='drawer', base_goal=[float(x) for x in bg], T=Ta, T_b=max(1.5, Ta - 1.5), t_l0=max(0.5, Ta - 2.5), T_grasp=sel['T_grasp'], q_grasp=sel['q_grasp'], pull=[float(R_.D.PULL[0]), float(R_.D.PULL[1])],
                open_m=float(R_.OPEN_M), drawer_pose=pv, flow=dict(b0=[float(x) for x in bg], v_cap=st['V'], r_turn=1.3, r_in=0.4))
     c = DC.DrawerCtrl(src, 0.0, app)
+    EP = []; ev0 = c._ev                                              # 閉爪那一刻手差多少（門檻 5 mm）：太靠近門檻的設定，模擬裡過、實際會隨機失敗（12/25 夾筆的教訓）
+    c._ev = lambda what, **k_: (EP.append(k_['ep_mm']) if what == 'pick_phase' and k_.get('phase') == 'CLOSE' and k_.get('ep_mm') is not None else None, ev0(what, **k_))[1]
     s = q[3:].copy(); pipe = [u0.copy() for _ in range(DS)]; rows = []; s_arc = 0.0; halted = False; end = None; yaw_h = float(q[2]); th = None; t_cl = None
     for n in range(int(32 / PHYS)):
         tt = n * PHYS
@@ -129,7 +131,7 @@ def run(cx, st, pert=0):
             t_cl = tt
         if t_cl is not None and tt > t_cl + 0.5:
             end = 'ok'; break
-    Z = np.array(rows); o = dict(end=end or '逾時', T=t_cl, hold=bool(cx['hold']), L=round(L, 3), bg=[round(float(x), 3) for x in bg])
+    Z = np.array(rows); o = dict(end=end or '逾時', T=t_cl, hold=bool(cx['hold']), L=round(L, 3), bg=[round(float(x), 3) for x in bg], ep=EP[0] if EP else None)
     if t_cl is None or end != 'ok':
         o['T'] = None
         return o
@@ -195,6 +197,8 @@ def report(out):
             print(f'  {nm}：現行 {g(lambda i: ks[0]):.2f}／固定最好 {g(lambda i: ks[fx]):.2f}／各挑最好 {g(lambda i: ks[per[i]]):.2f}')
     import collections
     print('各情況挑到的：', collections.Counter(ks[p] for p in per).most_common(12))
+    ep = lambda k_: [r['ep'] for r in R if r['key'] == k_ and r['T'] and r.get('ep') is not None]   # noqa: E731
+    print('閉爪時手差 mm（門檻 5）：現行 最大 %.2f；固定最好 最大 %.2f；全部設定裡超過 4 mm 的趟 %d／%d' % (max(ep(ks[0]) or [0]), max(ep(ks[fx]) or [0]), sum((r.get('ep') or 0) > 4 for r in R if r['T']), sum(bool(r['T']) for r in R)))
     for f, vals in (('stand', ('def', 'L', 'C', 'R')), ('A', (0.10, 0.20)), ('DS', (0.10, 0.18)), ('QD', (0.65, 0.95)), ('V', (0.06, 0.10))):
         print('  單一因子', f, {str(v): round(float(np.nanmean(M[:, [i for i, s in enumerate(SETS) if s[f] == v]])), 3) for v in vals})
 

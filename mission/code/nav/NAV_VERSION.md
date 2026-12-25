@@ -36,7 +36,7 @@ NAV_VMAX=0.26                # 四個方法平移速度上限一致（各軸＋G
 CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`、`CBF_PRUNE_RANGE`、`CBF_FAR_STRIDE`、`PLAN_BLEND`）**不設**＝程式預設，與住宅任務相同。
 `NAV_YIELD`、`NAV_VMAX`、GUARD 的 `v_xy_max` 都是不設就與原行為相同。
 
-## 檔案雜湊（12/25 更新，git 1f5e60201；之後改了任何一個，這一版就不再成立，要更新本檔）
+## 檔案雜湊（12/25 更新，git 53e68cd7d；之後改了任何一個，這一版就不再成立，要更新本檔）
 
 11/27 晚更新：`gmpc_task_node.py` 加了 NAV_UNSTUCK（卡住解鎖）與 NAV_ZERO_OBS_VEL（N2 消融 B），`yield_side.py` 加了 YS_PRED_SPEED_ONLY（N2 消融 E）。
 三者都是**預設關閉**，住宅任務（run_d2_isaac.sh、task.env）沒有設 ⇒ 住宅任務行為與上一版相同；雜湊因此改變。
@@ -58,6 +58,7 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`�
 | `YS_PEDS=scan` | 會車層改用掃描輪廓估行人的位置和速度（避開四根柱子盲區造成的假移動） | `evaluation/scan_peds.py` |
 | `PLAN_PEDS=1 PLANNER_SCAN=/scan_plan` | 送給全域規劃器的掃描，把行人換成他在車子到達時會在的位置 | `evaluation/plan_scan.py` |
 | `PATH_SMOOTH=0.40 PATH_SMOOTH_START=1` | 路徑先磨平再交給 GMPC（規劃器在 5 cm 格子上找路，路徑是折線） | `evaluation/path_smooth.py` |
+| `PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50`（要先開 `PATH_SMOOTH`、`PLAN_PEDS`） | 磨平時，離行人「車子走到那裡時會在的位置」不到 0.5 m 的地方不准再靠近（原本只查眼前的障礙物） | `evaluation/path_smooth.py`、`gmpc_task_node.py` |
 | `PATH_WIDE=1`（要先開 `PATH_SMOOTH`） | 磨平後，在左右 40 cm 內找最快的走法，自動往空處靠。**試過，不採用**：離牆限速改成看方向之後，它反而讓每條路線慢 1.4 秒 | `evaluation/path_smooth.py` |
 | `HALT_OBS=1` | 車已經停在目標上時，障礙物資料照樣送給全身控制器（原本會中斷） | 節點內 |
 
@@ -65,7 +66,7 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`�
 
 ```
 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0
-PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 HALT_OBS=1
+PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 HALT_OBS=1
 ```
 
 `PATH_WIDE=1` 不採用。依據：`後續研究/D_避障比較/README.md`。GMPC 核心（`gmpc.py`、`gmpc_wb.py`）、CBF、追蹤器門檻、Shield 程式都沒有改。
@@ -73,13 +74,17 @@ PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 HALT_OB
 ```
 2a1e2148b0d4bc22  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc.py
 887bbdd591b40ed1  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_node.py
-8c6039fcd41465cb  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_task_node.py
+6655e568373dba58  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_task_node.py
 e6c8e82a668f28b9  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_wb.py
 e6db2380a74f041c  src/ammr_wholebody_mpc/ammr_wholebody_mpc/scan_obstacle_tracker.py
 075746e562acf529  src/ammr_wholebody_mpc/ammr_wholebody_mpc/scan_safety_shield.py
 11fc2ffc37290adb  src/ammr_wholebody_mpc/ammr_wholebody_mpc/wheel_limit_guard.py
 7f52031211741748  src/ammr_wholebody_mpc/ammr_wholebody_mpc/goal_to_plan_relay.py
 2508e250cff524e7  evaluation/yield_side.py
+cca453a26e3bd2fb  evaluation/path_smooth.py
+94c6b3c14db96826  evaluation/plan_scan.py
+54d82bbfbe877ce8  evaluation/scan_peds.py
+fb83a36b32480626  evaluation/yield_topo.py
 a3a77a1875e42c76  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
 3900dae17c82cfed  src/ammr_wholebody_mpc/config/gmpc_params.yaml
 898dce238b9e237a  src/my_omnibot_description/config/nav2_localization.yaml

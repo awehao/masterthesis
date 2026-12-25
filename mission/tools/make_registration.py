@@ -21,6 +21,7 @@ files += ['evaluation/experiments/20261128_m8_house_r2w3c_scene.json', 'evaluati
           'src/ammr_bringup/maps/mission_house_e0b.yaml', 'src/ammr_bringup/maps/mission_house_e0b.pgm']
 files += ['evaluation/yield_topo.py', 'evaluation/scan_peds.py', 'evaluation/plan_scan.py', 'evaluation/wb_ablate.py', 'evaluation/path_smooth.py']   # 12/25 會車層的替代做法、掃描輪廓估行人（YS_METHOD／YS_PEDS）
 files += ['evaluation/holistic_qp.py']   # W1／E0 Holistic 基線（11/29）
+files += ['evaluation/b_weight/weights.py', 'mission/config/task.env', 'mission/config/isaac.env', 'mission/config/candidate_b_weight.env', 'mission/config/candidate_b_weight2.env']   # 12/25 夜：權重分組與設定檔也凍結（C14 用 PRESET，原本沒列到）
 files = sorted(set(files))
 os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 out = subprocess.run(['sha256sum'] + files, capture_output=True, text=True, check=True).stdout
