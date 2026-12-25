@@ -605,7 +605,8 @@ class TablePickCtrl(P.DoorPassCtrl):
                     self._ev('pick_base_arrived', el=round(el, 2))
                 if self._t_arr is not None and getattr(self, '_t_line0', None) is None and float(np.linalg.norm(Tc[:3, 3] - self._T_line(self._dl())[:3, 3])) <= (FLOW_LINE_TOL if (self.flow and getattr(self, 'app_tol_fy', None) is None) else 0.01) and not (self.flow and getattr(self, 'app_tol_fy', None) is not None and abs(float(Tcm[2, 3] - self._T_line(self._dl())[2, 3])) > FLOW_HDL_DZ):   # 照導航抓把手另要求高度差 ≤ FLOW_HDL_DZ（底盤在動時手臂下垂）；把手（橫桿窄）維持 1 cm（Isaac 83：2 cm 放行時 z 下垂 −8 mm ⇒ 手指撞桿 42 N 鎖存）
                     self._t_line0 = self.t
-                    self._ev('pick_line_start', el=round(el, 2))
+                    ple_ = self.T_grasp[:3, :3].T @ (Tc[:3, 3] - self._T_line(self._dl())[:3, 3])
+                    self._ev('pick_line_start', el=round(el, 2), bp=round(float(getattr(self, '_bp', -1.0)), 3), off_mm=[round(float(x) * 1e3, 1) for x in ple_])
                 elif LAT_GATE and self.flow and fy_ is None and getattr(self, '_t_line0', None) is not None:   # 往前滑的時鐘依左右偏放慢（連續，不一步停住）；只在圓柱前 LAT_GATE[0] 內作用，最多等 LAT_WAIT_S
                     e_ = self.T_grasp[:3, :3].T @ (Tc[:3, 3] - self.T_grasp[:3, 3])
                     r_ = min(max((LAT_GATE[2] - abs(float(e_[1]))) / max(LAT_GATE[2] - LAT_GATE[1], 1e-6), 0.0), 1.0)
