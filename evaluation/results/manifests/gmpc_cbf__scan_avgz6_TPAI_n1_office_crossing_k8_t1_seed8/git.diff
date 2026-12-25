@@ -1,0 +1,103 @@
+diff --git a/evaluation/avoid_bench/lockstep.py b/evaluation/avoid_bench/lockstep.py
+index eb3a31bcf..5f826db82 100644
+--- a/evaluation/avoid_bench/lockstep.py
++++ b/evaluation/avoid_bench/lockstep.py
+@@ -64,7 +64,13 @@ def _cbf_keep(obs):
+ _solve0 = _WB.GMPC.solve
+ _WB.GMPC.solve = lambda self, *a, obstacles=None, **k: _solve0(self, *a, obstacles=_cbf_keep(obstacles), **k)
+ 
+-LIB = ctypes.CDLL(os.path.expanduser('~/.cache/avoid_bench/fastsim.so'))
++_SO = os.path.expanduser('~/.cache/avoid_bench/fastsim.so')
++if not os.path.exists(_SO):                                           # 沒有才編譯（改過 fastsim.c 要先刪掉 .so）
++    import subprocess
++    os.makedirs(os.path.dirname(_SO), exist_ok=True)
++    subprocess.run(['gcc', '-O3', '-march=native', '-shared', '-fPIC', '-o', _SO + '.%d' % os.getpid(), os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fastsim.c'), '-lm'], check=True)
++    os.replace(_SO + '.%d' % os.getpid(), _SO)
++LIB = ctypes.CDLL(_SO)
+ _d = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_double))      # noqa: E731
+ _u = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte))       # noqa: E731
+ _D, _I = ctypes.c_double, ctypes.c_int
+diff --git a/evaluation/avoid_bench/report_final.py b/evaluation/avoid_bench/report_final.py
+index ca5de59e7..ef40d731e 100644
+--- a/evaluation/avoid_bench/report_final.py
++++ b/evaluation/avoid_bench/report_final.py
+@@ -1,6 +1,6 @@
+ #!/usr/bin/env python3
+ """避障比較最後報告的表（12/25）。只讀乾淨、沒看過的驗證路線；成對比（同一條路線），時間只比兩邊都到的。
+-用法：report_final.py [steps|near|wide|methods|pred|flip|need|drop|all]   資料夾預設 ~/.cache/avoid_bench/val，可用 VAL= 指定"""
++用法：report_final.py [steps|near|wide|methods|pred|flip|need|drop|all]   資料夾預設 後續研究/D_避障比較/data/對照台，可用 VAL= 指定（跑的時候先寫在 ~/.cache/avoid_bench/val）"""
+ import collections
+ import json
+ import math
+@@ -9,7 +9,8 @@ import sys
+ 
+ import numpy as np
+ 
+-V = os.path.expanduser(os.environ.get('VAL', '~/.cache/avoid_bench/val')) + '/'
++_R = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '後續研究/D_避障比較/data/對照台')
++V = os.path.expanduser(os.environ.get('VAL') or (_R if os.path.isdir(_R) else '~/.cache/avoid_bench/val')) + '/'
+ T, NP = 'topo@BACK=0.2,PAD=0.12', 'topo@BACK=0.2,PAD=0.12:np'
+ PSA = os.environ.get('PSA', '-psa')                                   # 磨平時避開行人未來位置的版本（-psa＝0.80 m 內才管、-psa65、-psa50）
+ PPX = os.environ.get('PPX', '-pp')                                    # 全域路徑看行人的版本（-pp＝往前推 5 s；-ppT120F30＝推 12 s、他前方多擋 3 s）
+@@ -35,6 +36,11 @@ def rows(fam, m, need=()):
+     return {k: v[m] for k, v in D.items() if k[0] == fam and m in v and all(n in v for n in need)}
+ 
+ 
++def ptx(p):
++    """p 值的寫法。"""
++    return '＜0.001' if p < 0.001 else f'{p:.3f}'
++
++
+ def mc(x, y):
+     b, c = sum(i and not j for i, j in zip(x, y)), sum(j and not i for i, j in zip(x, y))
+     n = b + c
+@@ -112,16 +118,16 @@ def pred(fam, nm, a, z):
+     print(f'{nm}，{len(ks)} 條路線\n\n| | 沒有預測 | 有預測 | p |\n|---|---|---|---|')
+     for lb, w, d in (('從人面前不到 0.5 m 切過去（次）', 1, 0.5), ('從人面前 1 m 內過（次）', 1, 1.0), ('從人背後 1 m 內過（次）', 0, 1.0)):
+         x, y = n(Z, w, d), n(A, w, d)
+-        print(f'| {lb} | {sum(x)} | {sum(y)} | {mc([i > 0 for i in x], [i > 0 for i in y]):.4f} |')   # p：逐路線比「有沒有發生」
++        print(f'| {lb} | {sum(x)} | {sum(y)} | {ptx(mc([i > 0 for i in x], [i > 0 for i in y]))} |')   # p：逐路線比「有沒有發生」
+     x, y = [Z[k]['clr_dyn'] for k in ks], [A[k]['clr_dyn'] for k in ks]
+-    print(f'| 離人最近 中位／最小 m | {np.median(x):.2f}／{min(x):.2f} | {np.median(y):.2f}／{min(y):.2f} | {wx(x, y):.4f} |')
++    print(f'| 離人最近 中位／最小 m | {np.median(x):.2f}／{min(x):.2f} | {np.median(y):.2f}／{min(y):.2f} | {ptx(wx(x, y))} |')
+     x, y = [Z[k]['near'] for k in ks], [A[k]['near'] for k in ks]
+-    print(f'| 離人不到 0.2 m 的時間 s | {np.mean(x):.2f} | {np.mean(y):.2f} | {wx(x, y):.4f} |')
++    print(f'| 離人不到 0.2 m 的時間 s | {np.mean(x):.2f} | {np.mean(y):.2f} | {ptx(wx(x, y))} |')
+     for lb, q in (('走到終點', 'ok'), ('乾淨到達', 'clean'), ('撞到人', 'hit_dyn')):
+         x, y = [Z[k][q] for k in ks], [A[k][q] for k in ks]
+-        print(f'| {lb} | {sum(x)} | {sum(y)} | {mc([bool(i) for i in x], [bool(i) for i in y]):.3f} |')
++        print(f'| {lb} | {sum(x)} | {sum(y)} | {ptx(mc([bool(i) for i in x], [bool(i) for i in y]))} |')
+     q = dt(Z, A, ks)
+-    print(f'| 到達時間 s | {q[0]:+.1f}（{q[1]:+.1f}～{q[2]:+.1f}） | 基準 | {q[3]:.4f} |\n')
++    print(f'| 到達時間 s | {q[0]:+.1f}（{q[1]:+.1f}～{q[2]:+.1f}） | 基準 | {ptx(q[3])} |\n')
+ 
+ 
+ def flip(fam, m):
+diff --git a/mission/code/nav/NAV_VERSION.md b/mission/code/nav/NAV_VERSION.md
+index c25fefb48..927560b60 100644
+--- a/mission/code/nav/NAV_VERSION.md
++++ b/mission/code/nav/NAV_VERSION.md
+@@ -62,6 +62,9 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`
+ | `PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50`（要先開 `PATH_SMOOTH`、`PLAN_PEDS`） | 磨平時，離行人「車子走到那裡時會在的位置」不到 0.5 m 的地方不准再靠近（原本只查眼前的障礙物） | `evaluation/path_smooth.py`、`gmpc_task_node.py` |
+ | `PATH_WIDE=1`（要先開 `PATH_SMOOTH`） | 磨平後，在左右 40 cm 內找最快的走法，自動往空處靠。**試過，不採用**：離牆限速改成看方向之後，它反而讓每條路線慢 1.4 秒 | `evaluation/path_smooth.py` |
+ | `HALT_OBS=1` | 車已經停在目標上時，障礙物資料照樣送給全身控制器（原本會中斷） | 節點內 |
++| `D2_CLEAR_COSTMAP=1`（寫在 `mission/config/task.env`，原本和新版都開） | 送出起點位置後清一次全域代價圖。導航開機先當自己在地圖原點，那段時間的掃描會標錯地方、之後清不掉，門口像被堵住（第 446、547、552 趟起步不動的原因） | 啟動腳本 |
++| `NAV_PLANNER=theta`（**只供測試**） | 全域規劃器換成 Theta*。Gazebo 20 條沒有比較好，不採用 | 啟動檔 |
++| `ODOM_ERR=wheel` 或 `wheel_imu`（**只供測試**） | 里程計不用真值，加上假設的輪子誤差（或輪子＋陀螺儀） | `evaluation/odom_err.py` |
+ 
+ 避障比較的建議組合（**還沒升為預設，預設仍是原本那一版**）：
+ 
+diff --git a/文獻對照.md b/文獻對照.md
+index e5947d8a2..bd14b5f7a 100644
+--- a/文獻對照.md
++++ b/文獻對照.md
+@@ -1620,3 +1620,9 @@ Howard 12/25「作幾個避障看哪個最好、跟我之前的比較」「最
+ - **離牆限速改成看方向**（`evaluation/door_pass_ctrl.py` 的 `_near_dir`，`PASS_NEAR_DIR=1 PASS_DOOR_V=0.26`，預設關）：原規則是「離牆、家具、門扇不到 30 cm 就限速 0.12 m/s」，不看車往哪走。新規則只限制「朝障礙靠近」的那個分量：速度 ≤（淨空 − 0.13 m）÷（朝障礙的比例 × 0.5 s），方向容許偏 17°，最低 0.12 m/s；沿著牆走或離開牆就不減速。只用在開車的階段，伸手接近抓取點時照原規則。
+   **方法出處**：這就是 velocity damper 的不等式 $\dot d\le\xi(d-d_s)/(d_i-d_s)$（Faverjon & Tournassoud, ICRA 1987；Haviland & Corke, "NEO: A Novel Expeditious Optimisation Algorithm for Reactive Motion Control of Manipulators", *IEEE RA-L* 2021，arXiv 2010.08686 有寫出這個式子），見第 §20 節。這裡 $d_s=0.13$ m、$\xi/(d_i-d_s)=1/0.5\ \mathrm{s}^{-1}$。
+   **差異**：不放進最佳化當限制，而是換算成「這個方向最多能開多快」，拿去縮短控制器的參考；真正的避碰仍由原本的 CBF、停止軌跡檢查與 Shield 負責。17° 容許偏差、0.5 s 與 0.12 m/s 下限是工程取值。**不可主張**：新的避碰方法、安全保證。NEO 只讀過摘要與搜尋節錄的式子，沒有讀全文。
++- **全域規劃器要不要換**（12/25–26，只做測試，**不採用**；預設仍是 Nav2 的 Smac 2D）：
++  1. **有時間的規劃原型**（`evaluation/avoid_bench/plan_time.py`、`plan_time.c`；只在對照台，`-tp`）：狀態是（時間, x, y），往後 12 s、周圍 3.6 m 內搜尋「先過、後過、還是等」，之後接回一般的距離圖。概念同 Kollmitz 等 ECMR 2015 的時空搜尋（全文沒有讀到，同上）與 SIPP（Phillips & Likhachev, "SIPP: Safe Interval Path Planning for Dynamic Environments", *ICRA* 2011；只看過摘要）。
++     **差異**：狀態只有位置、沒有速度與安全區間；行人照等速推；離人 8 cm 的硬限制只管 6 s 以內。**結果**：120 條開發路線時間一樣、離人中位 0.41 → 0.53 m，但從人面前 1 m 內過 4 → 14 次。**不可主張**：時空最佳。
++  2. **Theta\***（Nav2 的 `nav2_theta_star_planner`，啟動參數 `NAV_PLANNER=theta`）：Daniel, Nash, Koenig, Felner, "Theta*: Any-Angle Path Planning on Grids", *JAIR* **39**:533–579, 2010（只看過摘要）。直接用套件，只當比較對象。結果：Gazebo 20 條，走到 19、乾淨 18、撞到人 1（Smac 2D 是 20／20／0），差距不顯著。
++- **里程計誤差的實驗條件**（`evaluation/odom_err.py`，`ODOM_ERR=wheel｜wheel_imu`，預設關）：把模擬器真值的每一步位移乘上固定比例誤差、再加隨路程與轉角增加的隨機誤差後積分；寫法同 Thrun, Burgard, Fox, *Probabilistic Robotics* 第 5 章的里程計運動模型。IMU 那組的轉向改用陀螺儀積分（零偏＋白雜訊，雜訊密度取自 Bosch 社群對 BMI055 的說明）。
++  **所有誤差大小都是假設**（前進 2%、側移 5%、轉向 3%、零偏 0.02 °/s），不是本車量測。**不可主張**：真車定位精度。
