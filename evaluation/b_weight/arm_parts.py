@@ -4,6 +4,7 @@
 
 控制器、情況同 coord_ceiling.py（開過去、伸手、閉爪；不放行人）。受控對象：實測的反應時間 105 ms＋隨姿勢變的下垂（見 sag()，Isaac 靜止時量的）。
 控制器的模型四種：full＝兩個都有（現行；下垂用門把那段估到的固定值）；L＝不知道慢半拍、知道下垂；S＝知道慢半拍、不知道下垂；D＝都不知道（W2_DIRECT=1）。
+另一種 A＝模型同現行，但關掉「照量到的手位置慢慢修目標」（論文 3.7.2 的 TCP 位置積分；DR_AIM_K=0）；SA＝不知道下垂、也不慢慢修。
 用法：arm_parts.sh run <輸出.jsonl> <工作數> ／ report <輸出.jsonl> ／ one <情況> <full,L,S,D>"""
 import json
 import math
@@ -31,8 +32,8 @@ def sag(q):
     return np.array([0.0, 1.15 * g[1] + 1.8e-3, 1.1 * g[2] - 0.5e-3, 0.0, g[4] + 0.5e-3, 0.0])
 
 
-_G = None
-MODES = ('full', 'L', 'S', 'D')
+_G, _AIM = None, {}
+MODES = ('full', 'S', 'D', 'A', 'L')
 
 
 def cfg_of(mode):
@@ -43,14 +44,16 @@ def cfg_of(mode):
         c.arm_model.bias = np.asarray(c.arm_model.alpha, float) * D_HAT
         return c
     al = np.asarray(ident['alpha'], float)
-    a = al if mode in ('full', 'S') else np.full(6, 1.0 - 1e-6)
-    b = a * D_HAT if mode in ('full', 'L') else np.zeros(6)
+    a = al if mode in ('full', 'S', 'A', 'SA') else np.full(6, 1.0 - 1e-6)
+    b = a * D_HAT if mode in ('full', 'L', 'A') else np.zeros(6)
     c.arm_model = S.ArmSetpointModel(alpha=a, bias=b, phys_dt=ident['phys_dt_measured_s'])
     return c
 
 
 def run(cx, mode):
     DC, P, XO, K, R_ = C.DC, C.P, C.XO, C.K, C.R_
+    k0 = _AIM.setdefault('k', C.PK.AIM_K)                             # 先記住原值再改（同一個程序會輪流跑不同模式）
+    C.PK.AIM_K = 0.0 if mode in ('A', 'SA') else k0
     PHYS, NPH, DT, DS = P.PHYS, P.NPH, P.DT, P.D_STEPS
     R = np.load(C.D_ + cx['tag'] + '_stub.npz')['rows']; ev = json.load(open(C.D_ + cx['tag'] + '_d2w.json'))['events']; t = R[:, 0]
     ld = [e['t'] for e in ev if e['what'] == 'pick_binned'][0]
@@ -134,7 +137,7 @@ def job(a):
 def report(f):
     R = [json.loads(x) for x in open(f)]; X = {(r['ctx'], r['mode']): r for r in R}
     cs = sorted({r['ctx'] for r in R if all((r['ctx'], m) in X for m in MODES)})
-    nm = dict(full='兩個都有（現行）', L='不知道慢半拍', S='不知道下垂', D='都不知道')
+    nm = dict(full='兩個都有（現行）', L='不知道慢半拍', S='不知道下垂', D='都不知道', A='兩個都有，但不慢慢修手的目標', SA='不知道下垂，也不慢慢修手的目標')
     print('%d 種情況\n\n| 控制器的手臂模型 | 有閉爪 | 靠近時會撞到把手 | 手指跨上把手時上下偏 mm（中位） | 閉爪時手差 mm（中位／最大） | 閉爪時刻 s |\n|---|---|---|---|---|---|' % len(cs))
     for m in MODES:
         r = [X[(c, m)] for c in cs]; ok = [x for x in r if x['end'] == 'ok']; h = [x['hand'] for x in ok]; z = [x['dz_line'] for x in r if x.get('dz_line') is not None]; T = [X[(c, m)]['T'] - X[(c, 'full')]['T'] for c in cs if X[(c, m)].get('T') and X[(c, 'full')].get('T')]
