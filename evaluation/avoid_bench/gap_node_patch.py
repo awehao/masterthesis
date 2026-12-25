@@ -9,12 +9,12 @@ rep("                self._t_ps, self._t_ps_pub = _PS, self.create_publisher(_LS
     "                self._t_ps, self._t_ps_pub = _PS, self.create_publisher(_LS, '/scan_plan', _QS)\n"
     "            # 12/26 GAP_BLOCK=1（預設關；要同時有 PLAN_PEDS=1、PLANNER_SCAN=/scan_plan）：一般導航時卡在縫口 ⇒ 在前方路上畫一道只給規劃器看的牆（evaluation/gap_block.py）；CBF、Shield、追蹤都不變。\n"
     "            self._t_gb, self._t_gb_plan = None, (None, 0.0)\n"
-    "            if self._t_ps_pub is not None and os.environ.get('GAP_BLOCK') == '1':\n"
+    "            if self._t_ps_pub is not None and os.environ.get('GAP_BLOCK') in ('1', '2'):\n"
     "                import gap_block as _GB\n"
-    "                self._t_gbm, self._t_gb, self._t_gb_n = _GB, _GB.GapBlock(), 0\n")
+    "                self._t_gbm, self._t_gb, self._t_gb_n, self._t_gb_fe = _GB, _GB.GapBlock(), 0, os.environ.get('GAP_BLOCK') == '2'   # 2＝完整任務（本節點只當前端）也用；手臂做事時車在目標 1 m 內，不會觸發\n")
 rep("                    m.ranges = [float(x_) for x_ in self._t_ps.plan_scan(ps_, rg_, float(m.angle_min), float(m.angle_increment), self._t_sp.G, blind=self._t_sp.blind)]\n",
     "                    rp_ = self._t_ps.plan_scan(ps_, rg_, float(m.angle_min), float(m.angle_increment), self._t_sp.G, blind=self._t_sp.blind)\n"
-    "                    if self._t_gb is not None and self._t_mode == 'idle' and self._t_region is None and not self._t_frontend and self._t_gb_plan[0] is not None:   # 任務模式（停下來讓手臂做事）不算卡住\n"
+    "                    if self._t_gb is not None and self._t_mode == 'idle' and self._t_region is None and (self._t_gb_fe or not self._t_frontend) and self._t_gb_plan[0] is not None:   # 任務模式（停下來讓手臂做事）不算卡住\n"
     "                        pw_ = [k_.x[:2] for k_ in self._t_sp.G if float(np.hypot(*k_.x[2:4])) >= 0.08]\n"
     "                        P_, tp_ = self._t_gb_plan\n"
     "                        self._t_gb.update(ts_, ps_, P_[-1], P_, tp_, self._t_gbm.static_pts(ps_, rg_, float(m.angle_min), float(m.angle_increment), pw_, blind=self._t_sp.blind), pw_)\n"
