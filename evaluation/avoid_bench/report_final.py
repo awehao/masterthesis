@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """避障比較最後報告的表（12/25）。只讀乾淨、沒看過的驗證路線；成對比（同一條路線），時間只比兩邊都到的。
-用法：report_final.py [steps|wide|methods|pred|flip|need|drop|all]   資料夾預設 ~/.cache/avoid_bench/val，可用 VAL= 指定"""
+用法：report_final.py [steps|near|wide|methods|pred|flip|need|drop|all]   資料夾預設 ~/.cache/avoid_bench/val，可用 VAL= 指定"""
 import collections
 import json
 import math
@@ -16,7 +16,7 @@ D = collections.defaultdict(dict)
 
 def load():
     """每個檔只取那一批裡有效的方法（v9_house 的新版那兩組受開關殘留影響，不用）。後面的檔覆蓋前面的。"""
-    for f in ('v1', 'v3', 'v4', 'v7_house', 'v7_n1', 'v8_house_zv', 'v9_house', 'v10_house', 'v10_n1', 'v11_house', 'v11_n1', 'v12_house', 'v12_n1', 'v12_drop', 'v13_house', 'v13_n1'):
+    for f in ('v1', 'v3', 'v4', 'v7_house', 'v7_n1', 'v8_house_zv', 'v9_house', 'v10_house', 'v10_n1', 'v11_house', 'v11_n1', 'v12_house', 'v12_n1', 'v12_drop', 'v13_house', 'v13_n1', 'v14_house', 'v14_n1'):
         if not os.path.exists(V + f + '.jsonl'):
             continue
         for x in open(V + f + '.jsonl'):
@@ -161,6 +161,12 @@ def main():
                      ('＋路徑磨平', T + '-psm40-pst-sha60-shz0-sp-pp'), ('＋路線往空處靠（建議）', T + '-psm40-pst-pw-sha60-shz0-sp-pp')], 'old')
         print('### 一步一步加：住宅')
         table('house', [('你原本的', 'old'), ('縮小 Shield＋先分走法＋掃描估行人', NP + '-sha60-shz0-sp'), ('＋全域路徑看行人的未來位置', NP + '-sha60-shz0-sp-pp'), ('＋路徑磨平', NP + '-psm40-pst-sha60-shz0-sp-pp'), ('＋路線往空處靠（建議）', NP + '-psm40-pst-pw-sha60-shz0-sp-pp')], 'old')
+    if w in ('near', 'all'):
+        print('### 離牆限速：原規則（只看距離）對看方向：住宅')
+        table('house', [('你原本的＋原限速規則', 'old-nv'), ('你原本的＋看方向', 'old-nd'), ('建議的＋原限速規則', NP + '-psm40-pst-nv-sha60-shz0-sp-pp'), ('建議的＋原規則＋往空處靠', NP + '-psm40-pst-pw-nv-sha60-shz0-sp-pp'),
+                        ('建議的＋看方向', NP + '-psm40-pst-nd-sha60-shz0-sp-pp'), ('建議的＋看方向＋往空處靠', NP + '-psm40-pst-pw-nd-sha60-shz0-sp-pp')], 'old-nv')
+        print('### 只差限速規則（建議的版本）')
+        table('house', [('原規則', NP + '-psm40-pst-nv-sha60-shz0-sp-pp'), ('看方向', NP + '-psm40-pst-nd-sha60-shz0-sp-pp')], NP + '-psm40-pst-nv-sha60-shz0-sp-pp')
     if w in ('wide', 'all'):
         print('### 加上完整任務的規則（離牆、家具太近要限速）：住宅')
         table('house', [('你原本的', 'old-nv'), ('建議的，路線只磨平', NP + '-psm40-pst-nv-sha60-shz0-sp-pp'), ('建議的，路線磨平＋往空處靠', NP + '-psm40-pst-pw-nv-sha60-shz0-sp-pp')], 'old-nv')

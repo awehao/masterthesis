@@ -137,29 +137,26 @@ def widen_path(Q, clr_map, clr=None):
     need = np.minimum(clr(Q), FAR_W) - TOL
     bad = clr(F).reshape(n + 1, -1) < need[:, None]
     bad[:, m] = False
-    J = np.full(2 * m + 1, np.inf)
-    J[m] = 0.0
-    B = np.zeros((n + 1, 2 * m + 1), int)
+    K, iv = 2 * m + 1, 1.0 / v
+    C = np.full((n + 1, 3, K), np.inf)                                # C[i, 哪一種, j]：從前一站走到第 i 站第 j 格要幾秒；三種＝不橫移、往負移一格、往正移一格（一步最多一格＝45°）
+    for s, dk in enumerate((0, -1, 1)):
+        j1, j0 = slice(max(dk, 0), K + min(dk, 0)), slice(max(-dk, 0), K - max(dk, 0))
+        D = X[1:, j1] - X[:-1, j0]
+        C[1:, s, j1] = np.hypot(D[..., 0], D[..., 1]) * 0.5 * (iv[1:, j1] + iv[:-1, j0]) + W_LAT * (dk * STEP / h) ** 2 * h
+    C += np.where(bad, np.inf, 0.0)[:, None]
+    J, B, al = np.full(K + 2, np.inf), np.zeros((n + 1, K), int), np.arange(K)
+    J[m + 1] = 0.0
     for i in range(1, n + 1):
-        best, arg = np.full(2 * m + 1, np.inf), np.zeros(2 * m + 1, int)
-        for dk in (0, -1, 1):                                         # 一步最多橫移一格（45°）
-            p = np.arange(2 * m + 1) - dk
-            ok = (p >= 0) & (p <= 2 * m)
-            q = p[ok]
-            D = X[i, ok] - X[i - 1, q]
-            c = J[q] + np.hypot(D[:, 0], D[:, 1]) * 0.5 * (1.0 / v[i, ok] + 1.0 / v[i - 1, q]) + W_LAT * (dk * STEP / h) ** 2 * h
-            e = best[ok]
-            s = c < e
-            best[ok] = np.where(s, c, e)
-            arg[ok] = np.where(s, q, arg[ok])
-        best[bad[i]] = np.inf
-        J, B[i] = best, arg
+        c = C[i] + (J[1:-1], J[2:], J[:-2])
+        a = c.argmin(0)
+        J[1:-1], B[i] = c[a, al], a
+    J = J[1:-1]
     if not np.isfinite(J[m]):
         return Q, 0.0
     j = np.empty(n + 1, int)
     j[n] = m
     for i in range(n, 0, -1):
-        j[i - 1] = B[i, j[i]]
+        j[i - 1] = j[i] - (0, -1, 1)[B[i, j[i]]]
     o = O[j]
     if not np.any(o):
         return Q, 0.0

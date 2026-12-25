@@ -47,6 +47,8 @@ APP_GATE_D0, APP_GATE_D1 = 0.70, 0.12                                 # 收斂�
 APP_GATE_CAP_S = 30.0
 FLOW_D0, FLOW_LINE_TOL = float(os.environ.get('PICK_FLOW_D0', '1.2')), float(os.environ.get('PICK_FLOW_LINE_TOL', '0.02'))
 FLOW_D1, FLOW_MISS_R = float(os.environ.get('PICK_FLOW_D1', '0.30')), float(os.environ.get('PICK_FLOW_MISS_R', '0.50'))   # 照導航移動中夾取：到站半徑（路徑不一定正好穿過抓取點）、錯過判定                                                 # 狀態閘門下的總安全逾時（名目時長之後）
+LAT_GATE = [float(x) for x in os.environ.get('PICK_LAT_GATE', '').split(',') if x]   # 12/25「還沒對準就先別往前滑」（夾圓柱；預設關）："離圓柱幾 m 內開始看,左右偏多少以下照原速,多少以上停住等"，例 0.055,0.008,0.012。Isaac 380：手滑進去時左右偏 18–20 mm，指尖把圓柱推倒
+LAT_WAIT_S = float(os.environ.get('PICK_LAT_WAIT_S', '1.5'))
 FLOW_HDL_DZ = float(os.environ.get('PICK_FLOW_HDL_DZ', '0.004'))     # 照導航抓把手：抓取線起始高度差上限（m；收斂趟 Isaac 82/80 線起點約 −3 mm）
 MEAS_GATE = os.environ.get('PICK_MEAS_GATE', '0') == '1'          # 固定橫桿閉爪門檻用實測 TCP（Isaac 95：實體橫桿比模型低約 5 mm，舊的預測狀態判斷在實體上才對準 ⇒ 預設關）
 LIM_PAD = float(os.environ.get('PICK_LIM_PAD', '0.02'))               # 手臂關節位置界限內縮（rad）：s162d 茶几照導航接近 j3 名目 2.87、界限 2.936，在途命令積分越界 ⇒ setpoint_limit 停
@@ -603,6 +605,15 @@ class TablePickCtrl(P.DoorPassCtrl):
                 if self._t_arr is not None and getattr(self, '_t_line0', None) is None and float(np.linalg.norm(Tc[:3, 3] - self._T_line(self._dl())[:3, 3])) <= (FLOW_LINE_TOL if (self.flow and getattr(self, 'app_tol_fy', None) is None) else 0.01) and not (self.flow and getattr(self, 'app_tol_fy', None) is not None and abs(float(Tcm[2, 3] - self._T_line(self._dl())[2, 3])) > FLOW_HDL_DZ):   # 照導航抓把手另要求高度差 ≤ FLOW_HDL_DZ（底盤在動時手臂下垂）；把手（橫桿窄）維持 1 cm（Isaac 83：2 cm 放行時 z 下垂 −8 mm ⇒ 手指撞桿 42 N 鎖存）
                     self._t_line0 = self.t
                     self._ev('pick_line_start', el=round(el, 2))
+                elif LAT_GATE and self.flow and fy_ is None and getattr(self, '_t_line0', None) is not None:   # 往前滑的時鐘依左右偏放慢（連續，不一步停住）；只在圓柱前 LAT_GATE[0] 內作用，最多等 LAT_WAIT_S
+                    e_ = self.T_grasp[:3, :3].T @ (Tc[:3, 3] - self.T_grasp[:3, 3])
+                    r_ = min(max((LAT_GATE[2] - abs(float(e_[1]))) / max(LAT_GATE[2] - LAT_GATE[1], 1e-6), 0.0), 1.0)
+                    w_ = getattr(self, '_lat_wait', 0.0)
+                    if r_ < 1.0 and -float(e_[2]) <= LAT_GATE[0] and self.t - self._t_line0 < self._tls() and w_ < LAT_WAIT_S:
+                        if w_ == 0.0:
+                            self._ev('pick_lat_wait', lat_mm=round(float(e_[1]) * 1e3, 1), ahead_mm=round(-float(e_[2]) * 1e3, 1))
+                        self._t_line0 += (1.0 - r_) * NPH * PHYS
+                        self._lat_wait = w_ + (1.0 - r_) * NPH * PHYS
             if (fy_ is not None and ((not gated_ and el >= self.T_app - T_SETTLE) or (gated_ and getattr(self, '_t_line0', None) is not None and ep < AIM_START_M) or (self.motm is not None and ep < AIM_START_M))) or (self.flow and getattr(self, '_t_line0', None) is not None and self.t - self._t_line0 >= self._tls() and ep < 0.03 and getattr(self, '_vtcp_last', 9.0) <= 0.02):   # 照導航夾取：底盤在動，手臂追蹤穩態偏差（s159d 13 mm）⇒ 同把手的積分瞄準補償   # 瞄準補償（積分；移動中抓取窗短 ⇒ 誤差 <1 cm 即開始累積）：Isaac 手臂穩態誤差約 3 mm（第三十五趟 approach_not_reached 3.31 mm）⇒ 指令目標加上累積誤差，判定仍用真目標   # s163d：抓取線還在走（暫態落後 20 mm）就積分 ⇒ 補償飽和 +15 mm、過衝夾空 ⇒ 抓取線走完且 TCP 幾乎不動（穩態偏差）才積分
                 ao_ = getattr(self, 'aim_off', np.zeros(3))
                 self.aim_off = np.clip(ao_ + AIM_K * (self.T_grasp[:3, 3] - Tcm[:3, 3]), -(0.02 if self.flow else AIM_MAX), (0.02 if self.flow else AIM_MAX))
@@ -747,7 +758,7 @@ class TablePickCtrl(P.DoorPassCtrl):
             vc_ = vc_ + (max(FLOW_V_HI, vc_) - vc_) * x_ * x_ * (3.0 - 2.0 * x_)
         return vc_
 
-    def _ref_vcap(self, qp):
+    def _ref_vcap(self, qp, X=None):
         """本拍會套到底盤的速度框中最小者（同 _solve 後段各框的條件）；無 ⇒ None。只用來時間縮放參考。"""
         c_ = []
         if self.flow and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY'):
@@ -757,7 +768,7 @@ class TablePickCtrl(P.DoorPassCtrl):
         if self.phase == 'APPROACH' and getattr(self, 'app_v', APP_V) is not None:
             c_.append(self.app_v if hasattr(self, 'app_v') else APP_V)
         if self.phase in ('APPROACH', 'RETURN', 'CARRY', 'ALIGN'):
-            nv_ = P.near_v(qp[:3])
+            nv_ = P.near_v(qp[:3], X if self.phase == 'RETURN' else None, self.u_prev, self.phi_now)
             if nv_ is not None:
                 c_.append(nv_)
         if self.phase in ('RETURN', 'CARRY'):
@@ -809,7 +820,7 @@ class TablePickCtrl(P.DoorPassCtrl):
             if mx_ > 0.02 and self.t - getattr(self, '_pull_ev_t', -9.0) > 1.0:
                 self._pull_ev_t = self.t; self._ev('flow_pull', phase=self.phase, shift_m=round(mx_, 3))
         if P.REF_VCAP and src in ('nav', 'base_goal'):                   # 參考先時間縮放到限速內（不讓兩軸速度框同時貼滿 ⇒ 斜走、左右翻）；框照舊當上限
-            vr_ = self._ref_vcap(qp)
+            vr_ = self._ref_vcap(qp, X)
             X, bp_ = P.ref_bumpless(self, qp, X, DT) if (src == 'nav' and self.phase in ('RETURN', 'BIN_STOW')) else (X, False)   # 12/25 路徑重規劃左右跳動平順接上（預設關）
             X, sc_ = P.ref_speed_cap(list(X), None if vr_ is None else P.REF_VCAP_K * vr_, DT, P.REF_WCAP, yaw0=P.yaw_ref_state(self, qp, X, P.REF_WCAP, DT))
             if sc_ or bp_:
@@ -891,7 +902,7 @@ class TablePickCtrl(P.DoorPassCtrl):
             lim_ = np.array([self.app_v if hasattr(self, 'app_v') else APP_V] * 2 + [0.6])
             mpc.cfg.u_max = np.minimum(np.asarray(mpc.cfg.u_max, float), lim_)
             mpc.cfg.u_min = np.maximum(np.asarray(mpc.cfg.u_min, float), -lim_)
-        nv_ = P.near_v(qp[:3]) if self.phase in ('APPROACH', 'RETURN', 'CARRY', 'ALIGN') else None
+        nv_ = P.near_v(qp[:3], X if (self.phase == 'RETURN' and src == 'nav') else None, self.u_prev, self.phi_now) if self.phase in ('APPROACH', 'RETURN', 'CARRY', 'ALIGN') else None
         if nv_ is not None:                                           # 近家具減速（同穿門段）
             lim_ = np.array([nv_, nv_, 9.0])
             mpc.cfg.u_max = np.minimum(np.asarray(mpc.cfg.u_max, float), lim_)
@@ -925,9 +936,9 @@ class TablePickCtrl(P.DoorPassCtrl):
             return np.r_[np.asarray(r.u_opt, float), np.zeros(6)], src
         return P.wg_result(self, r, src)
 
-    def _bin_vlim(self, qp):
+    def _bin_vlim(self, qp, X=None):
         """放盒段底盤速度框 [vx, vy, wz]（任務限制＋近家具減速＋抓完起步斜坡）；同一式供速度框與參考時間縮放。"""
-        nv_ = P.near_v(qp[:3])
+        nv_ = P.near_v(qp[:3], X if self.phase == 'BIN_STOW' else None, self.u_prev, self.phi_now)
         bv_ = BIN_STOW_V if (self.phase == 'BIN_STOW' and BIN_STOW_V > 0) else BIN_V
         lim_ = np.array([min(bv_, nv_ if nv_ is not None else 9.0)] * 2 + [BIN_WZ])   # 放盒中底盤速度框（任務限制）＋近家具減速
         if FLOW_VRAMP and self.phase == 'BIN_MOVE':                    # 抓完起步斜坡（原：限速框一解除即 0.06→0.2 m/s、偏航 0.05→0.5 rad/s 同一拍）
@@ -954,7 +965,7 @@ class TablePickCtrl(P.DoorPassCtrl):
                 X = [XO.from_xytheta(float(Xk[0, 2]) + k_ * float(s_[0]), float(Xk[1, 2]) + k_ * float(s_[1]), math.atan2(float(Xk[1, 0]), float(Xk[0, 0]))) for Xk in X]
                 xi = xi_from_X(X, DT)
         if BIN_MOVE and src == 'nav' and P.REF_VCAP:                  # 參考先時間縮放到本段速度框（含起步斜坡）內，偏航速率限 REF_WCAP（第 123／124 趟抓完以 0.5 rad/s 轉 90°、兩軸貼框斜走）
-            vb_ = self._bin_vlim(qp)
+            vb_ = self._bin_vlim(qp, X)
             X, sc_ = P.ref_speed_cap(list(X), P.REF_VCAP_K * float(vb_[0]), DT, min(P.REF_WCAP, float(vb_[2])), yaw0=P.yaw_ref_state(self, qp, X, min(P.REF_WCAP, float(vb_[2])), DT))
             if sc_:
                 xi = xi_from_X(X, DT)
@@ -977,7 +988,7 @@ class TablePickCtrl(P.DoorPassCtrl):
         u_max_saved = np.asarray(mpc.cfg.u_max, float).copy()
         if math.isfinite(umin0):
             mpc.cfg.u_min = np.array([umin0, u_min_saved[1], u_min_saved[2]])
-        lim_ = self._bin_vlim(qp)
+        lim_ = self._bin_vlim(qp, X if src == 'nav' else None)
         mpc.cfg.u_max = np.minimum(u_max_saved, lim_)
         mpc.cfg.u_min = np.maximum(np.asarray(mpc.cfg.u_min, float), -lim_)
         w0 = time.perf_counter()

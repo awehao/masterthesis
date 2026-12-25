@@ -404,7 +404,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
@@ -486,7 +486,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     Bus.taps['/cmd_vel'] = lambda m: cmd.update(out=tw(m))
     Bus.taps['/gmpc/solve_time_ms'] = lambda m: cmd['solve'].append(m.data)
     Bus.taps['/shield/diag'] = lambda m: cmd.update(sh=cmd['sh'] + (m.data[1] > 0.5), shn=cmd['shn'] + 1)
-    PL = Planner(G, rob=rob)
+    PL = Planner(G, infl=inf, rob=rob)
     PK = None
     if pk:                                                            # -pkXYY：全域路徑換邊的耐心（X＝一樣長、YY＝變長時要連續提出幾秒才換；path_keep.py）
         import path_keep as PKM                                     # （同資料夾；試過沒有好處，節點沒有接）
@@ -582,9 +582,15 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
         nav0 = cmd['nav'].copy() if t - cmd['t'] <= 1.0 else np.zeros(3)   # nav2 速度平滑器（20 Hz、開迴路）用的是上一筆 GMPC 命令
         lim = np.array([6.25, 6.25, 25.51]) * DT
         cmd['sm'] = np.clip(cmd['sm'] + np.clip(nav0 - cmd['sm'], -lim, lim), [-0.2775, -0.2775, -1.1327], [0.2775, 0.2775, 1.1327])
-        if nv:                                                        # -nv：完整任務的規則——離牆、家具不到 30 cm 限速 0.12 m/s，到 70 cm 才回到 0.26（速度框＋參考速度，同 door_pass_ctrl.near_v 的用法）
+        if nv or nd:                                                  # -nv：完整任務的規則——離牆、家具不到 30 cm 限速 0.12 m/s，到 70 cm 才回到 0.26（速度框＋參考速度，同 door_pass_ctrl.near_v 的用法）
             import path_smooth as PWM
             vb = float(PWM.v_cap(G.d(*est[0][:2])))
+            if nd and float(np.hypot(*cmd['nav'][:2])) >= 0.03:       # -nd：改成看方向（同 door_pass_ctrl._near_dir；這裡用距離場算「再往前 10 cm 會離牆多近」）
+                cy, sy = math.cos(est[0][2]), math.sin(est[0][2])
+                e_ = np.array([cy * cmd['nav'][0] - sy * cmd['nav'][1], sy * cmd['nav'][0] + cy * cmd['nav'][1]]) / float(np.hypot(*cmd['nav'][:2]))
+                d0_ = float(G.d(*est[0][:2]))
+                a_ = math.sin(min(math.asin(min(max((d0_ - float(G.d(est[0][0] + 0.10 * e_[0], est[0][1] + 0.10 * e_[1]))) / 0.10, -1.0), 1.0)) + 0.30, math.pi / 2))
+                vb = 0.26 if a_ <= 1e-3 else float(np.clip((d0_ - 0.30 - 0.13) / (a_ * 0.5), 0.12, 0.26))
             if i == 0:
                 nv0 = (np.asarray(ctl._cfg.u_min, float).copy(), np.asarray(ctl._cfg.u_max, float).copy(), float(ctl.v_nom))
             lim_ = np.array([vb, vb, 9.0])
@@ -609,7 +615,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -727,7 +733,7 @@ def parse(m0):
         k, kw['psm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100
     if '-pst' in k:
         k, kw['pst'] = k.replace('-pst', ''), True
-    for sfx, z in (('-pw', 'pw'), ('-nv', 'nv')):
+    for sfx, z in (('-pw', 'pw'), ('-nv', 'nv'), ('-nd', 'nd')):
         if sfx in k:
             k, kw[z] = k.replace(sfx, ''), True
     if '-zv' in k:
@@ -742,7 +748,7 @@ def parse(m0):
         k, kw['pk'] = k.replace(m_.group(0), ''), (float(m_.group(1)), float(m_.group(2)))
     if '-nosh' in k:
         k, kw['shield'] = k.replace('-nosh', ''), False
-    for key, sc in (('rob', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
+    for key, sc in (('rob', 100), ('inf', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
         m = re.search(rf'-{key}(\d+)', k)
         if m:
             k, kw[dict(shz='sh0').get(key, key)] = k.replace(m.group(0), ''), int(m.group(1)) / sc

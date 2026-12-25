@@ -289,11 +289,52 @@ def leaf_keep(ctrl, qp, X, dt):
     return out, mx
 
 
-def near_v(b):
-    """底盤位姿 b 對已知靜態物（牆、家具、已安裝的抽屜櫃；同 clear_door_fast 底盤項的物體與式子）淨空 <NEAR_D ⇒ 回 NEAR_V，否則 None。"""
+NEAR_DIR = os.environ.get('PASS_NEAR_DIR', '0') == '1'              # 12/25 近家具減速改成看方向（預設關＝原規則）：原規則只看離牆多遠，貼著牆平行走或正在離開也壓到 0.12 m/s，每趟多花 35–41 s
+ND_KEEP, ND_T, ND_DEV = 0.13, 0.5, 0.30                               #   限速＝(離牆 − KEEP)／(朝牆的分量 × T)：照現在的方向再開 T 秒，離牆仍 ≥KEEP（停止檢查門檻 0.10）；方向容許走歪 DEV rad（約 17°）；最低不低於原規則的 NEAR_V
+
+
+def _near_dir(b, X, u, sh, phi=None):
+    """看方向的近家具減速。X＝底盤參考視窗（SE2）、u＝目前底盤命令（車身座標）；兩個方向取比較朝牆的；phi＝門角（給了就把門扇也算進去，門扇尾端在光達盲區）。回 限速｜None（不用減）｜False（沒有在動，照原規則）。"""
+    p, D_ = np.array([float(b[0]), float(b[1])]), []
+    k = min(10, len(X) - 1)
+    e = np.array([float(X[k][0, 2]), float(X[k][1, 2])]) - p
+    if float(np.hypot(*e)) >= 0.02:
+        D_.append(e / float(np.hypot(*e)))
+    if u is not None and float(np.hypot(float(u[0]), float(u[1]))) >= 0.03:
+        c, s = math.cos(float(b[2])), math.sin(float(b[2]))
+        w = np.array([c * float(u[0]) - s * float(u[1]), s * float(u[0]) + c * float(u[1])])
+        D_.append(w / float(np.hypot(*w)))
+    if not D_:
+        return False
+    v = CAP_TOP
+    if phi is not None:
+        lf_, Rp_ = W._static()[1], W.Rz4(-float(phi))[:3, :3]
+        sh = list(sh) + [(lf_[0], Rp_ @ np.asarray(lf_[1], float), Rp_, lf_[3])]
+    for _, c, R, hs in sh:
+        if not W.base_level(c, R, hs):
+            continue
+        l_ = np.asarray(R, float).T @ np.array([p[0] - float(c[0]), p[1] - float(c[1]), 0.0])
+        g = np.asarray(R, float) @ (l_ - np.clip(l_, -np.asarray(hs, float), np.asarray(hs, float)))   # 由方盒最近點指向車子
+        r = float(np.linalg.norm(g))
+        d = r - W.DOC.RB
+        if d >= ND_KEEP + ND_T * CAP_TOP:
+            continue
+        a = math.sin(min(max(math.asin(min(max(-float(g[:2] @ x) / max(r, 1e-9), -1.0), 1.0)) for x in D_) + ND_DEV, math.pi / 2))   # 走歪 DEV 時朝這個東西的分量；正在離開（<0）⇒ 不限
+        if a > 1e-3:
+            v = min(v, (d - ND_KEEP) / (a * ND_T))
+    return None if v >= CAP_TOP - 1e-9 else max(v, min(NEAR_V, CAP_TOP))
+
+
+def near_v(b, X=None, u=None, phi=None):
+    """底盤位姿 b 對已知靜態物（牆、家具、已安裝的抽屜櫃；同 clear_door_fast 底盤項的物體與式子）淨空 <NEAR_D ⇒ 回 NEAR_V，否則 None。
+    PASS_NEAR_DIR=1 且有給參考視窗 X ⇒ 改看方向（_near_dir）；沒給 X（接近、夾取段）＝原規則。"""
     if NEAR_V is None:
         return None
     sh, _ = W._static()
+    if NEAR_DIR and X is not None:
+        v = _near_dir(b, X, u, sh, phi)
+        if v is not False:
+            return v
     d = min((float(W.DOC.box_dist(np.array([[float(b[0]), float(b[1]), c[2]]]), c, R, hs)[0]) - W.DOC.RB for _, c, R, hs in sh if W.base_level(c, R, hs)), default=9.0)
     if d < NEAR_D:
         return NEAR_V
@@ -696,7 +737,7 @@ class DoorPassCtrl:
             vd_ = (DOOR_V if float(qp[1]) < DONE_Y_MIN else DOOR_V + (max(CAP_TOP, DOOR_V) - DOOR_V) * _ss((float(qp[1]) - DONE_Y_MIN) / CAP_BLEND)) if dc_ else 9.0
             X, bp_ = ref_bumpless(self, qp, X, DT)
             X, lk_ = leaf_keep(self, qp, X, DT)                       # 離門扇（盲區看不到，用門角算）；D2_LEAF_KEEP 未設＝原行為
-            nvr_ = near_v(qp[:3])
+            nvr_ = near_v(qp[:3], X, self.u_prev, self.phi_now)
             vr_ = min(STOW_V if (STOW_MOVE and self.phase == 'STOW') else 9.0, vd_, nvr_ if nvr_ is not None else 9.0)
             X, sc_ = ref_speed_cap(list(X), None if vr_ >= 9.0 else REF_VCAP_K * vr_, DT, min(REF_WCAP, STOW_WZ), yaw0=yaw_ref_state(self, qp, X, min(REF_WCAP, STOW_WZ), DT))
             if sc_ or bp_ or lk_ > 0.0:
@@ -719,7 +760,7 @@ class DoorPassCtrl:
             mpc.cfg.u_min = np.array([umin0, u_min_saved[1], u_min_saved[2]])
         door_cap_ = DOOR_V is not None and self.phase in ('STOW', 'DRIVE') and float(qp[1]) < DONE_Y_MIN + max(CAP_BLEND, 0.0)
         v_door_ = (DOOR_V if float(qp[1]) < DONE_Y_MIN else DOOR_V + (max(CAP_TOP, DOOR_V) - DOOR_V) * _ss((float(qp[1]) - DONE_Y_MIN) / CAP_BLEND)) if door_cap_ else 9.0
-        nv_ = near_v(qp[:3]) if self.phase in ('STOW', 'DRIVE') else None
+        nv_ = near_v(qp[:3], X if src == 'nav' else None, self.u_prev, self.phi_now) if self.phase in ('STOW', 'DRIVE') else None
         if (STOW_MOVE and self.phase == 'STOW') or door_cap_ or nv_ is not None:   # 邊走邊收：收臂中底盤速度框；門口區速度框；近家具減速
             v_ = min(STOW_V if (STOW_MOVE and self.phase == 'STOW') else 9.0, v_door_, nv_ if nv_ is not None else 9.0)
             lim_ = np.array([v_, v_, STOW_WZ])
