@@ -404,8 +404,10 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False):
     S = scenario(fam, name, sd)
+    if nwk:                                                           # -nwk：把行人拿掉（放到 1 km 外不動）＝再好的規劃器最多能多省多少時間的上限（Howard 12/25「有更好的嗎」）
+        S['mov'] = [(k_, a_, b_, lambda t_: (np.array([1e3, 1e3]), np.zeros(2))) for k_, a_, b_, _ in S['mov']]
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
     gp = yaml.safe_load(open(f'{WS}/src/ammr_wholebody_mpc/config/gmpc_params.yaml'))['gmpc_controller']['ros__parameters']
@@ -616,7 +618,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-psa' + (f'{round(100 * psad)}' if psad != 0.80 else '') if psa else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-psa' + (f'{round(100 * psad)}' if psad != 0.80 else '') if psa else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ('-nwk' if nwk else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -745,6 +747,8 @@ def parse(m0):
     for sfx, z in (('-flip', -1), ('-keep', 1)):
         if sfx in k:
             k, kw['flip'] = k.replace(sfx, ''), z
+    if '-nwk' in k:
+        k, kw['nwk'] = k.replace('-nwk', ''), True
     if '-vy0' in k:
         k, kw['vy0'] = k.replace('-vy0', ''), True
     m_ = re.search(r'-pk(\d)(\d\d)', k)
