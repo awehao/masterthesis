@@ -788,8 +788,9 @@ class TablePickCtrl(P.DoorPassCtrl):
                 self._pull_ev_t = self.t; self._ev('flow_pull', phase=self.phase, shift_m=round(mx_, 3))
         if P.REF_VCAP and src in ('nav', 'base_goal'):                   # 參考先時間縮放到限速內（不讓兩軸速度框同時貼滿 ⇒ 斜走、左右翻）；框照舊當上限
             vr_ = self._ref_vcap(qp)
+            X, bp_ = P.ref_bumpless(self, qp, X, DT) if (src == 'nav' and self.phase in ('RETURN', 'BIN_STOW')) else (X, False)   # 12/25 路徑重規劃左右跳動平順接上（預設關）
             X, sc_ = P.ref_speed_cap(list(X), None if vr_ is None else P.REF_VCAP_K * vr_, DT, P.REF_WCAP, yaw0=P.yaw_ref_state(self, qp, X, P.REF_WCAP, DT))
-            if sc_:
+            if sc_ or bp_:
                 xi = xi_from_X(X, DT)
         if self.flow and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY') and src in ('nav', 'base_goal'):   # 照導航移動中夾取：位置照導航；離抓取點 r_turn 內偏航依距離轉到抓取朝向（要夾時才轉），夾到抬起後交回路徑朝向
             b0f_ = np.asarray(self.flow['b0'], float); rt_, ri_ = float(self.flow.get('r_turn', 1.0)), float(self.flow.get('r_in', 0.35))

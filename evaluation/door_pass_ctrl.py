@@ -80,10 +80,11 @@ def ref_speed_cap(X, v_cap, dt, w_cap=None, yaw0=None):
         return X, sc0_
     th_ = [math.atan2(float(Xk[1, 0]), float(Xk[0, 0])) for Xk in X]
     if YREF_WN > 0.0 and isinstance(yaw0, _YRef):                      # 二階參考：自目前狀態沿視窗傳播（偏航與角速度連續）
-        y_, w_, o_ = float(yaw0), float(yaw0.w), []
+        y_, w_, h_, o_ = float(yaw0), float(yaw0.w), yaw0.h, []
         for k, Xk in enumerate(X):
             if k:
-                y_, w_ = _cd_step(y_, w_, th_[k], YREF_WN, float(w_cap), float(dt))
+                h_ = _play(h_, th_[k], YREF_DB) if (YREF_DB > 0.0 and h_ is not None) else th_[k]
+                y_, w_ = _cd_step(y_, w_, h_, YREF_WN, float(w_cap), float(dt))
             o_.append(XO.from_xytheta(float(Xk[0, 2]), float(Xk[1, 2]), y_))
         return o_, True
     out, ch_ = [], False
@@ -100,6 +101,7 @@ def ref_speed_cap(X, v_cap, dt, w_cap=None, yaw0=None):
 
 YREF_WN = float(os.environ.get('D2_YREF_WN', '0'))                    # 12/25：偏航參考改二階臨界阻尼追蹤（自然頻率 rad/s；0＝原本只限速率）。原本每拍以 REF_WCAP 全速追導航偏航、追到即停 ⇒
                                                                       #   1 Hz 重規劃的小跳動變成 ±0.3 rad/s 方波前饋（行駛段車頭來回）。>0 ⇒ 參考偏航與角速度都連續，速率上限不變
+YREF_DB = float(os.environ.get('D2_YREF_DB', '0'))                    # 12/25：偏航目標遲滯（rad，只在 D2_YREF_WN>0 時作用；0＝關）：導航偏航在 ±此值內擺動 ⇒ 車頭目標不動；單向轉彎只落後此值
 REF_LOG = os.environ.get('D2_REF_LOG', '')                            # 診斷：行駛段參考（原始與整形後）寫 CSV（檔名加程序號；空＝關）
 _REF_F = {}
 
@@ -107,6 +109,13 @@ _REF_F = {}
 class _YRef(float):
     """視窗起點參考偏航（float）＋目前參考角速度；ref_speed_cap 看到 w 屬性就以同一個二階濾波沿視窗傳播。"""
     w = 0.0
+    h = None                                                          # 遲滯後的偏航目標（YREF_DB>0）
+
+
+def _play(h, tgt, db):
+    """遲滯：目標在 h±db 內 ⇒ h 不動，否則 h 被推著走（只留 db 的間隙）。角度取最近一圈。"""
+    e = (tgt - h + math.pi) % (2 * math.pi) - math.pi
+    return h + (e - db if e > db else (e + db if e < -db else 0.0))
 
 
 def _cd_step(y, w, tgt, wn, w_cap, dt):
@@ -115,6 +124,60 @@ def _cd_step(y, w, tgt, wn, w_cap, dt):
     j, ex = w + wn * d, math.exp(-wn * dt)
     d1, w1 = (d + j * dt) * ex, (w - wn * j * dt) * ex
     return y + max(-w_cap * dt, min(w_cap * dt, d1 - d)), max(-w_cap, min(w_cap, w1))
+
+
+REF_BUMP_TAU = float(os.environ.get('D2_REF_BUMP_TAU', '0'))          # 12/25：導航每秒重規劃，新路徑對舊路徑左右跳約 20 mm ⇒ 跳動量以此時間常數（s）衰減，參考線左右位置連續；0＝關（原行為）
+REF_BUMP_MAX = float(os.environ.get('D2_REF_BUMP_MAX', '0.06'))       # 最多保留的左右過渡量（m）；超過的部分照新路徑
+
+
+def _lat_at(P, p, n):
+    """折線 P 在 p 旁（沿法向 n）的有號左右距離；p 不在折線範圍內 ⇒ 用最近線段延伸。"""
+    a, b = P[:-1], P[1:]
+    d = b - a
+    L2 = np.maximum((d * d).sum(1), 1e-12)
+    u = np.clip(((p - a) * d).sum(1) / L2, 0.0, 1.0)
+    c = a + u[:, None] * d
+    k = int(np.argmin(((c - p) ** 2).sum(1)))
+    m = np.array([-d[k, 1], d[k, 0]])
+    ln = float(np.hypot(*m))
+    if ln < 1e-6:
+        return float((c[k] - p) @ n)
+    m = m / ln
+    dn = float(m @ n)
+    return float((a[k] - p) @ m) / dn if abs(dn) > 0.5 else float((c[k] - p) @ n)
+
+
+def ref_bumpless(ctrl, qp, X, dt):
+    """新導航視窗接上時左右位置連續：保留「上一拍實際用的參考線 − 新視窗」在車旁的左右差，以 REF_BUMP_TAU 指數衰減（沿視窗也同樣衰減）。
+    只平移位置，不動方向與沿路進度；障礙物、CBF、限速都在之後照常作用。回 (視窗, 是否有改)。"""
+    if REF_BUMP_TAU <= 0.0 or len(X) < 3:
+        return X, False
+    t = float(ctrl.t)
+    st = getattr(ctrl, '_bump', None)
+    if st is not None and abs(t - st['t']) < 1e-9:
+        off = st['off']                                               # 同一拍重複求解：沿用本拍結果
+        n = st['n']
+    else:
+        P = np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in X])
+        e = P[-1] - P[0]
+        le = float(np.hypot(*e))
+        off, n = 0.0, None
+        if le > 0.03:                                                 # 視窗幾乎不動（到點、停）⇒ 不處理、重設
+            e = e / le
+            n = np.array([-e[1], e[0]])
+            if st is not None and st['n'] is not None and t - st['t'] <= 0.3 and float(n @ st['n']) > 0.7:
+                p = np.asarray(qp[:2], float)
+                off = float(np.clip(_lat_at(st['P'], p, n) - _lat_at(P, p, n), -REF_BUMP_MAX, REF_BUMP_MAX)) * math.exp(-float(dt) / REF_BUMP_TAU)
+        dk = np.exp(-np.arange(len(X)) * float(dt) / REF_BUMP_TAU)
+        ctrl._bump = dict(t=t, off=off, n=n, P=P if n is None else P + (off * dk)[:, None] * n)
+    if n is None or abs(off) < 1e-4:
+        return X, False
+    out = []
+    for k, Xk in enumerate(X):
+        T = np.array(Xk, float)
+        T[:2, 2] = T[:2, 2] + off * math.exp(-k * float(dt) / REF_BUMP_TAU) * n
+        out.append(T)
+    return out, True
 
 
 def _ref_log(ctrl, qp, X, yr):
@@ -145,10 +208,12 @@ def yaw_ref_state(ctrl, qp, X, w_cap, dt):
     if yr is None or float(ctrl.t) - tl > 0.3 or abs((yr - q2 + math.pi) % (2 * math.pi) - math.pi) > YREF_RESET:
         yr = q2
         ctrl._yref_w = max(-w_cap, min(w_cap, float(ctrl.u_prev[2])))
+        ctrl._yref_h = float(yr)
     if YREF_WN > 0.0:
-        y1_, w1_ = _cd_step(float(yr), float(getattr(ctrl, '_yref_w', 0.0)), th0, YREF_WN, w_cap, dt)
+        h1_ = _play(float(getattr(ctrl, '_yref_h', yr)), th0, YREF_DB) if YREF_DB > 0.0 else th0
+        y1_, w1_ = _cd_step(float(yr), float(getattr(ctrl, '_yref_w', 0.0)), h1_, YREF_WN, w_cap, dt)
         yr = _YRef(y1_)
-        yr.w = w1_
+        yr.w, yr.h, ctrl._yref_h = w1_, h1_, h1_
         ctrl._yref, ctrl._yref_t, ctrl._yref_w = yr, float(ctrl.t), w1_
         if REF_LOG:
             _ref_log(ctrl, qp, X, yr)
@@ -559,10 +624,11 @@ class DoorPassCtrl:
         if src == 'nav' and REF_VCAP and self.phase in ('STOW', 'DRIVE'):   # 參考先時間縮放到本拍速度框內（同下方框的式子）＋偏航速率 REF_WCAP（Isaac 124 繞門扇 0.15 框兩軸貼滿斜走、偏航 0.5 rad/s 打滿）
             dc_ = DOOR_V is not None and float(qp[1]) < DONE_Y_MIN + max(CAP_BLEND, 0.0)
             vd_ = (DOOR_V if float(qp[1]) < DONE_Y_MIN else DOOR_V + (max(CAP_TOP, DOOR_V) - DOOR_V) * _ss((float(qp[1]) - DONE_Y_MIN) / CAP_BLEND)) if dc_ else 9.0
+            X, bp_ = ref_bumpless(self, qp, X, DT)
             nvr_ = near_v(qp[:3])
             vr_ = min(STOW_V if (STOW_MOVE and self.phase == 'STOW') else 9.0, vd_, nvr_ if nvr_ is not None else 9.0)
             X, sc_ = ref_speed_cap(list(X), None if vr_ >= 9.0 else REF_VCAP_K * vr_, DT, min(REF_WCAP, STOW_WZ), yaw0=yaw_ref_state(self, qp, X, min(REF_WCAP, STOW_WZ), DT))
-            if sc_:
+            if sc_ or bp_:
                 xi = G_xi_from_X(X, DT)
         if src == 'nav':                                              # 會車選邊（s92d）：行人正面迎來且側向不足 ⇒ 依地圖淨空選邊平移參考
             yield_apply(self, qp, X, obs, xi)
