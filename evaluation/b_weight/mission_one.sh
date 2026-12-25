@@ -12,6 +12,8 @@ case $k in
   K12c) ARGS=("B_W_POLICY=drive=$F12;reach=$F12;carry=$F12;reach_marker=$F5;carry_marker=$F5" B_W_OBJ_ONLY=1 B_W_HI=25 "${SPD[@]}");;
   K12d) ARGS=("B_W_POLICY=reach=$F12;carry=$F12;reach_marker=$F5;carry_marker=$F5" B_W_OBJ_ONLY=1 B_W_HI=25 "${SPD[@]}");;   # 12/20 行駛段原權重（沒給 drive 組＝1,1,1,1）
   O) ARGS=();;                                     # 12/20 原主線：不帶任何倍率、原速
+  C2) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08);;   # 12/25 順暢版 c2
+  C3) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0 LAUNCH_EXTRA=robot_radius:=0.40);;   # 12/25 ＋接近起步漸增＋格點會車層＋Shield 縮到停車距離＋規劃半徑 0.40
   C) ARGS=(PRESET=candidate_b_weight);;            # 12/20 候選基準（同 K12c，走 PRESET）
   *) echo "未知組 $k"; exit 1;;
 esac

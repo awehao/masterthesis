@@ -30,7 +30,7 @@ if [ "${D2_DOOR_CLOSE:-0}" = "1" ]; then                      # 回程關門：S
   setsid taskset -c "${SUP_CPUS:-3,11}" $PYS -u evaluation/door_leaf_scan_mask.py > "$OUT.mask.log" 2>&1 < /dev/null & PIDS+=( $! )
 fi
 NO_GZ=1 BIGARENA=1 SCENE="${M8_MAP:-mission_house_m8}" NO_TRAFFIC=1 HEADING=1 GUARD=1 SHIELD=1 GMPC_TASK=1 GMPC_CMD_TOPIC=cmd_vel_nav_raw SPAWN_X="$SSX" SPAWN_Y="$SSY" \
-  setsid taskset -c "${NAV_CPUS:-2,10,7,15}" ros2 launch my_omnibot_description omni_bot_dynamic.launch.py gui:=false use_arm:=true > "$OUT.launch.log" 2>&1 < /dev/null & PIDS+=( $! )
+  setsid taskset -c "${NAV_CPUS:-2,10,7,15}" ros2 launch my_omnibot_description omni_bot_dynamic.launch.py gui:=false use_arm:=true ${LAUNCH_EXTRA:-} > "$OUT.launch.log" 2>&1 < /dev/null & PIDS+=( $! )
 sleep 15
 for i in $(seq 40); do timeout 6 ros2 lifecycle get /amcl 2>/dev/null | grep -q "^active" && break; sleep 2; done
 timeout 10 ros2 topic pub -t 3 -r 1 /initialpose geometry_msgs/msg/PoseWithCovarianceStamped "{header: {frame_id: 'map'}, pose: {pose: {position: {x: $SSX, y: $SSY, z: 0.0}, orientation: {z: 0.7071, w: 0.7071}}}}" > "$OUT.initpose.log" 2>&1 || true

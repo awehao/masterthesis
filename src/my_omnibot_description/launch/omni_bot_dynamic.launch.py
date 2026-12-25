@@ -500,6 +500,7 @@ def generate_launch_description():
                               os.environ.get('SHIELD_RADIUS', '0.30')),
                           'alpha': float(os.environ.get('SHIELD_ALPHA', '2.0')),
                           'a_brake': 6.25,
+                          'd0': float(os.environ.get('SHIELD_D0', '0.05')),   # 12/25：靜止間距（預設＝節點預設 0.05，不設就不變）
                           'tau': float(os.environ.get('SHIELD_TAU', '0.15')),
                           'vx_max': 0.2775, 'vy_max': 0.2775,
                           'wz_max': 1.1327}],
