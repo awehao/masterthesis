@@ -5,7 +5,7 @@
 受控對象、控制器同 coord_ceiling.py（真控制器、不開 ROS）。多放兩種障礙：抽屜櫃正面（靜物）、一個沿櫃子前方走道直走不讓路的人（半徑 0.25 m、0.15–0.30 m/s）。
 他走的線離車的站位 0.38–0.72 m（車半徑 0.30＋人半徑 0.25＝0.55，小於這個車不讓就會碰到），時間落在「快抓到」到「拉開抽屜」之間。
 做法：same＝避碰在求解器裡（現行）；off＝手臂做事時不放避碰限制（WB_OBS_ROWS=0）；ext＝求解時不管人，車的命令出來後再由外面一層同樣的安全規則推開（手臂不知道）；
-      fast＝same＋有人靠近時放寬抓取點附近的車速上限（現行 0.06 m/s）。
+      fast＝same＋有人靠近時放寬抓取點附近的車速上限（現行 0.06 m/s）；wait＝same＋拉抽屜的進度等車跟上（人擋住時手和抽屜停在原地）；both＝fast＋wait。
 看什麼：有沒有碰到人、有沒有抓到並拉開、手離該在的位置最多差多少。
 用法：passby.sh run <輸出.jsonl> <工作數> [幾種情況，預設 40] ／ passby.sh report <輸出.jsonl> ／ passby.sh one <情況> <做法>"""
 import json
@@ -19,8 +19,9 @@ import numpy as np
 
 import coord_ceiling as C
 
-MODES = ('same', 'off', 'ext', 'fast')
+MODES = ('same', 'off', 'ext', 'fast', 'wait', 'both')
 R_CAR, R_PED = 0.30, 0.25
+W0, W1 = 0.03, 0.08                                                   # wait：車離拉抽屜的參考多遠開始放慢、多遠完全停住（m）
 V_FREE = 0.20                                                         # fast：有人在 1.3 m 內時抓取點附近的車速上限（m/s）
 
 
@@ -68,7 +69,19 @@ def run(cx, mode, t_close=None):
                open_m=float(R_.OPEN_M), drawer_pose=pv, flow=dict(b0=[float(x) for x in bg], v_cap=0.06, r_turn=1.3, r_in=0.4))
     c = DC.DrawerCtrl(src, 0.0, app)
     near = [False]
-    if mode == 'fast':
+    if mode in ('wait', 'both'):
+        adv = c._advance
+
+        def _adv(q_):
+            if c.phase == 'PULL':                                     # 拉開的時鐘依「車離參考多遠」放慢：起點時刻往後移，時限也跟著移；總共最多等 20 s
+                b_ = np.asarray(c.b_p0, float)[:2] + c._pull_s(c.t) * np.asarray(c.pull, float)[:2]
+                g_ = min(max((W1 - float(np.hypot(*(np.asarray(q_[:2], float) - b_)))) / (W1 - W0), 0.0), 1.0)
+                if held[0] < 20.0:
+                    c.t_ph0 += (1.0 - g_) * NPH * PHYS; held[0] += (1.0 - g_) * NPH * PHYS
+            return adv(q_)
+        held = [0.0]
+        c._advance = _adv
+    if mode in ('fast', 'both'):
         vc0 = c._flow_vc
         c._flow_vc = lambda qp: (None if vc0(qp) is None else max(vc0(qp), V_FREE)) if near[0] else vc0(qp)
     side = np.array([-pull[1], pull[0]]); h0 = np.asarray(sel['T_grasp'], float)[:2, 3]
@@ -152,7 +165,7 @@ def jobs_of(cx):
 def report(f):
     R = [json.loads(x) for x in open(f)]; X = {(r['ctx'], r['mode']): r for r in R}
     cs = sorted({r['ctx'] for r in R if all((r['ctx'], m) in X for m in MODES)}); cs = [c for c in cs if not any('沒有人時' in X[(c, m)]['end'] or '不可行' in X[(c, m)]['end'] for m in MODES)]
-    nm = dict(same='同一個求解器（現行）', off='手臂做事時不管人', ext='避碰放在控制器外面', fast='同一個求解器＋有人靠近時放寬車速')
+    nm = dict(same='同一個求解器（現行）', off='手臂做事時不管人', ext='避碰放在控制器外面', fast='現行＋有人靠近時放寬車速', wait='現行＋拉抽屜等車跟上', both='現行＋兩個都加')
     print('%d 種情況（人走的線離站位 0.38–0.72 m；車不讓的話，小於 0.55 m 會碰到：%d 種）\n' % (len(cs), sum(X[(c, 'same')]['dw'] < 0.55 for c in cs)))
     print('| 做法 | 碰到人 | 抓到並拉開 | 兩個都做到 | 離人最近 m（中位／最小） | 手偏最多 mm（中位／最大） | 閉爪時刻 s |\n|---|---|---|---|---|---|---|')
     for m in MODES:
