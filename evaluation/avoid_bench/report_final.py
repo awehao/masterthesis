@@ -18,7 +18,7 @@ D = collections.defaultdict(dict)
 
 def load():
     """每個檔只取那一批裡有效的方法（v9_house 的新版那兩組受開關殘留影響，不用）。後面的檔覆蓋前面的。"""
-    for f in ('v1', 'v3', 'v4', 'v7_house', 'v7_n1', 'v8_house_zv', 'v9_house', 'v10_house', 'v10_n1', 'v11_house', 'v11_n1', 'v12_house', 'v12_n1', 'v12_drop', 'v13_house', 'v13_n1', 'v14_house', 'v14_n1', 'v15_house', 'v15_n1', 'v17_house', 'v17_n1', 'v16_house_vy0', 'v16_n1_vy0'):
+    for f in ('v1', 'v3', 'v4', 'v7_house', 'v7_n1', 'v8_house_zv', 'v9_house', 'v10_house', 'v10_n1', 'v11_house', 'v11_n1', 'v12_house', 'v12_n1', 'v12_drop', 'v13_house', 'v13_n1', 'v14_house', 'v14_n1', 'v15_house', 'v15_n1', 'v17_house', 'v17_n1', 'v18_house_nwk', 'v16_house_vy0', 'v16_n1_vy0'):
         if not os.path.exists(V + f + '.jsonl'):
             continue
         for x in open(V + f + '.jsonl'):

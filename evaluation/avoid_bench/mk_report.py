@@ -38,7 +38,7 @@ def predpart(i, j):
     return p[j].strip()
 
 
-GZ = [('你原本的', 'A'), ('原本的＋縮小 Shield', 'AT'), ('不做會車＋縮小 Shield', 'NT'), ('格點＋縮小 Shield', 'T'), ('先分走法＋掃描估行人＋縮小 Shield', 'TS'), ('＋路徑看未來位置＋磨平（建議）', 'TPA'), ('建議的，但不預測行人', 'TPAZ'),
+GZ = [('你原本的', 'A'), ('原本的＋縮小 Shield', 'AT'), ('不做會車＋縮小 Shield', 'NT'), ('格點＋縮小 Shield', 'T'), ('先分走法＋掃描估行人＋縮小 Shield', 'TS'), ('＋路徑看未來位置＋磨平（建議）', 'TPA'), ('建議的，但不預測行人', 'TPAZ'), ('建議的，規劃器換成 Theta*', 'TPT'),
       ('格點，拿掉 Shield', 'DSO'), ('格點，拿掉 CBF', 'TCO'), ('先分走法＋掃描，拿掉 CBF', 'TSCO'), ('不做會車、拿掉 CBF', 'NCO')]
 
 
@@ -83,6 +83,32 @@ def odom():
     return '\n'.join(o)
 
 
+def gz_theta():
+    """全域規劃器：Smac 2D（TPA）對 Theta*（TPT），其他都一樣；Gazebo 20 條，用的是 Nav2 本身的規劃器。"""
+    gz()
+    if sum('TPT' in v and 'TPA' in v for k, v in RF.D.items() if k[0] == 'gz') < 10:
+        return '（Theta*：還沒有資料）'
+    return cap(RF.table, 'gz', [('Smac 2D（現在的）', 'TPA'), ('Theta*', 'TPT')], 'TPA')
+
+
+def nwk():
+    """把行人拿掉再跑一次：行人總共讓每條路線多花幾秒＝再好的規劃器最多能省的上限。"""
+    import numpy as np
+    f = NP + '-psm40-pst' + RF.PSA + '-nd-sha60-shz0-sp' + RF.PPX
+    o = ['| | 有行人 每條 s | 沒有行人 每條 s | 行人讓車多花 s |', '|---|---|---|---|']
+    n = 0
+    for nm, a, z in (('你原本的', 'old-nv', 'old-nv-nwk'), ('最後版', f, f + '-nwk')):
+        K = [v for k, v in RF.D.items() if k[0] == 'house' and a in v and z in v and v[a]['ok'] and v[z]['ok']]
+        if not K:
+            return '（沒有行人的對照：還沒有資料）'
+        A, Z = np.array([v[a]['T'] for v in K]), np.array([v[z]['T'] for v in K])
+        d, r = A - Z, np.random.default_rng(0)
+        ci = np.percentile([r.choice(d, len(d)).mean() for _ in range(4000)], [2.5, 97.5])
+        n = len(K)
+        o.append(f'| {nm} | {A.mean():.1f} | {Z.mean():.1f} | {d.mean():.1f}（{ci[0]:.1f}～{ci[1]:.1f}） |')
+    return f'{n} 條住宅路線\n\n' + '\n'.join(o)
+
+
 def front_dev():
     """開發路線（住宅 401–440）：往前推幾秒 × 前方多擋幾秒。檔案：dev_psa_house（現在的）、dev_front_house。"""
     import collections
@@ -106,7 +132,7 @@ def front_dev():
     return '\n'.join(o)
 
 
-G = dict(front_dev=front_dev, rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
+G = dict(front_dev=front_dev, nwk=nwk, gz_theta=gz_theta, rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
          need=lambda: sec('need', 0), drop=lambda: sec('drop', 0), pred_house=lambda: predpart(0, 0), pred_old_house=lambda: predpart(0, 1), pred_n1=lambda: predpart(1, 0), pred_old_n1=lambda: predpart(1, 1), flip=lambda: sec('flip'))
 if __name__ == '__main__':
     t = open(sys.argv[1], encoding='utf-8').read()
