@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Isaac 批次逐步比較（12/26）：每次閉爪時手差多少、從下指令到閉爪花多久、離環境最近多少，依組別列出。
 用法：isaac_steps.py <isaac.jsonl>[,第二個檔] [基準組，預設 C16]   只算成功趟；差值用同一種子配對。
+--all：失敗的趟也算到它做完的那幾步（另外列出失敗原因）；整趟的項目（離環境最近、開門）只算成功趟。
 給「手臂模型關」（C16D）、「手臂動作時全身避碰關」（C16F）兩個對照用。"""
 import json
 import os
@@ -33,17 +34,27 @@ def steps(n):
 
 
 def main():
-    R = [dict(json.loads(x), seed='%d-%d' % (i, json.loads(x)['seed'])) for i, f in enumerate(sys.argv[1].split(',')) for x in open(f)]
-    base = sys.argv[2] if len(sys.argv) > 2 else 'C16'
-    G = {}
+    arg, every = [x for x in sys.argv[1:] if x != '--all'], '--all' in sys.argv
+    R = [dict(json.loads(x), seed='%d-%d' % (i, json.loads(x)['seed'])) for i, f in enumerate(arg[0].split(',')) for x in open(f)]
+    base = arg[1] if len(arg) > 1 else 'C16'
+    G, bad = {}, {}
     for r in R:
-        if str(r.get('verdict', '')).startswith('OK'):
+        ok = str(r.get('verdict', '')).startswith('OK')
+        if not ok:
+            bad.setdefault(r['group'], []).append('種子 %s（第 %s 趟）%s' % (r['seed'].split('-')[1], r['run'], r.get('verdict')))
+        if ok or every:
             try:
-                G.setdefault(r['group'], {}).setdefault(r['seed'], steps(r['run']))
+                st = steps(r['run'])
+                if not ok:
+                    st.update(_env=None, _self=None, _shell=None, _open=np.nan)
+                G.setdefault(r['group'], {}).setdefault(r['seed'], st)
             except Exception as e:                                    # noqa: BLE001
                 print('讀不到', r['run'], repr(e)[:80])
     gs = sorted(G, key=lambda g: (g != 'O', g != base, g))
-    print('成功趟數：', {g: len(G[g]) for g in gs})
+    n_ = {g: sum(1 for r in R if r['group'] == g) for g in gs}
+    print('成功／跑過：', '，'.join('%s %d／%d' % (g, n_[g] - len(bad.get(g, [])), n_[g]) for g in gs))
+    for g, b in bad.items():
+        print('  %s 失敗：%s' % (g, '；'.join(b)))
 
     def row(name, f, d=2):
         c = []
