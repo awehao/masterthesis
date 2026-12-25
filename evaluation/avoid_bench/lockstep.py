@@ -404,7 +404,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
@@ -425,7 +425,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     os.environ['NAV_UNSTUCK'] = '1' if us else '0'                    # 節點既有的「卡住解鎖」（11/27 開發，預設關）
     os.environ['NAV_ZERO_OBS_VEL'] = '1' if zv else '0'               # -zv：不用行人速度（CBF、會車層、全域規劃都當他停在現在的位置；每拍更新）＝有無預測的對照
     os.environ['PATH_SMOOTH'], os.environ['PATH_SMOOTH_START'] = str(psm), '1' if pst else '0'   # -psm40：全域路徑先磨平（σ 0.40 m）；-pst：從車子現在的位置開始
-    os.environ['PATH_SMOOTH_AHEAD'] = '1' if psa else '0'             # -psa：磨平時連行人等一下會在的位置也不准更靠近
+    os.environ['PATH_SMOOTH_AHEAD'], os.environ['PATH_SMOOTH_AHEAD_D'] = '1' if psa else '0', str(psad)   # -psa：磨平時連行人等一下會在的位置也不准更靠近（-psa50＝離人 0.50 m 以內才管；預設 0.80）
     os.environ['PATH_WIDE'] = '1' if pw else '0'                      # -pw：磨平後再往空的地方靠（path_smooth.widen_path）
     YS._MAP = dict(dist=np.flipud(G.dist), res=G.res, ox=G.ox, oy=G.oy, H=G.H, W=G.W)
     trk, shd, grd = ScanObstacleTracker(), ScanSafetyShield(), WheelLimitGuard()
@@ -616,7 +616,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-psa' if psa else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-psa' + (f'{round(100 * psad)}' if psad != 0.80 else '') if psa else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -734,8 +734,9 @@ def parse(m0):
         k, kw['psm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100
     if '-pst' in k:
         k, kw['pst'] = k.replace('-pst', ''), True
-    if '-psa' in k:
-        k, kw['psa'] = k.replace('-psa', ''), True
+    m_ = re.search(r'-psa(\d*)', k)
+    if m_:
+        k, kw['psa'], kw['psad'] = k.replace(m_.group(0), ''), True, int(m_.group(1)) / 100 if m_.group(1) else 0.80
     for sfx, z in (('-pw', 'pw'), ('-nv', 'nv'), ('-nd', 'nd')):
         if sfx in k:
             k, kw[z] = k.replace(sfx, ''), True

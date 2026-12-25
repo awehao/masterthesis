@@ -66,7 +66,7 @@ def smooth_path(P, sig, clr=None, start=None, ahead=None):
     T = [(clr, np.minimum(clr(Q), FAR) - TOL)]
     if ahead is not None:
         f = clear_fn(None, ahead)
-        T.append((f, np.minimum(f(Q), FAR_W) - TOL))
+        T.append((f, np.minimum(f(Q), float(os.environ.get('PATH_SMOOTH_AHEAD_D', '0.80'))) - TOL))   # 離人（車中心到人的邊）超過這個距離就不必再管
     return _blend(Q, S, T, h)
 
 
