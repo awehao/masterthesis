@@ -2,9 +2,11 @@
 """卡住就換路（12/26；預設不用）。
 原因：規劃器把車當成半徑 0.33 m，CBF 要車中心離障礙 0.43 m。寬 0.66–0.86 m 的縫，規劃器說能走、CBF 不放行，車就停在縫口。
   Gazebo 280 趟裡沒走到的 10 趟全是這樣（離障礙 0.36–0.41 m，停 54–125 s），而改走別邊多半只多 3–7 m。
-做法：GB_T 秒內都在 GB_R 的範圍裡（停住，或在縫口來回）、離目標還遠、旁邊沒有走動的人，而且前方路線的淨空小於 CBF 要的距離
+做法：下面任一種算卡住（離目標還遠，而且前方 1.5 m 路線的淨空小於 CBF 要的距離）
+    GB_T（10）秒都在 GB_R（0.5 m）的範圍裡，旁邊沒有人在走；
+    GB_T2（20）秒都在 GB_R2（1.0 m）的範圍裡（在縫口慢慢來回），不管旁邊有沒有人。
   ⇒ 在前方路上橫著畫一道牆，**只給規劃器看**（跟 plan_scan 一樣改掃描的距離），規劃器就會改走別邊。
-  換目標就撤掉；撤不掉路（規劃器連續 GB_FAIL 秒沒有新路徑）也撤掉，並且 60 s 內不再畫。
+  換目標就撤掉；擋了之後沒有別的路（規劃器連續 GB_FAIL 秒沒有新路徑）也撤掉，並且 60 s 內不再畫。
 不動 GMPC、CBF、Shield、規劃器參數。"""
 import math
 import os
@@ -20,6 +22,7 @@ class GapBlock:
         self.NEED, self.D_GOAL = _f('GB_NEED', '0.42'), _f('GB_DGOAL', '1.0')   # 前方淨空小於這個才算窄縫（CBF 要 0.43）；離目標不到這個就不管
         self.AHEAD, self.HALF, self.R_W = _f('GB_AHEAD', '0.47'), 1.0, 0.06     # 牆離車多遠（要大於規劃器半徑，不然起點就在障礙裡）、往左右各延伸多長、牆的粗細
         self.D_PED, self.FAIL, self.NMAX = _f('GB_DPED', '1.5'), _f('GB_FAIL', '4.0'), 4
+        self.T2, self.R2 = _f('GB_T2', '20.0'), _f('GB_R2', '1.0')    # 這麼久都沒離開這個範圍：不管旁邊有沒有人在走，都算卡住（在縫口慢慢來回）
         self.hist, self.walls, self.goal, self.t_off, self.log = [], [], None, -1e9, []
 
     def update(self, t, q, goal, path, t_path, pts, peds=()):
@@ -27,7 +30,7 @@ class GapBlock:
         q, goal = np.asarray(q[:2], float), np.asarray(goal[:2], float)
         if self.goal is None or float(np.hypot(*(goal - self.goal))) > 0.3:
             self.goal, self.hist, self.walls, self.t_off = goal.copy(), [], [], -1e9
-        self.hist = [h for h in self.hist if t - h[0] <= self.T + 1.0] + [(t, q[0], q[1])]
+        self.hist = [h for h in self.hist if t - h[0] <= self.T2 + 1.0] + [(t, q[0], q[1])]
         if path is None or len(path) < 2:
             return False
         if self.walls and t - t_path > self.FAIL:                     # 擋了之後沒有別的路 ⇒ 撤掉，照原本的
@@ -37,9 +40,11 @@ class GapBlock:
         H = np.array(self.hist)
         if t < self.t_off or len(self.walls) >= self.NMAX or t - H[0, 0] < self.T or float(np.hypot(*(goal - q))) < self.D_GOAL:
             return False
-        if float(np.hypot(H[:, 1] - q[0], H[:, 2] - q[1]).max()) > self.R:
-            return False
-        if any(float(np.hypot(p[0] - q[0], p[1] - q[1])) < self.D_PED for p in peds):   # 在等人過：不是窄縫
+        def still(R):                                                 # 待在半徑 R 裡多久了
+            out = np.nonzero(np.hypot(H[:, 1] - q[0], H[:, 2] - q[1]) > R)[0]
+            return t - (H[out[-1], 0] if len(out) else H[0, 0])
+        near = any(float(np.hypot(p[0] - q[0], p[1] - q[1])) < self.D_PED for p in peds)   # 旁邊有人在走：可能只是在等他過
+        if not (still(self.R2) >= self.T2 or (not near and still(self.R) >= self.T)):
             return False
         P, pts = np.asarray(path, float)[:, :2], np.asarray(pts, float).reshape(-1, 2)
         if not len(pts):
