@@ -82,6 +82,9 @@ if [ "$ok" = "1" ]; then
   QZ=$(python3 -c "import math;print(math.sin($SYAW/2))"); QW=$(python3 -c "import math;print(math.cos($SYAW/2))")
   timeout 10 ros2 topic pub -t 3 -r 1 /initialpose geometry_msgs/msg/PoseWithCovarianceStamped "{header: {frame_id: 'map'}, pose: {pose: {position: {x: $SX, y: $SY, z: 0.0}, orientation: {z: $QZ, w: $QW}}}}" > "$DIR/initpose.log" 2>&1 || true
   sleep 3
+  if [ "${D2_CLEAR_COSTMAP:-0}" = "1" ]; then                  # 12/25（第 552 趟）：AMCL 開機先當自己在地圖原點，到 /initialpose 之間約 20 s 掃到的東西都標在門口旁邊；定位後離太遠（>3 m）清不掉 ⇒ 規劃「no valid path」、車不動。定位完成後清一次
+    timeout 15 ros2 service call /global_costmap/clear_entirely_global_costmap nav2_msgs/srv/ClearEntireCostmap "{}" > "$DIR/clear_costmap.log" 2>&1 || say "清代價圖沒成功"
+  fi
   mkdir -p "$DIR/ros.side"
   for nd in planner_server map_server amcl velocity_smoother; do echo "$nd $(timeout 6 ros2 lifecycle get /$nd 2>/dev/null | head -1)" >> "$DIR/ros.side/lifecycle.txt"; done
   for nd in /gmpc_controller /scan_safety_shield /wheel_limit_guard /velocity_smoother /planner_server /amcl; do

@@ -35,6 +35,9 @@ sleep 15
 for i in $(seq 40); do timeout 6 ros2 lifecycle get /amcl 2>/dev/null | grep -q "^active" && break; sleep 2; done
 timeout 10 ros2 topic pub -t 3 -r 1 /initialpose geometry_msgs/msg/PoseWithCovarianceStamped "{header: {frame_id: 'map'}, pose: {pose: {position: {x: $SSX, y: $SSY, z: 0.0}, orientation: {z: 0.7071, w: 0.7071}}}}" > "$OUT.initpose.log" 2>&1 || true
 sleep 3
+if [ "${D2_CLEAR_COSTMAP:-0}" = "1" ]; then                    # 12/25：同 run_d2_isaac.sh（定位前標錯位置的障礙，定位後清一次）
+  timeout 15 ros2 service call /global_costmap/clear_entirely_global_costmap nav2_msgs/srv/ClearEntireCostmap "{}" > "$OUT.clear.log" 2>&1 || echo "清代價圖沒成功"
+fi
 setsid taskset -c "${SUP_CPUS:-3,11}" $PYS -u evaluation/motm_b/b_d2_node.py "$OUT" > "$OUT.sup.log" 2>&1 < /dev/null & PIDS+=( $! ); SPID=$!
 for i in $(seq $((TEND * 4 + 120))); do kill -0 "$WPID" 2>/dev/null || break; sleep 1; done
 sleep 3; kill -INT -- "-$SPID" 2>/dev/null; sleep 4

@@ -109,6 +109,30 @@ def nwk():
     return f'{n} 條住宅路線\n\n' + '\n'.join(o)
 
 
+def tp_dev():
+    """有時間的局部規劃（原型，scratch 的 plan_time）對 最後版；開發路線 401–440。"""
+    import collections
+    import json
+    import numpy as np
+    D = collections.defaultdict(dict)
+    for f in ('dev_front_house', 'dev_tp_house'):
+        for x in open(RF.V + f + '.jsonl'):
+            r = json.loads(x)
+            if r.get('fam') == 'house' and 'err' not in r and '-ppT120F30' in r['method'] and (f == 'dev_tp_house' or r['method'].endswith('-ppT120F30')):
+                D[(r['name'], r['seed'])][r['method'].split('-ppT120F30')[-1]] = r
+    M = [('', '最後版（Smac 2D＋行人未來位置）'), ('-tp', '把時間也算進去的規劃'), ('-nwk', '最後版，但路上沒有行人')]
+    K = [k for k, v in D.items() if all(m in v for m, _ in M)]
+    if not K:
+        return '（有時間的規劃：還沒有資料）'
+    g = lambda m, q: np.array([D[k][m][q] for k in K], float)         # noqa: E731
+    o = [f'{len(K)} 條路線，全部走到、沒碰到東西' if all(D[k][m]['clean'] for k in K for m, _ in M) else f'{len(K)} 條路線', '', '| 規劃 | 每條時間 s | 時間差 s | 離人最近 中位／最小 m | 從人面前 1 m 內過（次） | 左右來回（次） |', '|---|---|---|---|---|---|']
+    for m, nm in M:
+        c, s = g(m, 'clr_dyn'), (lambda q: '' if m == '' else RF.star(RF.wx(list(g('', q)), list(g(m, q)))))   # noqa: B023
+        o.append(f"| {nm} | {g(m, 'T').mean():.1f} | " + ('基準' if m == '' else f"{(g(m, 'T') - g('', 'T')).mean():+.1f}{s('T')}") + ' | ' + ('—' if m == '-nwk' else f"{np.median(c):.2f}／{c.min():.2f}{s('clr_dyn')}")
+                 + ' | ' + ('—' if m == '-nwk' else str(sum(1 for k in K for e in D[k][m]['xev'] if e[1] == 1 and e[2] < 1.0))) + f" | {g(m, 'vyrev').mean():.1f}{s('vyrev')} |")
+    return '\n'.join(o)
+
+
 def front_dev():
     """開發路線（住宅 401–440）：往前推幾秒 × 前方多擋幾秒。檔案：dev_psa_house（現在的）、dev_front_house。"""
     import collections
@@ -132,7 +156,7 @@ def front_dev():
     return '\n'.join(o)
 
 
-G = dict(front_dev=front_dev, nwk=nwk, gz_theta=gz_theta, rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
+G = dict(front_dev=front_dev, nwk=nwk, gz_theta=gz_theta, tp_dev=tp_dev, rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
          need=lambda: sec('need', 0), drop=lambda: sec('drop', 0), pred_house=lambda: predpart(0, 0), pred_old_house=lambda: predpart(0, 1), pred_n1=lambda: predpart(1, 0), pred_old_n1=lambda: predpart(1, 1), flip=lambda: sec('flip'))
 if __name__ == '__main__':
     t = open(sys.argv[1], encoding='utf-8').read()
