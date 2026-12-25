@@ -191,6 +191,7 @@ class GMPCTaskNode(GMPCNode):
 
         # N2 消融 B（11/27 新規劃）：NAV_ZERO_OBS_VEL=1 ⇒ 送進會車層與 CBF 的非靜態障礙速度設為 0（追蹤器、關聯、目前幾何不變）；未設＝原行為。
         self._t_zero_vel = os.environ.get('NAV_ZERO_OBS_VEL', '0') == '1'
+        self._t_halt_obs = os.environ.get('HALT_OBS', '0') == '1'
         if self._t_zero_vel:
             self.get_logger().info('gmpc_task_node: NAV_ZERO_OBS_VEL＝障礙速度設為 0（N2 消融 B）')
 
@@ -279,6 +280,13 @@ class GMPCTaskNode(GMPCNode):
 
     def _halt(self, state, robot_xyth=None):
         super()._halt(state, robot_xyth=robot_xyth)
+        if robot_xyth is None and state == 'no_plan' and self._t_halt_obs and getattr(self, '_t_frontend', False) and self.latest_path is not None and len(self.latest_path.poses) == 1:
+            # 12/25 HALT_OBS=1：車已經在目標上（差 1–2 cm），規劃器只回 1 個點 ⇒ 原本當「無計畫」且不送障礙物，0.5 s 後控制器以「障礙物資料過期」中止整趟（a8_C8_s1、s43、s45、s46）。
+            # 在到點範圍內 ⇒ 等同已到點，照樣送障礙物；導航命令仍為零、其他狀態不變。
+            xy_ = self._lookup_robot_pose()
+            g_ = self.latest_path.poses[0].pose.position
+            if xy_ is not None and math.hypot(float(g_.x) - float(xy_[0]), float(g_.y) - float(xy_[1])) < self.goal_tol_xy:
+                state, robot_xyth = 'arrived', xy_
         if getattr(self, '_t_frontend', False) and robot_xyth is not None and self.cbf_enable:   # 前端：到點／無計畫時也照原規則持續提供障礙物（Codex 20261117_173459：障礙物不能因到點而消失）；參考＝原地（標記 halted）
             try:
                 obstacles = list(self._obstacles)

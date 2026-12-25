@@ -256,14 +256,121 @@ def make_layer(kind, grid, use_map):
     return YT.make(kind.split('@')[0])
 
 
+class _ZeroV:
+    """-zv：行人照樣認得、位置照樣更新，只是速度一律當 0（不預測）。"""
+    def __init__(self, p):
+        self._p = p
+
+    def __getattr__(self, n):
+        return getattr(self._p, n)
+
+    @property
+    def G(self):
+        import copy
+        out = []
+        for k in self._p.G:
+            c = copy.copy(k)
+            c.x = np.array([k.x[0], k.x[1], 0.0, 0.0])
+            out.append(c)
+        return out
+
+
+def flip_first(L):
+    """-flip（12/25 Howard「換邊怎麼知道換對邊」）：第一次決定從哪一邊過時，改走另一邊並維持到這次會車結束；其餘照原本。
+    和不加 -flip 的同一條路線比（決定之前逐拍相同）⇒ 選的那邊有沒有比較好。另一邊走不通（代價 ≥500）⇒ 不換，記 ok=False。"""
+    import yield_topo as YT
+    st = dict(id=None, s=0, t=None, ok=None)
+
+    class Flip(YT.Topo):
+        def plan(self, ctx):
+            r = super().plan(ctx)
+            if st['id'] is None:
+                if not self.sig:
+                    return r
+                k0 = min((k for k in ctx.G if k.id in self.sig), key=lambda k: float(np.linalg.norm(k.x[:2] - ctx.q)), default=None)
+                if k0 is None:
+                    return r
+                st.update(id=k0.id, s=-self.sig[k0.id], t=round(float(ctx.t), 2))
+            if not any(k.id == st['id'] for k in ctx.G) or st['ok'] is False:
+                return r
+            nom = ctx.P[np.minimum(ctx.i0 + 2 * np.arange(YT.M + 1), len(ctx.P) - 1)]
+            cf = sorted((k for k in ctx.G if k.id in self.sig or float(np.linalg.norm(nom - (k.x[:2] + np.outer(YT.TG, k.x[2:])), axis=1).min()) < YT.NEED0 + k.r + 0.35),
+                        key=lambda k: (k.id != st['id'], float(np.linalg.norm(k.x[:2] - ctx.q))))[:2]
+            if cf[0].id != st['id']:
+                return r
+            sigs, E = [{}], [ctx.E]
+            for k in cf:
+                r0 = ctx.q - k.x[:2]; u0 = r0 / max(float(np.linalg.norm(r0)), 1e-6); n0 = np.array([-u0[1], u0[0]])
+                R_ = ctx.W[None] - (k.x[:2] + np.outer(YT.TG, k.x[2:]))[:, None, None, :]
+                band, side = np.abs(R_ @ u0) < 0.14, R_ @ n0
+                blk = [np.where(band & (side * z > 0), 1e3, 0.0) for z in (1, -1)]
+                sigs = [{**g, k.id: -z} for g in sigs for z in (1, -1)]
+                E = [e + b for e in E for b in blk]
+            Z = [(J, g, S_, L_) for g, (J, S_, L_) in zip(sigs, YT._dp(ctx, np.array(E) + YT._dev(ctx))) if g[st['id']] == st['s'] and J < 500]
+            if st['ok'] is None:
+                st['ok'] = bool(Z)
+            if not Z:
+                return r
+            J, g, S_, L_ = min(Z, key=lambda z: z[0])
+            self.sig = {**self.sig, **self._sides(ctx.W[S_, L_], cf), st['id']: st['s']}
+            W = YT._world(ctx, S_, L_)
+            return W, 'F' + ','.join(f'{i}{"+" if z > 0 else "-"}' for i, z in sorted(self.sig.items())), dict(J=round(J, 2), Js=[], d=YT._label(ctx, W)[0])
+    L.PL = Flip
+    return st
+
+
 class Tap:
     """包一層：給真實路徑、量計算時間。"""
+    TA = 0.5 * np.arange(17)
+
+    def _intent(self, t, q, P0):
+        """這一刻打算怎麼走（往前 8 s、每 0.5 s 一點）；沒有介入 ⇒ None。兩種會車層都換成同一種表示，換邊才數得公平。"""
+        L = self.L
+        if isinstance(L, YS.YieldSide):
+            c = getattr(L, 'pchoice', None)
+            if c is None:
+                return None
+            v = float(np.linalg.norm(np.diff(P0, axis=0), axis=1).sum()) / max((len(P0) - 1) * self.ref_dt, 1e-3)
+            e = (P0[-1] - P0[0]) / max(float(np.linalg.norm(P0[-1] - P0[0])), 1e-6)
+            P = np.asarray(q[:2], float) + np.outer(self.TA, e) * v * c['rho']; off = float(L.p_off)
+            if c['sg'] == 2.0:
+                P = P - np.outer(np.minimum(np.maximum(0.0, P @ c['u'] - c['st']), off + YS.RATE * self.TA), c['u'])
+            elif c['sg'] != 0.0:
+                P = P + np.outer(c['sg'] * np.minimum(np.maximum(0.0, c['sg'] * (c['st'] - P @ c['n'])), off + YS.RATE * self.TA), c['n'])
+            return P
+        if not getattr(L, 'active', False) or L.plan is None:
+            return None
+        x = t - L.plan['t0'] + self.TA
+        import yield_topo as YT
+        return np.c_[np.interp(x, YT.TG, L.plan['W'][:, 0]), np.interp(x, YT.TG, L.plan['W'][:, 1])]
+
+    def _count(self, t, W):
+        """對每位真實行人：打算從哪一側過（走法相對於他轉過 60° 以上才算）；新的一側連續 0.5 s 才算換。"""
+        for j, (_, a, b, f) in enumerate(self.mov):
+            p, v = f(Bus.t)
+            z = self.sd.setdefault(j, dict(s=0, c=0, t=t, seen=-9.0))
+            if W is None or float(np.linalg.norm(p - W[0])) > 4.0:
+                s = 0
+            else:
+                r = W - (p + np.outer(self.TA, v)); an = np.unwrap(np.arctan2(r[:, 1], r[:, 0])); s = 0 if abs(an[-1] - an[0]) < math.radians(60) else (1 if an[-1] > an[0] else -1)
+            if s == 0:
+                if t - z['seen'] > 3.0:
+                    z['s'] = 0                                        # 3 s 沒有再打算經過他 ⇒ 這次會車結束
+                continue
+            z['seen'] = t
+            if s != z['c']:
+                z['c'], z['t'] = s, t
+            if t - z['t'] >= 0.5 and s != z['s']:
+                if z['s'] != 0:
+                    self.flips += 1
+                z['s'] = s
     def __init__(self, L, node, nopath):
         self.L, self.node, self.nopath, self.ms, self.act = L, node, nopath, [], 0
         self.ref_dt = 0.05
         self.truth = None                                             # -orc：理想的動靜判斷（只留真的行人；看上限用）
         self.ev, self.evms = None, []                                 # -ev：move_evidence（雷射看過是空的）
         self.sp = False                                               # -sp：scan_peds（看雷射輪廓邊緣的行人估計）
+        self.mov, self.sd, self.flips, self.fst = [], {}, 0, None     # 換邊計數（同一種算法）；-flip 的狀態
 
     @property
     def log(self):
@@ -283,8 +390,10 @@ class Tap:
             obs = self.ev.tag(Bus.t, obs)
         if self.sp:
             obs = self.L.peds.static(obs)
+        P0 = np.array([[float(x[0, 2]), float(x[1, 2])] for x in X])
         i = self.L.apply(t, q, v, X, obs, dt, **kw)
         self.ms.append(1e3 * (time.perf_counter() - w))
+        self._count(t, self._intent(t, q, P0))
         self.act += i is not None
         return i
 
@@ -294,7 +403,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=False, zv=False):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
@@ -313,6 +422,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     est = [tuple(q + bias)]
     Bus.pose_fn = staticmethod(lambda: est[0])
     os.environ['NAV_UNSTUCK'] = '1' if us else '0'                    # 節點既有的「卡住解鎖」（11/27 開發，預設關）
+    os.environ['NAV_ZERO_OBS_VEL'] = '1' if zv else '0'               # -zv：不用行人速度（CBF、會車層、全域規劃都當他停在現在的位置；每拍更新）＝有無預測的對照
     trk, shd, grd = ScanObstacleTracker(), ScanSafetyShield(), WheelLimitGuard()
     ctl = GMPCTaskNode()
     Bus.timers = []
@@ -336,6 +446,10 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     L = make_layer(kind, G, S['map'] is not None)
     tap = Tap(L, ctl, kind.endswith(':np')) if L is not None else None
     ctl._t_ys = tap
+    if tap is not None:
+        tap.mov = S['mov']
+        if flip:
+            tap.fst = flip_first(L)
     if orc and tap is not None:
         tap.truth = S['mov']
     if sp and tap is not None:
@@ -348,6 +462,8 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                 G = property(lambda self: self.sp_.G)
                 scan, step, static = (lambda self, *a: self.sp_.scan(*a)), (lambda self, *a: self.sp_.step(*a)), (lambda self, o: self.sp_.static(o))
             L.peds = _V()
+        if zv:
+            L.peds = _ZeroV(L.peds)
     spx = None
     if pp and L is None:                                              # 沒有會車層、只讓全域規劃用預測位置（none-pp）：自己跑一份行人估計
         import scan_peds as SP
@@ -477,11 +593,12 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + ('-flip' if flip else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ('-flip' if flip else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
         o.update(sw=max(0, len(E) - 1 - sum(e.get('what', '').endswith('release') for e in tap.log[:-1])), nsel=len(E), act=round(tap.act / max(len(tap.ms), 1), 3),
+                 flips=tap.flips, fst=tap.fst, first=next(({k: e.get(k) for k in ('t', 'cls', 'J', 'Js')} for e in tap.log if e.get('what') == 'yield_topo' and e.get('cls') not in (None, 'N')), None),
                  ms50=round(float(np.percentile(tap.ms, 50)), 2), ms99=round(float(np.percentile(tap.ms, 99)), 2), msmax=round(float(np.max(tap.ms)), 2))
     return (o, H, S, tap) if trace else o
 
@@ -562,6 +679,10 @@ def _job(a):
         m_ = re.search(r'-dm(\d+)', k)
         if m_:
             k, kw['cbm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100.0
+        if '-zv' in k:
+            k, kw['zv'] = k.replace('-zv', ''), True
+        if '-flip' in k:
+            k, kw['flip'] = k.replace('-flip', ''), True
         if '-vy0' in k:
             k, kw['vy0'] = k.replace('-vy0', ''), True
         m_ = re.search(r'-pk(\d)(\d\d)', k)

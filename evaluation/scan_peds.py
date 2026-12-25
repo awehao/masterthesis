@@ -35,6 +35,9 @@ WALK_MIN, WALK_KEEP = _f('SP_WALK_MIN', '2.0'), _f('SP_WALK_KEEP', '2.0')   # �
 WIDE = _f('SP_WIDE', '0.33')                                          # 半寬超過這麼多＝平面物體：只看得到一邊時追那個角（平面的平均點會隨被切的範圍滑動）
 
 
+ZV = os.environ.get('NAV_ZERO_OBS_VEL', '0') == '1'                    # 12/25 有無預測的對照（預設關）：行人照樣認得、位置照樣每拍更新，速度一律當 0 ⇒ 會車層、全域規劃都不預測（CBF 由導航節點同一開關處理）
+
+
 class Trk:
     _id = 0
 
@@ -286,7 +289,7 @@ class ScanPeds:
         for k in self.trk:
             if t - k.t0 < YT.KF_MIN_AGE or not self._walks(k, t):
                 continue
-            x = np.r_[k.x[:2] + max(t - k.t, 0.0) * k.x[2:], k.x[2:]]
+            x = np.r_[k.x[:2] + max(t - k.t, 0.0) * k.x[2:], (0.0, 0.0) if ZV else k.x[2:]]
             if np.linalg.norm(x[:2] - q) < YT.SEE_R:
                 G.append(types.SimpleNamespace(id=k.id, x=x, r=k.r, w=k.w, t0=k.t0, seen=k.seen))
         self.G = G

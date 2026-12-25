@@ -406,6 +406,9 @@ class MovingGraspCtrl:
             if os.environ.get('HOLISTIC', '0') == '1':                     # W1／E0 外部基線 Holistic 反應式全身 QP（holistic_qp.py；預設關閉＝原求解器）
                 import holistic_qp as _HOL
                 _HOL.wrap(self.mpc)
+            if os.environ.get('WB_OBS_ROWS', '1') == '0':                  # 12/25 消融：手臂作用時全身求解不放障礙限制（wb_ablate.py；預設關）
+                import wb_ablate as _WA
+                _WA.wrap(self.mpc)
             self.wg_log = []
         return self.mpc
 
@@ -611,6 +614,9 @@ class MovingGraspCtrl:
             if os.environ.get('HOLISTIC', '0') == '1':                     # W1／E0 外部基線 Holistic 反應式全身 QP（holistic_qp.py；預設關閉＝原求解器）
                 import holistic_qp as _HOL
                 _HOL.wrap(self.mpc)
+            if os.environ.get('WB_OBS_ROWS', '1') == '0':                  # 12/25 消融：手臂作用時全身求解不放障礙限制（wb_ablate.py；預設關）
+                import wb_ablate as _WA
+                _WA.wrap(self.mpc)
             self.wg_log = []
         w0 = time.perf_counter()
         qp, sp = self._pred(q)
