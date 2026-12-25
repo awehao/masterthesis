@@ -168,6 +168,10 @@ def main():
                         ('建議的＋看方向', NP + '-psm40-pst-nd-sha60-shz0-sp-pp'), ('建議的＋看方向＋往空處靠', NP + '-psm40-pst-pw-nd-sha60-shz0-sp-pp'), ('建議的＋看方向＋磨平時避開行人的未來位置', NP + '-psm40-pst' + PSA + '-nd-sha60-shz0-sp-pp')], 'old-nv')
         print('### 只差限速規則（建議的版本）')
         table('house', [('原規則', NP + '-psm40-pst-nv-sha60-shz0-sp-pp'), ('看方向', NP + '-psm40-pst-nd-sha60-shz0-sp-pp')], NP + '-psm40-pst-nv-sha60-shz0-sp-pp')
+    if w in ('rob', 'all'):
+        for ttl, fam, h in (('難路線', 'n1', T + '-psm40-pst' + PSA), ('住宅', 'house', NP + '-psm40-pst' + PSA + '-nd')):
+            print('### 只差規劃器的車半徑：' + ttl)
+            table(fam, [('0.33 m（現在的）', h + '-sha60-shz0-sp-pp'), ('0.40 m', h + '-rob40-sha60-shz0-sp-pp')], h + '-sha60-shz0-sp-pp')
     if w in ('wide', 'all'):
         print('### 加上完整任務的規則（離牆、家具太近要限速）：住宅')
         table('house', [('你原本的', 'old-nv'), ('建議的，路線只磨平', NP + '-psm40-pst-nv-sha60-shz0-sp-pp'), ('建議的，路線磨平＋往空處靠', NP + '-psm40-pst-pw-nv-sha60-shz0-sp-pp')], 'old-nv')

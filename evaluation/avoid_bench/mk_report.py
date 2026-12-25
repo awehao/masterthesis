@@ -82,7 +82,7 @@ def odom():
     return '\n'.join(o)
 
 
-G = dict(vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
+G = dict(rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
          need=lambda: sec('need', 0), drop=lambda: sec('drop', 0), pred_house=lambda: predpart(0, 0), pred_old_house=lambda: predpart(0, 1), pred_n1=lambda: predpart(1, 0), pred_old_n1=lambda: predpart(1, 1), flip=lambda: sec('flip'))
 if __name__ == '__main__':
     t = open(sys.argv[1], encoding='utf-8').read()
