@@ -33,6 +33,7 @@
 | `mission/config/stub.env` | 替身專用：起始姿態、模擬速度、控制期限 |
 | `mission/config/isaac.env` | Isaac 專用：模擬速度上限、模擬秒上限、控制期限 |
 | `mission/config/candidate_b_weight.env` | 12/20 候選基準（後續研究 B）：圓柱 ka 12.5、筆 ka 5、行駛段與門、把手原權重、放盒＋收臂 ×1.5。不會自動讀；要用時加 `PRESET=candidate_b_weight`（同時帶的 `KEY=VAL` 優先） |
+| `mission/config/smooth.env` | 12/26 順暢版（避障、路徑、開車、抓取、不停車收臂的 36 個開關收在一起，每行有白話說明和關掉的值）。不會自動讀；要用時加 `PRESET=smooth`，沒加＝原本的版本。例：`mission/launch/run_isaac.sh 600 PRESET=smooth` |
 
 ## 功能地圖：要改什麼去哪裡
 
