@@ -60,7 +60,7 @@ def gz():
 def vy0(fam):
     """側移有沒有用：同一條路線，可側移 對 鎖住側移（vy＝0）。新版、原版各一張。"""
     n = T if fam == 'n1' else NP
-    a, z = n + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp-pp', n + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp-pp-vy0'
+    a, z = n + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp' + RF.PPX, n + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp' + RF.PPX + '-vy0'
     return '新版：\n\n' + cap(RF.table, fam, [('可側移', a), ('鎖住側移', z)], a) + '\n\n你原本的：\n\n' + cap(RF.table, fam, [('可側移', 'old'), ('鎖住側移', 'old-vy0')], 'old')
 
 

@@ -14,8 +14,8 @@ import report_final as RF                                             # noqa: E4
 
 T, NP = RF.T, RF.NP
 HARD = [('原本的', 'old'), ('＋縮小 Shield', 'old-sha60-shz0'), ('＋先分走法', T + '-sha60-shz0'), ('＋用掃描估行人', T + '-sha60-shz0-sp'),
-        ('＋路徑看行人的未來位置', T + '-sha60-shz0-sp-pp'), ('＋路徑磨平', T + '-psm40-pst-sha60-shz0-sp-pp'), ('＋磨平時避開行人未來位置（建議）', T + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp-pp')]
-HOME = [('原本的', 'old'), ('＋前三項', NP + '-sha60-shz0-sp'), ('＋路徑看行人的未來位置', NP + '-sha60-shz0-sp-pp'), ('＋路徑磨平', NP + '-psm40-pst-sha60-shz0-sp-pp'), ('＋磨平時避開行人未來位置（建議）', NP + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp-pp')]
+        ('＋路徑看行人的未來位置', T + '-sha60-shz0-sp-pp'), ('＋路徑磨平', T + '-psm40-pst-sha60-shz0-sp-pp'), ('＋不從行人前面搶過（最後版）', T + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp' + RF.PPX)]
+HOME = [('原本的', 'old'), ('＋前三項', NP + '-sha60-shz0-sp'), ('＋路徑看行人的未來位置', NP + '-sha60-shz0-sp-pp'), ('＋路徑磨平', NP + '-psm40-pst-sha60-shz0-sp-pp'), ('＋不從行人前面搶過（最後版）', NP + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp' + RF.PPX)]
 INK, SUB, GRID, BASE, MID, HOT = '#1f2328', '#5b6470', '#e3e6ea', '#8b95a1', '#a9c3e6', '#2a6fc9'
 
 

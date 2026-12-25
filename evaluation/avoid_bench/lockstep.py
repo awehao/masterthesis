@@ -720,10 +720,10 @@ def parse(m0):
         k, kw['ev'] = k.replace('-ev', ''), True
     if '-sp' in k:
         k, kw['sp'] = k.replace('-sp', ''), True
-    m_ = re.search(r'-pp(T(\d+))?(V(\d+))?(K)?|-pc', k)             # -ppT30＝最多預測 3.0 s；V25＝只處理 0.25 m/s 以下的人；K＝現在到未來整段都擋
+    m_ = re.search(r'-pp(T(\d+))?(V(\d+))?(K)?(F(\d+))?|-pc', k)             # -ppT30＝最多預測 3.0 s；V25＝只處理 0.25 m/s 以下的人；K＝現在到未來整段都擋
     if m_:
         k = k.replace(m_[0], '')
-        kw['pp'] = 1 if m_[0] == '-pc' else dict(tmax=int(m_[2]) / 10 if m_[2] else 5.0, vhi=int(m_[4]) / 100 if m_[4] else 9.0, cap=bool(m_[5]), tag=m_[0])
+        kw['pp'] = 1 if m_[0] == '-pc' else dict(tmax=int(m_[2]) / 10 if m_[2] else 5.0, vhi=int(m_[4]) / 100 if m_[4] else 9.0, cap=bool(m_[5]), front=int(m_[7]) / 10 if m_[7] else 0.0, tag=m_[0])
     if '-pm' in k:
         k, kw['pm'] = k.replace('-pm', ''), True
     m_ = re.search(r'-dm(\d+)', k)
