@@ -62,6 +62,9 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`�
 | `PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50`（要先開 `PATH_SMOOTH`、`PLAN_PEDS`） | 磨平時，離行人「車子走到那裡時會在的位置」不到 0.5 m 的地方不准再靠近（原本只查眼前的障礙物） | `evaluation/path_smooth.py`、`gmpc_task_node.py` |
 | `PATH_WIDE=1`（要先開 `PATH_SMOOTH`） | 磨平後，在左右 40 cm 內找最快的走法，自動往空處靠。**試過，不採用**：離牆限速改成看方向之後，它反而讓每條路線慢 1.4 秒 | `evaluation/path_smooth.py` |
 | `HALT_OBS=1` | 車已經停在目標上時，障礙物資料照樣送給全身控制器（原本會中斷） | 節點內 |
+| `D2_CLEAR_COSTMAP=1`（寫在 `mission/config/task.env`，原本和新版都開） | 送出起點位置後清一次全域代價圖。導航開機先當自己在地圖原點，那段時間的掃描會標錯地方、之後清不掉，門口像被堵住（第 446、547、552 趟起步不動的原因） | 啟動腳本 |
+| `NAV_PLANNER=theta`（**只供測試**） | 全域規劃器換成 Theta*。Gazebo 20 條沒有比較好，不採用 | 啟動檔 |
+| `ODOM_ERR=wheel` 或 `wheel_imu`（**只供測試**） | 里程計不用真值，加上假設的輪子誤差（或輪子＋陀螺儀） | `evaluation/odom_err.py` |
 
 避障比較的建議組合（**還沒升為預設，預設仍是原本那一版**）：
 

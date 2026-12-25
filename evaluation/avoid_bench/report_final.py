@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """避障比較最後報告的表（12/25）。只讀乾淨、沒看過的驗證路線；成對比（同一條路線），時間只比兩邊都到的。
-用法：report_final.py [steps|near|wide|methods|pred|flip|need|drop|all]   資料夾預設 ~/.cache/avoid_bench/val，可用 VAL= 指定"""
+用法：report_final.py [steps|near|wide|methods|pred|flip|need|drop|all]   資料夾預設 後續研究/D_避障比較/data/對照台，可用 VAL= 指定（跑的時候先寫在 ~/.cache/avoid_bench/val）"""
 import collections
 import json
 import math
@@ -9,7 +9,8 @@ import sys
 
 import numpy as np
 
-V = os.path.expanduser(os.environ.get('VAL', '~/.cache/avoid_bench/val')) + '/'
+_R = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '後續研究/D_避障比較/data/對照台')
+V = os.path.expanduser(os.environ.get('VAL') or (_R if os.path.isdir(_R) else '~/.cache/avoid_bench/val')) + '/'
 T, NP = 'topo@BACK=0.2,PAD=0.12', 'topo@BACK=0.2,PAD=0.12:np'
 PSA = os.environ.get('PSA', '-psa')                                   # 磨平時避開行人未來位置的版本（-psa＝0.80 m 內才管、-psa65、-psa50）
 PPX = os.environ.get('PPX', '-pp')                                    # 全域路徑看行人的版本（-pp＝往前推 5 s；-ppT120F30＝推 12 s、他前方多擋 3 s）
@@ -33,6 +34,11 @@ def load():
 
 def rows(fam, m, need=()):
     return {k: v[m] for k, v in D.items() if k[0] == fam and m in v and all(n in v for n in need)}
+
+
+def ptx(p):
+    """p 值的寫法。"""
+    return '＜0.001' if p < 0.001 else f'{p:.3f}'
 
 
 def mc(x, y):
@@ -112,16 +118,16 @@ def pred(fam, nm, a, z):
     print(f'{nm}，{len(ks)} 條路線\n\n| | 沒有預測 | 有預測 | p |\n|---|---|---|---|')
     for lb, w, d in (('從人面前不到 0.5 m 切過去（次）', 1, 0.5), ('從人面前 1 m 內過（次）', 1, 1.0), ('從人背後 1 m 內過（次）', 0, 1.0)):
         x, y = n(Z, w, d), n(A, w, d)
-        print(f'| {lb} | {sum(x)} | {sum(y)} | {mc([i > 0 for i in x], [i > 0 for i in y]):.4f} |')   # p：逐路線比「有沒有發生」
+        print(f'| {lb} | {sum(x)} | {sum(y)} | {ptx(mc([i > 0 for i in x], [i > 0 for i in y]))} |')   # p：逐路線比「有沒有發生」
     x, y = [Z[k]['clr_dyn'] for k in ks], [A[k]['clr_dyn'] for k in ks]
-    print(f'| 離人最近 中位／最小 m | {np.median(x):.2f}／{min(x):.2f} | {np.median(y):.2f}／{min(y):.2f} | {wx(x, y):.4f} |')
+    print(f'| 離人最近 中位／最小 m | {np.median(x):.2f}／{min(x):.2f} | {np.median(y):.2f}／{min(y):.2f} | {ptx(wx(x, y))} |')
     x, y = [Z[k]['near'] for k in ks], [A[k]['near'] for k in ks]
-    print(f'| 離人不到 0.2 m 的時間 s | {np.mean(x):.2f} | {np.mean(y):.2f} | {wx(x, y):.4f} |')
+    print(f'| 離人不到 0.2 m 的時間 s | {np.mean(x):.2f} | {np.mean(y):.2f} | {ptx(wx(x, y))} |')
     for lb, q in (('走到終點', 'ok'), ('乾淨到達', 'clean'), ('撞到人', 'hit_dyn')):
         x, y = [Z[k][q] for k in ks], [A[k][q] for k in ks]
-        print(f'| {lb} | {sum(x)} | {sum(y)} | {mc([bool(i) for i in x], [bool(i) for i in y]):.3f} |')
+        print(f'| {lb} | {sum(x)} | {sum(y)} | {ptx(mc([bool(i) for i in x], [bool(i) for i in y]))} |')
     q = dt(Z, A, ks)
-    print(f'| 到達時間 s | {q[0]:+.1f}（{q[1]:+.1f}～{q[2]:+.1f}） | 基準 | {q[3]:.4f} |\n')
+    print(f'| 到達時間 s | {q[0]:+.1f}（{q[1]:+.1f}～{q[2]:+.1f}） | 基準 | {ptx(q[3])} |\n')
 
 
 def flip(fam, m):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isaac 交錯批次的比較表（12/25）。用法：isaac_cmp.py <isaac.jsonl> [基準組，預設 O]
+"""Isaac 交錯批次的比較表（12/25）。用法：isaac_cmp.py <isaac.jsonl>[,第二個格局的 isaac.jsonl] [基準組，預設 O]（多個檔時種子寫成 A1、B1，只跟同一格局同一種子配對）
 成功率用每個種子的第一次；時間、平順、離人只比「同一種子兩組都成功」的（Howard 11/28：只比成功趟）。平順的算法同替身（mission_score._smooth）。"""
 import json
 import math
@@ -48,7 +48,13 @@ def fisher(a, b, c, d):
 
 def main():
     from scipy.stats import wilcoxon
-    R = [json.loads(x) for x in open(sys.argv[1])]
+    fs, R = sys.argv[1].split(','), []
+    for i, f in enumerate(fs):
+        for x in open(f):
+            r = json.loads(x)
+            if len(fs) > 1:
+                r['seed'] = '%s%02d' % ('ABCD'[i], r['seed'])
+            R.append(r)
     base = sys.argv[2] if len(sys.argv) > 2 else 'O'
     G, SYS = {}, {}
     for r in R:

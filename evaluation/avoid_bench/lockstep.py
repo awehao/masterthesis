@@ -64,7 +64,13 @@ def _cbf_keep(obs):
 _solve0 = _WB.GMPC.solve
 _WB.GMPC.solve = lambda self, *a, obstacles=None, **k: _solve0(self, *a, obstacles=_cbf_keep(obstacles), **k)
 
-LIB = ctypes.CDLL(os.path.expanduser('~/.cache/avoid_bench/fastsim.so'))
+_SO = os.path.expanduser('~/.cache/avoid_bench/fastsim.so')
+if not os.path.exists(_SO):                                           # 沒有才編譯（改過 fastsim.c 要先刪掉 .so）
+    import subprocess
+    os.makedirs(os.path.dirname(_SO), exist_ok=True)
+    subprocess.run(['gcc', '-O3', '-march=native', '-shared', '-fPIC', '-o', _SO + '.%d' % os.getpid(), os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fastsim.c'), '-lm'], check=True)
+    os.replace(_SO + '.%d' % os.getpid(), _SO)
+LIB = ctypes.CDLL(_SO)
 _d = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_double))      # noqa: E731
 _u = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte))       # noqa: E731
 _D, _I = ctypes.c_double, ctypes.c_int
