@@ -19,7 +19,7 @@ files += [f'evaluation/experiments/20261119_m8_house_d2_unified{N}_registration.
 files += ['evaluation/experiments/20261128_m8_house_r2w3c_scene.json', 'evaluation/results/mission/mission_obstacles_m8_house_r2w3c.json',   # W1 受限空間（11/28）
           'evaluation/experiments/20261129_m8_house_e0b_scene.json', 'evaluation/results/mission/mission_obstacles_m8_house_e0b.json',     # E0 格局 B（11/29 保留格局）
           'src/ammr_bringup/maps/mission_house_e0b.yaml', 'src/ammr_bringup/maps/mission_house_e0b.pgm']
-files += ['evaluation/yield_topo.py', 'evaluation/scan_peds.py', 'evaluation/plan_scan.py', 'evaluation/wb_ablate.py']   # 12/25 會車層的替代做法、掃描輪廓估行人（YS_METHOD／YS_PEDS）
+files += ['evaluation/yield_topo.py', 'evaluation/scan_peds.py', 'evaluation/plan_scan.py', 'evaluation/wb_ablate.py', 'evaluation/path_smooth.py']   # 12/25 會車層的替代做法、掃描輪廓估行人（YS_METHOD／YS_PEDS）
 files += ['evaluation/holistic_qp.py']   # W1／E0 Holistic 基線（11/29）
 files = sorted(set(files))
 os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))

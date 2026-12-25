@@ -275,9 +275,10 @@ class _ZeroV:
         return out
 
 
-def flip_first(L):
+def flip_first(L, sgn=-1):
     """-flip（12/25 Howard「換邊怎麼知道換對邊」）：第一次決定從哪一邊過時，改走另一邊並維持到這次會車結束；其餘照原本。
-    和不加 -flip 的同一條路線比（決定之前逐拍相同）⇒ 選的那邊有沒有比較好。另一邊走不通（代價 ≥500）⇒ 不換，記 ok=False。"""
+    和不加 -flip 的同一條路線比（決定之前逐拍相同）⇒ 選的那邊有沒有比較好。另一邊走不通（代價 ≥500）⇒ 不換，記 ok=False。
+    -keep（sgn=1）：照原本選的那邊，但同樣鎖住 ⇒ 和 -flip 只差「哪一邊」，比較才公平。"""
     import yield_topo as YT
     st = dict(id=None, s=0, t=None, ok=None)
 
@@ -290,7 +291,7 @@ def flip_first(L):
                 k0 = min((k for k in ctx.G if k.id in self.sig), key=lambda k: float(np.linalg.norm(k.x[:2] - ctx.q)), default=None)
                 if k0 is None:
                     return r
-                st.update(id=k0.id, s=-self.sig[k0.id], t=round(float(ctx.t), 2))
+                st.update(id=k0.id, s=sgn * self.sig[k0.id], t=round(float(ctx.t), 2))
             if not any(k.id == st['id'] for k in ctx.G) or st['ok'] is False:
                 return r
             nom = ctx.P[np.minimum(ctx.i0 + 2 * np.arange(YT.M + 1), len(ctx.P) - 1)]
@@ -403,7 +404,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=False, zv=False):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
@@ -423,6 +424,8 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     Bus.pose_fn = staticmethod(lambda: est[0])
     os.environ['NAV_UNSTUCK'] = '1' if us else '0'                    # 節點既有的「卡住解鎖」（11/27 開發，預設關）
     os.environ['NAV_ZERO_OBS_VEL'] = '1' if zv else '0'               # -zv：不用行人速度（CBF、會車層、全域規劃都當他停在現在的位置；每拍更新）＝有無預測的對照
+    os.environ['PATH_SMOOTH'], os.environ['PATH_SMOOTH_START'] = str(psm), '1' if pst else '0'   # -psm40：全域路徑先磨平（σ 0.40 m）；-pst：從車子現在的位置開始
+    YS._MAP = dict(dist=np.flipud(G.dist), res=G.res, ox=G.ox, oy=G.oy, H=G.H, W=G.W)
     trk, shd, grd = ScanObstacleTracker(), ScanSafetyShield(), WheelLimitGuard()
     ctl = GMPCTaskNode()
     Bus.timers = []
@@ -446,14 +449,16 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     L = make_layer(kind, G, S['map'] is not None)
     tap = Tap(L, ctl, kind.endswith(':np')) if L is not None else None
     ctl._t_ys = tap
+    ctl._t_hits = (lambda: getattr(L.peds, 'hits', None) if L is not None and hasattr(L, 'peds') else getattr(spx, 'hits', None) if spx is not None else None)
     if tap is not None:
         tap.mov = S['mov']
         if flip:
-            tap.fst = flip_first(L)
+            tap.fst = flip_first(L, flip)
     if orc and tap is not None:
         tap.truth = S['mov']
     if sp and tap is not None:
         import scan_peds as SP
+        SP.ZV = bool(zv)                                              # 模組只在載入時讀一次環境變數；同一個工作程序會跑很多條，每條都要重設
         L.peds, tap.sp = SP.ScanPeds(), True
         if isinstance(L, YS.YieldSide):                               # old_kf 逐條用 trk（scan_peds 的 trk 含靜物）⇒ 只給在走的人
             class _V:
@@ -467,6 +472,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     spx = None
     if pp and L is None:                                              # 沒有會車層、只讓全域規劃用預測位置（none-pp）：自己跑一份行人估計
         import scan_peds as SP
+        SP.ZV = bool(zv)                                              # 模組只在載入時讀一次環境變數；同一個工作程序會跑很多條，每條都要重設
         spx = SP.ScanPeds()
     if ev and tap is not None:
         import move_evidence as ME
@@ -593,7 +599,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + ('-flip' if flip else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ('-flip' if flip else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -614,6 +620,33 @@ def swings(x, thr):
         elif abs(v - e) >= thr:
             d, e, n = -d, v, n + 1
     return n
+
+
+def crossings(H, S):
+    """12/25 車穿過每個人的行進線時，是從他面前還是背後過（Burgess-Limerick 2024 VIII-1：沒有預測會「切到人前面」）。
+    左右位置要從一側 0.15 m 外走到另一側 0.15 m 外才算一次；人停下或回頭就重新計。回 [[秒, 1＝前面／0＝背後, 表面距離 m], …]，只記 2 m 內。"""
+    out, t = [], H[:, 0]
+    for k, a, b, f in S['mov']:
+        ra = a if k == 'cyl' else math.hypot(a, b)
+        PV = [f(x) for x in t]
+        p, v = np.array([x[0] for x in PV]), np.array([x[1] for x in PV])
+        sp = np.hypot(v[:, 0], v[:, 1])
+        e = v / np.maximum(sp, 1e-9)[:, None]
+        d = H[:, 1:3] - p
+        ah, lt = (d * e).sum(1), e[:, 0] * d[:, 1] - e[:, 1] * d[:, 0]
+        side, jz = 0, 0
+        for j in range(1, len(t)):
+            if sp[j] < 0.05 or float(e[j] @ e[j - 1]) < 0.5:
+                side = 0
+                continue
+            if lt[j] * lt[j - 1] <= 0:
+                jz = j                                                # 最近一次正好在他的行進線上
+            if abs(lt[j]) > 0.15:
+                n = 1 if lt[j] > 0 else -1
+                if side == -n and abs(ah[jz]) < 2.0 + ra + R_ROB:
+                    out.append([round(float(t[jz]), 1), int(ah[jz] > 0), round(float(abs(ah[jz]) - ra - R_ROB), 2)])
+                side = n
+    return sorted(out)
 
 
 def metrics(H, ok, S, goal):
@@ -637,7 +670,8 @@ def metrics(H, ok, S, goal):
         c = min((f(H[i, 0])[0] for _, _, _, f in S['mov']), key=lambda c: float(np.hypot(*(H[i, 1:3] - c))))
         act = int(float(W[max(0, i - 10):i + 1].mean(0) @ (c - H[i, 1:3])) / max(float(np.hypot(*(c - H[i, 1:3]))), 1e-6) >= 0.05)
     lat = -np.sin(np.unwrap(H[:, 3])) * Ws[:, 0] + np.cos(np.unwrap(H[:, 3])) * Ws[:, 1]
-    return dict(hit_act=act, zig=swings(head[mv], math.radians(20)) if mv.sum() > 5 else 0, go=swings(np.convolve(sp, np.ones(11) / 11, 'same'), 0.08), vyrev=swings(lat, 0.06), ok=int(ok), T=round(float(H[-1, 0] - H[0, 0]), 2), clr_dyn=round(float(H[:, 7].min()), 3), clr_sta=round(float(H[:, 8].min()), 3),
+    X = crossings(H, S)
+    return dict(xf=sum(1 for x in X if x[1] and x[2] < 1.0), xb=sum(1 for x in X if not x[1] and x[2] < 1.0), xev=X, hit_act=act, zig=swings(head[mv], math.radians(20)) if mv.sum() > 5 else 0, go=swings(np.convolve(sp, np.ones(11) / 11, 'same'), 0.08), vyrev=swings(lat, 0.06), ok=int(ok), T=round(float(H[-1, 0] - H[0, 0]), 2), clr_dyn=round(float(H[:, 7].min()), 3), clr_sta=round(float(H[:, 8].min()), 3),
                 clean=int(ok and H[:, 7].min() >= 0 and H[:, 8].min() >= 0), hit_dyn=int(H[:, 7].min() < 0), hit_sta=int(H[:, 8].min() < 0),
                 near=round(float((H[:, 7] < 0.20).sum() * dt), 2), path=round(float(path[-1]), 2), back=round(back, 2), turn=round(turn, 2), stop=round(float((sp < 0.03).sum() * dt), 2),
                 acc=round(float(np.sqrt((acc ** 2).sum(1).mean())), 4), yawrms=round(float(np.sqrt(np.mean(H[:, 6] ** 2))), 4))
@@ -648,7 +682,7 @@ CASES = dict(n1=['n1_bigarena', 'n1_office', 'n1_warehouse'], house=['table', 'd
 
 def _ver():
     import hashlib
-    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'scan_peds.py', 'plan_scan.py', 'avoid_bench/path_keep.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
+    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'scan_peds.py', 'plan_scan.py', 'path_smooth.py', 'avoid_bench/path_keep.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
 
 
 VER = _ver()
@@ -679,10 +713,16 @@ def _job(a):
         m_ = re.search(r'-dm(\d+)', k)
         if m_:
             k, kw['cbm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100.0
+        m_ = re.search(r'-psm(\d+)', k)
+        if m_:
+            k, kw['psm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100
+        if '-pst' in k:
+            k, kw['pst'] = k.replace('-pst', ''), True
         if '-zv' in k:
             k, kw['zv'] = k.replace('-zv', ''), True
-        if '-flip' in k:
-            k, kw['flip'] = k.replace('-flip', ''), True
+        for sfx, z in (('-flip', -1), ('-keep', 1)):
+            if sfx in k:
+                k, kw['flip'] = k.replace(sfx, ''), z
         if '-vy0' in k:
             k, kw['vy0'] = k.replace('-vy0', ''), True
         m_ = re.search(r'-pk(\d)(\d\d)', k)

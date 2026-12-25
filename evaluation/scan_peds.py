@@ -159,6 +159,7 @@ class ScanPeds:
             self.__init__()
         self.t_scan = t
         seg, P, ok = self._segments(q, rg, amin, ainc)
+        self.hits = P[ok]                                             # 這筆掃描打到的點（地圖座標，含牆）：路徑磨平時看離障礙多遠（path_smooth.py）
         seg = [s for s in self._merge(seg, q, len(rg), rg) if len(s[2]) >= 2 and np.linalg.norm(s[2][0] - s[2][-1]) < 2.0]
         for k in self.trk:
             k.predict(t)

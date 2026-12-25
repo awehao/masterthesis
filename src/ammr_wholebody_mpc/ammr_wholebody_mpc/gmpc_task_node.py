@@ -192,6 +192,20 @@ class GMPCTaskNode(GMPCNode):
         # N2 消融 B（11/27 新規劃）：NAV_ZERO_OBS_VEL=1 ⇒ 送進會車層與 CBF 的非靜態障礙速度設為 0（追蹤器、關聯、目前幾何不變）；未設＝原行為。
         self._t_zero_vel = os.environ.get('NAV_ZERO_OBS_VEL', '0') == '1'
         self._t_halt_obs = os.environ.get('HALT_OBS', '0') == '1'
+        # 12/25 PATH_SMOOTH=σ（m；預設 0＝不用）：全域路徑先磨平再給控制器（evaluation/path_smooth.py）；規劃器在 5 cm 格子上找的路是折線，車子照著走會左右晃。
+        #   磨平後離地圖障礙與看得到的東西不能比原本近，做不到的那一小段退回原路徑。PATH_SMOOTH_START=1：路徑從車子現在的位置開始（原：從所在格子的中心）。
+        self._t_psm, self._t_hits, self._t_psm_n = float(os.environ.get('PATH_SMOOTH', '0') or 0), None, 0
+        if self._t_psm > 0:
+            import sys as _sys
+            from pathlib import Path as _P
+            _ev = os.environ.get('YS_EVAL_DIR') or str(_P(__file__).resolve().parents[6] / 'evaluation')
+            if _ev not in _sys.path:
+                _sys.path.insert(0, _ev)
+            import path_smooth as _PSM
+            import yield_side as _YSM
+            self._t_psmod, self._t_psm_map = _PSM, _YSM._load_map
+            self._t_psm_start = os.environ.get('PATH_SMOOTH_START', '0') == '1'
+            self.get_logger().info(f'gmpc_task_node: PATH_SMOOTH={self._t_psm} start={self._t_psm_start}')
         if self._t_zero_vel:
             self.get_logger().info('gmpc_task_node: NAV_ZERO_OBS_VEL＝障礙速度設為 0（N2 消融 B）')
 
@@ -479,7 +493,35 @@ class GMPCTaskNode(GMPCNode):
     # ---- 區域模式
     L_CONV = 0.15
 
+    def _t_smooth(self, msg):
+        """PATH_SMOOTH：回新的 Path（同一個 header；方向沿用最近的原路徑點，終點原樣）。"""
+        P = np.array([[p_.pose.position.x, p_.pose.position.y] for p_ in msg.poses], float)
+        h_ = getattr(self._t_sp, 'hits', None) if self._t_sp is not None else (self._t_hits() if self._t_hits is not None else None)
+        st_ = self._lookup_robot_pose() if self._t_psm_start else None
+        Q, a_ = self._t_psmod.smooth_path(P, self._t_psm, self._t_psmod.clear_fn(self._t_psm_map(), h_), start=None if st_ is None else np.asarray(st_[:2], float))
+        if a_ <= 0.0:
+            return msg
+        out = type(msg)()
+        out.header = msg.header
+        PS_, L_ = type(msg.poses[0]), []
+        for q_, i_ in zip(Q[:-1].tolist(), np.argmin(((Q[:-1, None] - P[None]) ** 2).sum(2), axis=1)):
+            p_ = PS_()
+            p_.header = msg.header
+            p_.pose.position.x, p_.pose.position.y = q_
+            p_.pose.orientation = msg.poses[int(i_)].pose.orientation
+            L_.append(p_)
+        out.poses = L_ + [msg.poses[-1]]
+        self._t_psm_n += 1
+        if self._t_psm_n in (1, 10, 100):
+            self.get_logger().info(f'PATH_SMOOTH #{self._t_psm_n}：{len(P)} → {len(Q)} 點，最大移動 {float(np.sqrt(((Q[:, None] - P[None]) ** 2).sum(2)).min(1).max()):.3f} m，磨平比例 {a_:.2f}，掃描點 {0 if h_ is None else len(h_)}')
+        return out
+
     def _plan_cb(self, msg):
+        if self._t_psm > 0.0 and not self._t_internal and len(msg.poses) >= 3:
+            try:
+                msg = self._t_smooth(msg)
+            except Exception as e_:                                   # noqa: BLE001
+                self.get_logger().warn(f'PATH_SMOOTH 例外（這條路徑照原樣）：{e_!r}')
         if self._t_region is not None and not self._t_internal:
             self._t_ext_plan = msg                                     # 區域模式：外部路徑只暫存
             return
