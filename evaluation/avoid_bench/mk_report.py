@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """避障比較報告：把 report_final.py 的表塞進範本裡的 {{名稱}}。用法：mk_report.py 範本.md 輸出.md
-名稱：steps_n1 steps_house wide_house wide_n1 methods_n1 methods_house need drop pred_house pred_n1 pred_old_house pred_old_n1 flip gz"""
+名稱：steps_n1 steps_house near methods_n1 methods_house need drop pred_house pred_n1 pred_old_house pred_old_n1 flip gz"""
 import contextlib
 import io
 import os
@@ -38,7 +38,7 @@ def predpart(i, j):
     return p[j].strip()
 
 
-G = dict(steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), wide_house=lambda: sec('wide', 0), wide_n1=lambda: sec('wide', 2), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
+G = dict(steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
          need=lambda: sec('need', 0), drop=lambda: sec('drop', 0), pred_house=lambda: predpart(0, 0), pred_old_house=lambda: predpart(0, 1), pred_n1=lambda: predpart(1, 0), pred_old_n1=lambda: predpart(1, 1), flip=lambda: sec('flip'))
 if __name__ == '__main__':
     t = open(sys.argv[1], encoding='utf-8').read()

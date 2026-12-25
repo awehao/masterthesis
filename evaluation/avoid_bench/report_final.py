@@ -158,9 +158,9 @@ def main():
     if w in ('steps', 'all'):
         print('### 一步一步加：難路線')
         table('n1', [('你原本的', 'old'), ('＋縮小 Shield', 'old-sha60-shz0'), ('＋先分走法', T + '-sha60-shz0'), ('＋用掃描輪廓估行人', T + '-sha60-shz0-sp'), ('＋全域路徑看行人的未來位置', T + '-sha60-shz0-sp-pp'),
-                     ('＋路徑磨平', T + '-psm40-pst-sha60-shz0-sp-pp'), ('＋路線往空處靠（建議）', T + '-psm40-pst-pw-sha60-shz0-sp-pp')], 'old')
+                     ('＋路徑磨平（建議）', T + '-psm40-pst-sha60-shz0-sp-pp')], 'old')
         print('### 一步一步加：住宅')
-        table('house', [('你原本的', 'old'), ('縮小 Shield＋先分走法＋掃描估行人', NP + '-sha60-shz0-sp'), ('＋全域路徑看行人的未來位置', NP + '-sha60-shz0-sp-pp'), ('＋路徑磨平', NP + '-psm40-pst-sha60-shz0-sp-pp'), ('＋路線往空處靠（建議）', NP + '-psm40-pst-pw-sha60-shz0-sp-pp')], 'old')
+        table('house', [('你原本的', 'old'), ('縮小 Shield＋先分走法＋掃描估行人', NP + '-sha60-shz0-sp'), ('＋全域路徑看行人的未來位置', NP + '-sha60-shz0-sp-pp'), ('＋路徑磨平（建議）', NP + '-psm40-pst-sha60-shz0-sp-pp')], 'old')
     if w in ('near', 'all'):
         print('### 離牆限速：原規則（只看距離）對看方向：住宅')
         table('house', [('你原本的＋原限速規則', 'old-nv'), ('你原本的＋看方向', 'old-nd'), ('建議的＋原限速規則', NP + '-psm40-pst-nv-sha60-shz0-sp-pp'), ('建議的＋原規則＋往空處靠', NP + '-psm40-pst-pw-nv-sha60-shz0-sp-pp'),
