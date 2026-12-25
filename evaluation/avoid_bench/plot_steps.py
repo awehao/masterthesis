@@ -14,8 +14,8 @@ import report_final as RF                                             # noqa: E4
 
 T, NP = RF.T, RF.NP
 HARD = [('原本的', 'old'), ('＋縮小 Shield', 'old-sha60-shz0'), ('＋先分走法', T + '-sha60-shz0'), ('＋用掃描估行人', T + '-sha60-shz0-sp'),
-        ('＋路徑看行人的未來位置', T + '-sha60-shz0-sp-pp'), ('＋路徑磨平（建議）', T + '-psm40-pst-sha60-shz0-sp-pp')]
-HOME = [('原本的', 'old'), ('＋前三項', NP + '-sha60-shz0-sp'), ('＋路徑看行人的未來位置', NP + '-sha60-shz0-sp-pp'), ('＋路徑磨平（建議）', NP + '-psm40-pst-sha60-shz0-sp-pp')]
+        ('＋路徑看行人的未來位置', T + '-sha60-shz0-sp-pp'), ('＋路徑磨平', T + '-psm40-pst-sha60-shz0-sp-pp'), ('＋磨平時避開行人未來位置（建議）', T + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp-pp')]
+HOME = [('原本的', 'old'), ('＋前三項', NP + '-sha60-shz0-sp'), ('＋路徑看行人的未來位置', NP + '-sha60-shz0-sp-pp'), ('＋路徑磨平', NP + '-psm40-pst-sha60-shz0-sp-pp'), ('＋磨平時避開行人未來位置（建議）', NP + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp-pp')]
 INK, SUB, GRID, BASE, MID, HOT = '#1f2328', '#5b6470', '#e3e6ea', '#8b95a1', '#a9c3e6', '#2a6fc9'
 
 
@@ -53,7 +53,7 @@ def main(out):
     RF.load()
     n1, c1, d1, s1 = data('n1', HARD); n2, _, d2, s2 = data('house', HOME)
     f = lambda v, s: '基準' if v == 0 else '%.1f%s' % (v, '' if s else '（不顯著）')   # noqa: E731
-    fig = plt.figure(figsize=(12.6, 7.0), dpi=170); g = fig.add_gridspec(2, 2, height_ratios=[6, 4], hspace=0.62, wspace=0.12, left=0.185, right=0.965, top=0.835, bottom=0.055)
+    fig = plt.figure(figsize=(12.6, 7.8), dpi=170); g = fig.add_gridspec(2, 2, height_ratios=[7, 5], hspace=0.62, wspace=0.12, left=0.215, right=0.965, top=0.835, bottom=0.055)
     panel(fig.add_subplot(g[0, 0]), [n for n, _ in HARD], c1, [str(c) for c in c1], '難路線：乾淨到達幾條', '共 %d 條；走到終點，而且全程沒碰到任何東西' % n1, 132)
     panel(fig.add_subplot(g[0, 1]), [n for n, _ in HARD], d1, [f(*x) for x in zip(d1, s1)], '難路線：每條快幾秒', '只算兩邊都走到終點的', 13.5, labels=False)
     panel(fig.add_subplot(g[1, 0]), [n for n, _ in HOME], d2, [f(*x) for x in zip(d2, s2)], '住宅路線：每條快幾秒', '共 %d 條，每一版都全部乾淨到達' % n2, 13.5)

@@ -56,7 +56,33 @@ def gz():
     return cap(RF.table, 'gz', ms, 'A')
 
 
-G = dict(gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
+
+def vy0(fam):
+    """側移有沒有用：同一條路線，可側移 對 鎖住側移（vy＝0）。新版、原版各一張。"""
+    n = T if fam == 'n1' else NP
+    a, z = n + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp-pp', n + '-psm40-pst' + RF.PSA + '-sha60-shz0-sp-pp-vy0'
+    return '新版：\n\n' + cap(RF.table, fam, [('可側移', a), ('鎖住側移', z)], a) + '\n\n你原本的：\n\n' + cap(RF.table, fam, [('可側移', 'old'), ('鎖住側移', 'old-vy0')], 'old')
+
+
+def odom():
+    """定位誤差：里程計＝真值（TPA）、輪子＋IMU（TPAI）、只有輪子（TPAW）；同一條路線成對比時間。"""
+    import numpy as np
+    gz()
+    R = {k: v for k, v in RF.D.items() if k[0] == 'gz' and all(m in v for m in ('TPA', 'TPAI', 'TPAW'))}
+    if not R:
+        return '（定位誤差：還沒有資料）'
+    o = ['%d 條路線' % len(R), '', '| 里程計 | 走到終點 | 乾淨到達 | 撞到人（車主動撞） | 時間差 s | 位置誤差 平常／最差 5% m | 車頭誤差 平常／最差 5% 度 |', '|---|---|---|---|---|---|---|']
+    for nm, m in (('真值（目前的做法）', 'TPA'), ('輪子＋IMU', 'TPAI'), ('只有輪子', 'TPAW')):
+        A = {k: v[m] for k, v in R.items()}
+        q = None if m == 'TPA' else RF.dt(A, {k: v['TPA'] for k, v in R.items()}, list(R))
+        L = [(r['loc50'], r['loc95'], r['yaw50'], r['yaw95']) for r in A.values() if r.get('loc50') is not None]
+        l_ = np.median(L, 0) if L else None
+        o.append(f"| {nm} | {sum(r['ok'] for r in A.values())} | {sum(r['clean'] for r in A.values())} | {sum(r['hit_dyn'] > 0 for r in A.values())}（{sum(r['hit_act'] > 0 for r in A.values())}） | "
+                 + ('基準' if q is None else f'{q[0]:+.1f}{RF.star(q[3])}') + ' | ' + ('—｜—' if l_ is None else f'{l_[0]:.2f}／{l_[1]:.2f} | {l_[2]:.1f}／{l_[3]:.1f}') + ' |')
+    return '\n'.join(o)
+
+
+G = dict(vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
          need=lambda: sec('need', 0), drop=lambda: sec('drop', 0), pred_house=lambda: predpart(0, 0), pred_old_house=lambda: predpart(0, 1), pred_n1=lambda: predpart(1, 0), pred_old_n1=lambda: predpart(1, 1), flip=lambda: sec('flip'))
 if __name__ == '__main__':
     t = open(sys.argv[1], encoding='utf-8').read()
