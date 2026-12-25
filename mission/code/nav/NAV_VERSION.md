@@ -58,7 +58,7 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`�
 | `YS_PEDS=scan` | 會車層改用掃描輪廓估行人的位置和速度（避開四根柱子盲區造成的假移動） | `evaluation/scan_peds.py` |
 | `PLAN_PEDS=1 PLANNER_SCAN=/scan_plan` | 送給全域規劃器的掃描，把行人換成他在車子到達時會在的位置 | `evaluation/plan_scan.py` |
 | `PATH_SMOOTH=0.40 PATH_SMOOTH_START=1` | 路徑先磨平再交給 GMPC（規劃器在 5 cm 格子上找路，路徑是折線） | `evaluation/path_smooth.py` |
-| `PATH_WIDE=1`（要先開 `PATH_SMOOTH`） | 磨平後，在左右 40 cm 內找最快的走法；離牆、家具不到 30 cm 任務會限速 0.12 m/s，所以會自動往空處靠 | `evaluation/path_smooth.py` |
+| `PATH_WIDE=1`（要先開 `PATH_SMOOTH`） | 磨平後，在左右 40 cm 內找最快的走法，自動往空處靠。**試過，不採用**：離牆限速改成看方向之後，它反而讓每條路線慢 1.4 秒 | `evaluation/path_smooth.py` |
 | `HALT_OBS=1` | 車已經停在目標上時，障礙物資料照樣送給全身控制器（原本會中斷） | 節點內 |
 
 避障比較的建議組合（**還沒升為預設，預設仍是原本那一版**）：
@@ -68,7 +68,7 @@ YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0
 PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 HALT_OBS=1
 ```
 
-`PATH_WIDE=1` 還在驗證。依據：`後續研究/D_避障比較/README.md`。GMPC 核心（`gmpc.py`、`gmpc_wb.py`）、CBF、追蹤器門檻、Shield 程式都沒有改。
+`PATH_WIDE=1` 不採用。依據：`後續研究/D_避障比較/README.md`。GMPC 核心（`gmpc.py`、`gmpc_wb.py`）、CBF、追蹤器門檻、Shield 程式都沒有改。
 
 ```
 2a1e2148b0d4bc22  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc.py

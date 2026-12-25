@@ -196,7 +196,9 @@ class GMPCTaskNode(GMPCNode):
         #   磨平後離地圖障礙與看得到的東西不能比原本近，做不到的那一小段退回原路徑。PATH_SMOOTH_START=1：路徑從車子現在的位置開始（原：從所在格子的中心）。
         # 12/25 晚 PATH_WIDE=1（預設關；要跟 PATH_SMOOTH 一起用）：磨平後再把線往空的地方靠——任務裡離牆、家具太近會限速，在原路線左右 40 cm 內找照這個限速走起來最快的線（離最近的東西不到 0.8 m 處不准更近）。
         self._t_psm, self._t_hits, self._t_psm_n = float(os.environ.get('PATH_SMOOTH', '0') or 0), None, 0
+        # 12/25 晚 PATH_SMOOTH_AHEAD=1（預設關）：磨平時連行人「車子走到那裡時會在的位置」也不准更靠近（原：只查地圖與眼前看得到的；120 條住宅路線有 3 條因此離人 <0.2 m）。PATH_WIDE=1 時本來就會查。
         self._t_pw, self._t_walk = os.environ.get('PATH_WIDE', '0') == '1', None
+        self._t_psa = os.environ.get('PATH_SMOOTH_AHEAD', '0') == '1'
         if self._t_psm > 0:
             import sys as _sys
             from pathlib import Path as _P
@@ -501,7 +503,7 @@ class GMPCTaskNode(GMPCNode):
         h_ = getattr(self._t_sp, 'hits', None) if self._t_sp is not None else (self._t_hits() if self._t_hits is not None else None)
         st_ = self._lookup_robot_pose() if self._t_psm_start else None
         w_, f_ = 0.0, None
-        if self._t_pw:                                                # 行人「車子走到那裡時會在的位置」：磨平、挪線都不准更靠近
+        if self._t_pw or self._t_psa:                                 # 行人「車子走到那裡時會在的位置」：磨平、挪線都不准更靠近
             G_ = self._t_sp.G if self._t_sp is not None else (self._t_walk() if self._t_walk is not None else None)
             f_ = self._t_psmod.ahead_pts(G_, P[0] if st_ is None else st_[:2])
         Q, a_ = self._t_psmod.smooth_path(P, self._t_psm, self._t_psmod.clear_fn(self._t_psm_map(), h_), start=None if st_ is None else np.asarray(st_[:2], float), ahead=f_)

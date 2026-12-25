@@ -30,6 +30,9 @@ CL_R_TOL = float(os.environ.get('DC_CL_R_TOL', '0.008'))             # 共轉停
 T_SWING_MIN = float(os.environ.get('DC_T_SWING_MIN', '3.0'))          # 共轉時長下限（s）；實際時長在綁定瞬間依輪速／輪加速度上限算（Howard 11/20：不寫死 14 s）
 SWING_V_FRAC, SWING_A_FRAC = float(os.environ.get('DC_SWING_V_FRAC', '0.8')), float(os.environ.get('DC_SWING_A_FRAC', '0.3'))   # 留給追蹤與停止軌跡的餘裕
 UNF_QD = float(os.environ.get('DC_UNF_QD', '0.6'))
+TURN_FIRST = float(os.environ.get('DC_TURN_FIRST', '0'))             # 12/25 夜（a12_C12_s1）：到關門站位時車頭離該有的朝向差超過這個角度（rad）⇒ 手臂先收著，底盤照原本的到站收斂把位置和車頭帶到位；差到這個角度內才展開，
+                                                                      #   而且先展開到把手前 d_line（同嚴格停車的預抓構型，按關門站位算）再沿接近軸進去（原：邊轉 98° 邊伸手 ⇒ 手離環境 4 mm 中止；離線重現：只先轉正、仍直接展開到抓握構型，5 種起點有 2 種擦到）。0＝關
+TURN_TO_S = 25.0                                                      # 轉正時限（s）
 PARK_PRE = float(os.environ.get('DC_PARK_PRE', '0'))                  # 嚴格停車：展開目標＝抓取線後退此距離的預抓構型（0＝抓取線長 d_line）；Isaac 186–201 停穩後關節空間直接展開到 q_c ⇒ 夾爪橫掃撞門扇 85°→75°、閉爪落空（移動中組底盤仍在轉、掃掠路徑不同）
 H_FQ, H_FQ_TOL, H_FSUM = 0.0018, 0.0006, 1.0                         # 門把手同 26 mm 橫桿（同抽屜判準）
 H_FLOSS_S = 0.5                                                      # 共轉中合力 <H_FSUM 連續超過此時間才判丟失
@@ -70,6 +73,9 @@ class DoorCloseCtrl(PK.TablePickCtrl):
     def _held_bar(self):
         f, fm = self.finger_force, self.finger_meas
         return f is not None and fm is not None and all(abs(float(x) - H_FQ) <= H_FQ_TOL for x in fm) and float(sum(f)) >= H_FSUM
+
+    def _turn_err(self, yaw):
+        return (float(self.app_prof['base_goal'][2]) - float(yaw) + math.pi) % (2 * math.pi) - math.pi
 
     def _unf_tgt(self):
         return self.q_c if self.q_ut is None else self.q_ut
@@ -131,6 +137,25 @@ class DoorCloseCtrl(PK.TablePickCtrl):
                 self.t_ph0, el = self.t, 0.0
                 self.q_u0 = np.asarray(q[3:], float).copy()
                 self.T_u = 1.875 * float(np.abs(self._unf_tgt() - self.q_u0).max()) / UNF_QD + 0.5
+        if self.phase == 'UNFOLD' and TURN_FIRST > 0 and not P.PARK_STRICT and not getattr(self, '_turned', False):
+            dy_ = self._turn_err(q[2])
+            if abs(dy_) > TURN_FIRST:
+                if getattr(self, '_turn_b', None) is None:
+                    self._turn_b, self._turn_t0 = np.asarray(q[:3], float).copy(), float(self.t)
+                    self._ev('door_close_turn_first', dyaw=round(dy_, 3), dist=round(float(np.hypot(*(np.asarray(q[:2], float) - np.asarray(self.app_prof['base_goal'][:2], float)))), 3))
+                self._park_hold_arm, self.t_ph0 = True, self.t           # 手臂剖面凍結在收臂構型
+                self.q_u0 = np.asarray(q[3:], float).copy() if self.q_u0 is None else self.q_u0
+                self.T_u = 1.875 * float(np.abs(self._unf_tgt() - self.q_u0).max()) / UNF_QD + 0.5
+                if self.t - self._turn_t0 > TURN_TO_S:
+                    self._stop('door_close_turn_not_reached', dyaw=round(dy_, 3))
+                return
+            self._turned, self._park_hold_arm = True, False
+            if getattr(self, '_turn_b', None) is not None:              # 有先轉過：展開從現在重新起算
+                self.t_ph0, el = self.t, 0.0
+                self.q_u0 = np.asarray(q[3:], float).copy()
+                self.q_ut = self._park_pre_q(np.r_[np.asarray(self.app_prof['base_goal'], float)[:3], self.q_u0])   # 預抓構型：按關門站位算（底盤同時收斂過去）；算不出來 ⇒ None＝原抓握構型
+                self.T_u = 1.875 * float(np.abs(self._unf_tgt() - self.q_u0).max()) / UNF_QD + 0.5
+                self._ev('door_close_turned', dyaw=round(dy_, 3), s=round(self.t - self._turn_t0, 2))
         if self.phase == 'UNFOLD':
             if self.q_u0 is None:
                 self.q_u0 = np.asarray(q[3:], float).copy()

@@ -40,6 +40,8 @@ CLOSE_UNF_ANCHOR = os.environ.get('DR_CLOSE_UNF_ANCHOR', '1') == '1'
 REGRASP_HOLD = os.environ.get('DR_REGRASP_HOLD', '1') == '1'
 CLOSE_UNF_V = float(os.environ.get('DR_CLOSE_UNF_V', '0.15'))        # 關抽屜展開段退到關抽屜站位的參考速度（m/s）
 REGRASP_MAX = int(os.environ.get('DR_REGRASP_MAX', '2'))
+BIN_DIRECT_QD = float(os.environ.get('DR_BIN_DIRECT_QD', '1.0'))      # 上面那段展開的關節峰速（rad/s）
+BIN_DIRECT = os.environ.get('DR_BIN_DIRECT', '0') == '1'             # 12/25 夜（Howard 11/19「不停車動手臂」）：筆入盒後不先收臂，手臂從收納盒直接展開去關抽屜（原：車停 5 s 收臂、再重新展開 4 s）；預設關
 VIS_LATE = os.environ.get('DR_VIS_LATE', '1') == '1'                 # 11/25 第 171 趟：關抽屜視覺開度晚到（抓取線已開始、閉爪中 0.2 s）被略過 ⇒ 抽屜被推入 10 mm 夾空；重夾沿工具軸加深追不到 ⇒ 晚到也採用：沿拉出方向平移目標，閉爪／確認中則張開重夾（不另加深）
 VIS_REDO_MIN_S = float(os.environ.get('DR_VIS_REDO_MIN_S', '1.2'))   # 晚到視覺重夾：張開後至少等此秒數（手臂移到新目標）才閉爪
 REGRASP_DZ = float(os.environ.get('DR_REGRASP_DZ', '0.006'))           # 每次重夾沿工具軸再深（m）；第 110 趟：第一次夾空時手指把抽屜推進 12.6 mm，2 mm 步長兩次重試追不上 ⇒ 6 mm
@@ -156,7 +158,7 @@ class DrawerCtrl(PK.TablePickCtrl):
             self.T_obs0 = None if self.T_hold is None else self.T_hold.copy()   # 起點＝退出終點（世界）
             self.q_obs = np.asarray(app['q_obs'], float).copy() if app.get('q_obs') is not None else None   # 俯視構型（關節空間過去；s42）
             self.q_obs0 = None
-        elif kind == 'dr_close' and self.task == 'marker' and self.phase == 'RETURN' and getattr(self, 'binned', False):   # Howard 11/19「抽屜也要關阿」：取筆放盒收臂後夾回把手、全身推回（拉開的反向）
+        elif kind == 'dr_close' and self.task == 'marker' and (self.phase == 'RETURN' or (BIN_DIRECT and self.phase == 'BIN_STOW')) and getattr(self, 'binned', False):   # Howard 11/19「抽屜也要關阿」：取筆放盒收臂後夾回把手、全身推回（拉開的反向）
             self.task, self.close_mode = 'handle', True
             self.d_line = PK.D_LINE                                       # 取筆可能用 0.12 預抓；關抽屜再夾橫桿回到 0.08
             self.app_tol_fy = float(os.environ.get('DR_APP_TOL_FY', '0.0008'))   # 關抽屜再夾同一橫桿：恢復開合軸門檻
@@ -183,6 +185,7 @@ class DrawerCtrl(PK.TablePickCtrl):
             self.dr_attach, self.dr_release, self.dr_unbound = False, False, False
             self.T_p0, self.b_p0, self.T_rel_r0, self.dvec_b, self.n_ev, self.T_hold = None, None, None, None, 0, None   # T_hold 必清（s80：確認段保持舊退出位姿 ⇒ 手臂抬走、證據逾時）
             self.finger_cmd = P.FINGER_OPEN
+            self._unf_qd = min(UNF_QD, BIN_DIRECT_QD) if self.phase == 'BIN_STOW' else UNF_QD   # 從收納盒直接展開：第一軸要轉 2.7 rad，照關節限速 1.0 rad/s 排時程（1.2 會被夾平、各軸不同步）
             self.q_unf0, self.b_unf, self.regrasp_n, self._reopen_t = None, None, 0, None
             self._vis_applied = app.get('q_vis') is not None
             self._vis_redo = False
@@ -425,12 +428,12 @@ class DrawerCtrl(PK.TablePickCtrl):
                 if self._park_hold_arm:
                     self.t_ph0 = self.t
                     self.q_unf0 = np.asarray(q[3:], float).copy()
-                    self.T_unf = 1.875 * float(np.abs(Q_UNFOLD - self.q_unf0).max()) / UNF_QD + 0.5
+                    self.T_unf = 1.875 * float(np.abs(Q_UNFOLD - self.q_unf0).max()) / getattr(self, '_unf_qd', UNF_QD) + 0.5
                     return
             if self.phase == 'UNFOLD':
                 if self.q_unf0 is None:
                     self.q_unf0 = np.asarray(q[3:], float).copy()
-                    self.T_unf = 1.875 * float(np.abs(Q_UNFOLD - self.q_unf0).max()) / UNF_QD + 0.5
+                    self.T_unf = 1.875 * float(np.abs(Q_UNFOLD - self.q_unf0).max()) / getattr(self, '_unf_qd', UNF_QD) + 0.5
                 if el >= self.T_unf and float(np.abs(np.asarray(q[3:], float) - Q_UNFOLD).max()) <= UNFOLD_TOL:
                     self.T_rel0 = np.linalg.inv(_T3(q[:3])) @ K.fk(q, 'link_tcp')   # 接近剖面自展開後的構型起算（同拍 _solve 即用；s57 設 None ⇒ 崩潰）
                     self._goto('APPROACH', unfold_s=round(el, 2))
@@ -634,7 +637,7 @@ class DrawerCtrl(PK.TablePickCtrl):
         if self.task == 'handle' and self.phase == 'UNFOLD':
             if self.q_unf0 is None:
                 self.q_unf0 = np.asarray(q[3:], float).copy()
-                self.T_unf = 1.875 * float(np.abs(Q_UNFOLD - self.q_unf0).max()) / UNF_QD + 0.5
+                self.T_unf = 1.875 * float(np.abs(Q_UNFOLD - self.q_unf0).max()) / getattr(self, '_unf_qd', UNF_QD) + 0.5
             Ts = [K.fk(np.r_[np.zeros(3), self._unf_q(t_eff + k * DT)], 'link_tcp') for k in range(XO.N + 1)]
             q_post = np.array([self._unf_q(t_eff + (k + 1) * DT) for k in range(XO.N)])
             tcp_rel, w_p = True, C0.W_FAR                             # 底盤照導航前端／收斂到把手底盤位（nav_window）

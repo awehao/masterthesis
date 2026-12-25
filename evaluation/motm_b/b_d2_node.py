@@ -75,6 +75,9 @@ DOOR_LINE_V = float(os.environ.get('B_DOOR_LINE_V', '0.06'))          # 經過�
 DOOR_LINE_END = float(os.environ.get('B_DOOR_LINE_END', '0.25'))      # 抓取位之後可續走長度（走廊 a_end）                      # 交權提前量（物理步，＋NPH）；Isaac 65／66：+8 步時控制伺服器準備晚到 ⇒ not_ready 啟動中止
 DR_LINE = os.environ.get('DR_LINE', '0') == '1' and os.environ.get('DR_MOTM_V') is not None   # Howard 11/21「把手要真的移動中抓」：沿櫃面經過線＋邊走邊併線（不等偏航對齊、不停）   # Howard 11/19「門把、抽屜把手都要改」：抽屜把手移動中抓取的經過速度；未設＝停車抓
 DOOR_CLOSE = os.environ.get('D2_DOOR_CLOSE', '0') == '1'             # Howard 11/19 回程關門：抽屜完成後先回臥室側關門，再回起點
+BIN_DIRECT = os.environ.get('DR_BIN_DIRECT', '0') == '1'             # 12/25 夜：筆入盒就送關抽屜封包（手臂從收納盒直接展開，不先收臂；door_drawer_ctrl 同名開關）；預設關
+STOW_MOVE = os.environ.get('DR_STOW_MOVE', '0') == '1'               # 12/25 夜：抽屜關好、手退開就送返回目標（車邊走邊收臂；原：等收臂完成，車停約 3 s）；預設關
+DC_TURN = float(os.environ.get('DC_TURN_FIRST', '0')) > 0             # 12/25 夜：關門控制會先轉正車頭才展開（door_close_ctrl 同名開關）⇒ 車停住 0.5 s 就送封包（原：等 2 s）；預設關
 DRAWER_CLOSE = os.environ.get('D2_DRAWER_CLOSE', '0') == '1'         # Howard 11/19「抽屜也要關阿」：筆放盒收臂後夾回把手推回，再返回
 HANDLE_VISION = os.environ.get('D2_HANDLE_VISION', '0') == '1'      # Howard 11/19「不要把東西寫死 要實際用到視覺」：抽屜位姿由手腕深度把手偵測融合（登錄位姿只當搜尋先驗）
 PICK_MOTM_V = float(os.environ['PICK_MOTM_V']) if os.environ.get('PICK_MOTM_V') else None
@@ -991,7 +994,7 @@ def main():
                 st_ = dc.get('still')                                     # 靜止判定（2 s 內移動 <2 cm）
                 if st_ is None or float(np.hypot(*(self.b_od_now[:2] - st_[1][:2]))) > 0.02:
                     dc['still'] = st_ = (t, self.b_od_now.copy())
-                still_ = t - st_[0] >= 2.0
+                still_ = t - st_[0] >= (0.5 if DC_TURN and dist_ <= PICK_APP_DIST else 2.0)
                 if (dist_ <= PICK_APP_DIST and (dyaw_ <= 0.30 or dist_ <= 0.15)) or (still_ and dist_ <= 1.0):   # Isaac 51：站位緊貼開著的門扇，導航停在 PICK_APP_DIST 外不再前進 ⇒ 靜止 2 s 且 1 m 內也送（全身控制器收斂，門專屬淨空核對照舊；Howard 11/20 時機由狀態決定）
                     ph = self._leaf_fuse(t) or dc['phi_c']                # 送封包時以最新融合門角
                     self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=dict(kind='door_close', door=self._door_geom_od(), phi_c=float(ph), base_goal=[float(x) for x in b_c], T=max(PICK_T_MIN, dist_ / 0.12 + 2.0), T_b=2.5, t_l0=1.5)))))
@@ -1055,7 +1058,7 @@ def main():
                 self.n_binned = getattr(self, 'n_binned', 0) + 1
                 if DRAWER and self.dr.get('stage') == 'marker':
                     if DRAWER_CLOSE:
-                        self.dr['stage'] = 'close_wait'                 # 關抽屜：等收臂完成再送關抽屜封包
+                        self.dr['stage'] = 'close_send' if BIN_DIRECT else 'close_wait'   # 關抽屜：等收臂完成再送關抽屜封包（DR_BIN_DIRECT：立刻送）
                     else:
                         self.dr['carried'] = True                      # 筆已放盒 ⇒ 送返回目標（收臂中底盤照導航前端）
             if '"what": "pick_stowed"' in m.data:
@@ -1066,6 +1069,8 @@ def main():
                     self.dr['carried'] = True                          # 抽屜已關、收臂完成 ⇒ 返回
             if '"what": "pick_dr_closed"' in m.data:
                 self.dr['closed'] = True
+                if STOW_MOVE:
+                    self.dr['carried'] = True                          # 手已退離把手 ⇒ 現在就送返回目標，收臂中底盤照導航前端
             if DRAWER and not BIN and '"what": "pick_dr_carried"' in m.data:   # 抽屜：收臂完成才送返回目標（s50：抬升後立即送 ⇒ 前端障礙物 3→6、CBF 推動錨定底盤 3.8 cm ⇒ 夾爪被帶向面板）
                 self.dr['carried'] = True
             for k_ in ('pick_dr_released', 'pick_dr_observing'):      # 抽屜任務事件（帶開度估計）
