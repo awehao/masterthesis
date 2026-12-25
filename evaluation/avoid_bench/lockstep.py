@@ -404,7 +404,10 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False):
+TPMS = []
+
+
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None):
     S = scenario(fam, name, sd)
     if nwk:                                                           # -nwk：把行人拿掉（放到 1 km 外不動）＝再好的規劃器最多能多省多少時間的上限（Howard 12/25「有更好的嗎」）
         S['mov'] = [(k_, a_, b_, lambda t_: (np.array([1e3, 1e3]), np.zeros(2))) for k_, a_, b_, _ in S['mov']]
@@ -576,10 +579,22 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                         rp[(np.abs((br - a_ + math.pi) % (2 * math.pi) - math.pi) <= w_) & (np.abs(rg - D_) <= max(k.r, 0.25) + 0.25)] = np.inf
             if pp:                                  # -pp／-pc：走動中的人移到會合時的位置／只清掉（plan_scan.py；-pm 當無回波 ⇒ 地圖留殘影，結果不可用）
                 import plan_scan as PSM
-                rp = PSM.plan_scan(est[0], rg, AMIN, AINC, (L.peds if spx is None else spx).G, predict=pp != 1, **({k_: v_ for k_, v_ in pp.items() if k_ != 'tag'} if isinstance(pp, dict) else {}))
+                rp = PSM.plan_scan(est[0], rg, AMIN, AINC, (L.peds if spx is None else spx).G, predict=pp != 1 and not tp, **({k_: v_ for k_, v_ in pp.items() if k_ != 'tag'} if isinstance(pp, dict) else {}))
                 rp[BLIND] = np.inf
             PL.update(est[0], rp)
-            P = PL.plan(est[0], goal)
+            if tp:
+                import plan_time as PTM                           # 同一個資料夾
+                w_ = time.perf_counter()
+                R_ = PTM.plan(PL.cost, G.res, G.ox, G.oy, est[0], goal, [(k_.x[0], k_.x[1], k_.x[2], k_.x[3], max(float(k_.r), 0.25)) for k_ in (L.peds if spx is None else spx).G if float(np.hypot(*k_.x[2:4])) >= 0.08], **{a_: b_ for a_, b_ in tp.items() if a_ != 'tag'})
+                TPMS.append(1e3 * (time.perf_counter() - w_))
+                P = None if R_ is None else R_[0]
+                if P is not None and len(P) >= 2:
+                    P[-1] = goal
+                    LIB.smooth(_d(P), len(P), _u(PL.cost), G.H, G.W, _D(G.res), _D(G.ox), _D(G.oy), _D(0.3), _D(0.2), 1000)
+                else:
+                    P = PL.plan(est[0], goal)
+            else:
+                P = PL.plan(est[0], goal)
             if P is not None and (PK is None or PK.take(t, est[0], P)):
                 ctl._plan_cb(path_msg(P, t))
         nav0 = cmd['nav'].copy() if t - cmd['t'] <= 1.0 else np.zeros(3)   # nav2 速度平滑器（20 Hz、開迴路）用的是上一筆 GMPC 命令
@@ -618,7 +633,10 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-psa' + (f'{round(100 * psad)}' if psad != 0.80 else '') if psa else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ('-nwk' if nwk else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    if tp and TPMS:
+        o.update(tp50=round(float(np.median(TPMS)), 1), tpmax=round(float(np.max(TPMS)), 1))
+        TPMS.clear()
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-psa' + (f'{round(100 * psad)}' if psad != 0.80 else '') if psa else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ('-nwk' if nwk else '') + (tp['tag'] if tp else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -747,6 +765,9 @@ def parse(m0):
     for sfx, z in (('-flip', -1), ('-keep', 1)):
         if sfx in k:
             k, kw['flip'] = k.replace(sfx, ''), z
+    m_ = re.search(r'-tp(W(\d+))?(D(\d+))?(H(\d+))?', k)                  # -tp：全域路徑改用有時間的局部規劃（W 軟代價 0.1、D 軟邊界 cm、H 硬邊界 cm）
+    if m_:
+        k, kw['tp'] = k.replace(m_[0], ''), dict(tag=m_[0], **({'ws': int(m_[2]) / 10} if m_[2] else {}), **({'ds': int(m_[4]) / 100} if m_[4] else {}), **({'dh': int(m_[6]) / 100} if m_[6] else {}))
     if '-nwk' in k:
         k, kw['nwk'] = k.replace('-nwk', ''), True
     if '-vy0' in k:

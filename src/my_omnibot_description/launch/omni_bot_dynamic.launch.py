@@ -75,6 +75,8 @@ def _nav_vmax_yaml(src):
             for x in o:
                 walk(x)
     walk(d)
+    if os.environ.get('NAV_PLANNER') == 'theta' and 'planner_server' in d:   # 12/25 Howard「有更好的嗎」：全域規劃器換成 Theta*（任意角度直線）做對照；不設＝Smac 2D（原本）。參數用 Nav2 預設
+        d['planner_server']['ros__parameters']['GridBased'] = dict(plugin='nav2_theta_star_planner::ThetaStarPlanner', how_many_corners=8, w_euc_cost=1.0, w_traversal_cost=2.0, allow_unknown=True, use_final_approach_orientation=False)
     fd, path = tempfile.mkstemp(prefix='navvmax_' + os.path.basename(src)[:-5] + '_', suffix='.yaml')
     with os.fdopen(fd, 'w') as f:
         _y.safe_dump(d, f)

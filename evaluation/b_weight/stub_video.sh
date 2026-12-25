@@ -4,7 +4,8 @@
 #   有給比較影片 ⇒ 另做一支上下並排、4 倍速。檔名＝實驗開始時間_成功_內容_種子_TAG_…
 set -e
 M=/home/howardchen/masterthesis; TAG=$1; NOTE=$2; SD=$3; OUT=$4; CMP=${5:-}; CN=${6:-}
-D=$M/evaluation/results/motm_direct/d2; mkdir -p "$OUT"; cd $M/evaluation
+D=$M/evaluation/results/motm_direct/d2; case $OUT in /*) ;; *) OUT=$M/$OUT;; esac; case $CMP in ""|/*) ;; *) CMP=$M/$CMP;; esac   # 相對路徑一律從專案根目錄算（下面會切資料夾）
+mkdir -p "$OUT"; cd $M/evaluation
 T0=$(stat -c %W "$D/${TAG}.launch.log"); [ "$T0" -gt 0 ] 2>/dev/null || T0=$(stat -c %Y "$D/${TAG}.initpose.log"); ST=$(date -d @$T0 +%Y%m%d_%H%M%S)
 F="$OUT/${ST}_成功_${NOTE}_完整住宅任務_種子${SD}_${TAG}_俯視跟車_替身重播.mp4"; W=$(mktemp -d)
 env VIDEO_TOP_FOLLOW=1 VIDEO_FOLLOW=1 VIDEO_MISSION=1 D2_DRAWER=1 D2_WALKERS=1 D2_WALKER_SPEED_SCALE=0.75 M8_SCENE_REG=20261121_m8_house_r2w3_scene.json VIDEO_TITLE="${NOTE}｜種子 ${SD}｜替身重播（非 Isaac 物理）" \

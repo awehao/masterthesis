@@ -8,6 +8,9 @@
 odom -> ammr_base/base_footprint 的 TF，造成 TF 樹汙染。
 改由這個節點自己 relay，只發我們想要的 TF。
 """
+import math
+import os
+
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
@@ -29,6 +32,16 @@ class OdomTfBroadcaster(Node):
         self._last_stamp = None
         self.odom_pub = self.create_publisher(Odometry, '/odom', BEST_EFFORT_QOS)
         self.create_subscription(Odometry, '/odom_raw', self.odom_cb, BEST_EFFORT_QOS)
+        self._err = None                                              # 12/25 里程計誤差實驗：ODOM_ERR=wheel／wheel_imu 才作用（evaluation/odom_err.py）；未設＝原行為（/odom＝模擬器真值）
+        if os.environ.get('ODOM_ERR'):
+            import sys
+            from pathlib import Path as _P
+            from geometry_msgs.msg import PoseStamped
+            sys.path.insert(0, os.environ.get('YS_EVAL_DIR') or str(_P(__file__).resolve().parents[6] / 'evaluation'))
+            import odom_err
+            self._err, self._PS = odom_err.OdomErr(), PoseStamped
+            self.true_pub = self.create_publisher(PoseStamped, os.environ.get('ROBOT_POSE_TOPIC', '/model/omni_bot/pose'), 10)   # 真值另外錄，評分用
+            self.get_logger().info(f'ODOM_ERR={self._err.mode}：/odom 帶誤差（sx={self._err.sx:.3f} sy={self._err.sy:.3f} sw={self._err.sw:.3f} bias={math.degrees(self._err.bias):.3f}°/s）')
 
     def odom_cb(self, msg: Odometry):
         stamp = msg.header.stamp
@@ -39,6 +52,17 @@ class OdomTfBroadcaster(Node):
             if curr_ns <= last_ns:
                 return
         self._last_stamp = stamp
+
+        if self._err is not None:
+            p, q = msg.pose.pose.position, msg.pose.pose.orientation
+            tr = self._PS()
+            tr.header.stamp, tr.header.frame_id = stamp, 'map'
+            tr.pose.position.x, tr.pose.position.y, tr.pose.orientation.z, tr.pose.orientation.w = p.x, p.y, q.z, q.w
+            self.true_pub.publish(tr)
+            x, y, a, vx, vy, wz = self._err.step(stamp.sec + stamp.nanosec * 1e-9, p.x, p.y, math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2)))
+            p.x, p.y, q.x, q.y, q.z, q.w = float(x), float(y), 0.0, 0.0, math.sin(a / 2), math.cos(a / 2)
+            v = msg.twist.twist
+            v.linear.x, v.linear.y, v.angular.z = float(vx), float(vy), float(wz)
 
         # Relay odom message with corrected frame info
         msg.header.frame_id = 'odom'

@@ -95,6 +95,7 @@ APP_SYNC_TRIG = float(os.environ.get('B_APP_SYNC_TRIG', '1.0'))      # 對齊版
 APP_SYNC_A = float(os.environ.get('B_APP_SYNC_A', '0.15'))            # 估到位時刻用的減速度（＝控制器 D2_BG_A）
 APP_SYNC_SETTLE = float(os.environ.get('B_APP_SYNC_SETTLE', '0.3'))   # TCP 到抓取線底後的保持（原 1.0）
 APP_SYNC_LINE = float(os.environ.get('B_APP_SYNC_LINE', '1.5'))       # 抓取線時長（原 T−2.5 到 T−1.0 ＝ 1.5 s）
+APP_SYNC_HIST = os.environ.get('B_APP_SYNC_HIST', '0') == '1'          # 12/26 車速紀錄從接手就開始記：原本認到把手後才記，晚認到（離目標 0.4–0.5 m）時紀錄是空的 ⇒ 車速被當成 0.05（實際 0.27）、伸手排成 9–10 s、插入時殼體離把手太近而停（替身 sm_C15Z_s1、lb_off_s1；Isaac 236 同樣算錯但沒出事）
 APP_TRIG = float(os.environ.get('B_APP_TRIG', '0.6'))          # 單一控制器：有效估計且離導航目標 ≤ 此距離 ⇒ 接近開始（加入 TCP 任務）
 FUSE_HO = os.environ.get('B_FUSE_HO', '1') == '1'            # 交權參考＝全部有效影格閘門內融合（c13／c22：最早 3 格估計沿接近軸誤差 2 mm 吃掉外殼—橫桿餘裕）
 CL_LINE = os.environ.get('B_CL_LINE', '1') == '1'             # 混接／直線段以實際底盤即時解 IK（c7 阻點修正）；0＝原開迴路關節參考
@@ -1941,6 +1942,8 @@ def main():
                     self.goal_xy, self.goal_ver = gxy.tolist(), self.plan_ver
                     self.prior['yaw'] = float(pl['yaw']); self.t_goal_set = t; self.pub_goal(self.goal_xy, self.prior['yaw']); self.t_goal_pub = t
                     self.event('goal_grasp_pose', goal=[round(float(x), 4) for x in gxy], yaw=round(float(pl['yaw']), 4), a_w=pl['a_w'], sb_c=rg['sb_c'], plan_ver=self.plan_ver)
+                if APP_SYNC_HIST and self.app_sent is None and getattr(self, "cur_map", None) is not None:
+                    self._xy_hist_s = [h for h in getattr(self, '_xy_hist_s', []) if t - h[0] <= 0.6] + [(t, self.cur_map[:3].copy())]
                 if self.mode == 'APPROACH' and self.app_sent is None and self.goal_xy is not None and self.ref is not None and self.stopped is None:
                     dist_ = float(np.linalg.norm(self.cur_map[:2] - np.asarray(self.goal_xy, float)))
                     dl_ = None

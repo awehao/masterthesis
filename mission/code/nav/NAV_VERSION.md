@@ -36,7 +36,7 @@ NAV_VMAX=0.26                # 四個方法平移速度上限一致（各軸＋G
 CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`、`CBF_PRUNE_RANGE`、`CBF_FAR_STRIDE`、`PLAN_BLEND`）**不設**＝程式預設，與住宅任務相同。
 `NAV_YIELD`、`NAV_VMAX`、GUARD 的 `v_xy_max` 都是不設就與原行為相同。
 
-## 檔案雜湊（12/25 更新，git 5f8a71d31；之後改了任何一個，這一版就不再成立，要更新本檔）
+## 檔案雜湊（12/25 更新，git 2feaa51ad；之後改了任何一個，這一版就不再成立，要更新本檔）
 
 11/27 晚更新：`gmpc_task_node.py` 加了 NAV_UNSTUCK（卡住解鎖）與 NAV_ZERO_OBS_VEL（N2 消融 B），`yield_side.py` 加了 YS_PRED_SPEED_ONLY（N2 消融 E）。
 三者都是**預設關閉**，住宅任務（run_d2_isaac.sh、task.env）沒有設 ⇒ 住宅任務行為與上一版相同；雜湊因此改變。
@@ -86,7 +86,7 @@ cca453a26e3bd2fb  evaluation/path_smooth.py
 ea81a26fafce8bc0  evaluation/plan_scan.py
 54d82bbfbe877ce8  evaluation/scan_peds.py
 fb83a36b32480626  evaluation/yield_topo.py
-a3a77a1875e42c76  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
+e3b5b3bd48e75cf2  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
 3900dae17c82cfed  src/ammr_wholebody_mpc/config/gmpc_params.yaml
 898dce238b9e237a  src/my_omnibot_description/config/nav2_localization.yaml
 ```

@@ -87,17 +87,18 @@ FLOW_PULL_TIN = float(os.environ.get('PICK_FLOW_PULL_TIN', '4.0'))    # 接手�
 FLOW_PULL_TOUT = float(os.environ.get('PICK_FLOW_PULL_TOUT', '3.0'))  # 抬起後：凍結當下拉移向量、此時間內平順退回 0（第 128／129 趟放盒中依路徑切向重算 ⇒ 方向一直翻、四角來回）
 
 
-def flow_pull(X, b0, din=None, dout=None, lmax=None, wmul=1.0):
+def flow_pull(X, b0, din=None, dout=None, lmax=None, wmul=1.0, s_prev=None):
     """導航參考視窗側向拉近 b0：每點以本點路徑切向 t、法向 n，沿切向離 b0 的距離 d＝|(b0−p)·t|，側向差 l＝(b0−p)·n；
-    p ← p＋w(d)·clip(l, ±lmax)·n，w＝1（d≤din）→0（d≥dout）smoothstep。偏航不動。回 (新視窗, 最大拉移量)。"""
+    p ← p＋w(d)·clip(l, ±lmax)·n，w＝1（d≤din）→0（d≥dout）smoothstep。偏航不動。回 (新視窗, 最大拉移量, 第一點的拉移向量)。"""
     din = FLOW_PULL_DIN if din is None else din; dout = FLOW_PULL_DOUT if dout is None else dout; lmax = FLOW_PULL_MAX if lmax is None else lmax
     n_ = len(X)
-    if n_ < 2:
-        return X, 0.0
     P_ = np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in X])
     tot_ = P_[-1] - P_[0]
-    if float(np.linalg.norm(tot_)) < 0.01:
-        return X, 0.0
+    if n_ < 2 or float(np.linalg.norm(tot_)) < 0.01:                  # 參考停住（被行人擋住、到點）：沒有路徑方向可算 ⇒ 沿用上一拍的拉移量。12/26 修：原本這裡只回兩個值，呼叫端要三個 ⇒ 控制器出錯（過去實跑沒踩到）
+        s_ = np.zeros(2) if s_prev is None else np.asarray(s_prev, float)
+        if not s_.any():
+            return X, 0.0, s_
+        return [XO.from_xytheta(float(Xk[0, 2]) + s_[0], float(Xk[1, 2]) + s_[1], math.atan2(float(Xk[1, 0]), float(Xk[0, 0]))) for Xk in X], float(np.linalg.norm(s_)), s_
     b0_ = np.asarray(b0, float)[:2]
     out, mx_, s0_ = [], 0.0, np.zeros(2)
     for k in range(n_):
@@ -815,7 +816,7 @@ class TablePickCtrl(P.DoorPassCtrl):
         if FLOW_PULL and self.flow and src == 'nav' and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY'):   # 抓取位附近導航路徑側向拉近 b0（不是經過線：形狀、方向、速度照導航）
             if getattr(self, '_pull_t0', None) is None:
                 self._pull_t0 = float(self.t)
-            X, mx_, self._pull_s0 = flow_pull(list(X), self.flow['b0'], wmul=P._ss((float(self.t) - self._pull_t0) / max(FLOW_PULL_TIN, 1e-3)))
+            X, mx_, self._pull_s0 = flow_pull(list(X), self.flow['b0'], wmul=P._ss((float(self.t) - self._pull_t0) / max(FLOW_PULL_TIN, 1e-3)), s_prev=getattr(self, '_pull_s0', None))
             xi = xi_from_X(X, DT)
             if mx_ > 0.02 and self.t - getattr(self, '_pull_ev_t', -9.0) > 1.0:
                 self._pull_ev_t = self.t; self._ev('flow_pull', phase=self.phase, shift_m=round(mx_, 3))
