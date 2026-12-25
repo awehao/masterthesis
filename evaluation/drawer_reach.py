@@ -140,24 +140,29 @@ YAW_TIERS = ((0.0,), (-20.0, 20.0))                                    # s89d：
 
 
 def select_marker(c, yaw, q_open, b_now, w_dist=1.0, w_sig=0.02, R_ref=None, T_from=None):
+    memo = {}                                                          # 12/25：同一站位的夾取解跟預抓高度無關，換高度時重用（結果不變；高度多試幾層時每層少算一半以上）
     for pre in PRE_TIERS:                                              # Isaac 98：筆滑近抽屜前板 9 mm ⇒ 預抓 0.08 m 時手臂淨空最多 28 mm（門檻 30）全不可行；改從較高預抓（0.12 m）下降淨空 38.5 mm
         for yt in YAW_TIERS:
-            r = _select_marker(c, yaw, q_open, b_now, w_dist, w_sig, R_ref, T_from, yt, pre)
+            r = _select_marker(c, yaw, q_open, b_now, w_dist, w_sig, R_ref, T_from, yt, pre, memo)
             if r is not None:
                 r['pre_m'] = float(pre)
                 return r
     return None
 
 
-def _select_marker(c, yaw, q_open, b_now, w_dist, w_sig, R_ref, T_from, yaws, pre=PRE_M):
+def _select_marker(c, yaw, q_open, b_now, w_dist, w_sig, R_ref, T_from, yaws, pre=PRE_M, memo=None):
     best = None
     flips = (False, True)
     if R_ref is not None:                                              # 先試與俯視姿態轉角較小的夾爪方向（少轉手腕）
         flips = tuple(sorted((False, True), key=lambda f: _rot_angle(np.asarray(R_ref, float), grasp_T(c, yaw, f)[:3, :3])))
     for b in _frame_bases(c, np.arange(0.30, 0.56, 0.025), np.arange(-0.30, 0.301, 0.05), yaws):
-        if not M.base_free(b):
-            continue
-        g = _ik_ok(lambda f: grasp_T(c, yaw, f), b, q_open, flips=flips[:1])
+        k_ = tuple(float(x) for x in b)
+        if memo is not None and k_ in memo:
+            g = memo[k_]
+        else:
+            g = _ik_ok(lambda f: grasp_T(c, yaw, f), b, q_open, flips=flips[:1]) if M.base_free(b) else None
+            if memo is not None:
+                memo[k_] = g
         if g is None:
             continue
         gp = _ik_ok(grasp_T(c, yaw, g['flip'], pre), b, q_open, ENV_SEL)

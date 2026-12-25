@@ -119,6 +119,9 @@ def _pool_lock(pool):
     return _POOL_LOCKS.setdefault(id(pool), threading.Lock())
 CL_ROWS = None if os.environ.get('DOOR_CL_ROWS', '1') != '1' else dict(e=float(os.environ.get('DOOR_CL_E', '0.006')), e_rot=math.radians(float(os.environ.get('DOOR_CL_EROT_DEG', '3.0'))), n=int(os.environ.get('DOOR_CL_N', '4')))
 BASE_KEEP = float(os.environ['DOOR_BASE_KEEP_M']) if os.environ.get('DOOR_BASE_KEEP_M') else None   # 共同 QP 內底盤—門扇淨空下界（m；None＝不加）
+KEEP_SLK = (lambda x: (float(x[0]) * 1e-3, float(x[1])) if len(x) == 2 and float(x[0]) > 0 else None)(os.environ.get('OPEN_KEEP_SLK', '0').split(','))   # 12/25 OPEN_KEEP_SLK="2,4"（預設關）：
+# 上面那條淨空下界，前 4 個預測步先放鬆 2 mm、線性降到 0。存下來的 5 趟「開門求解失敗」（Isaac 144、206、259、363、366；都在抓住門把後 1.7–2.4 s）是同一件事：第一步要求底盤多讓 0.9–1.6 mm，輪速已在上限，
+# 只差 0.11–1.12 mm 就判無解、整趟停掉。下界 0.12 m 是規劃值，碰撞核對門檻是 0.10 m，中間本來就留 20 mm；核對與停法都不變。
 LENIENT_SHELL = os.environ.get('D2_LENIENT', '0') == '1'
 LENIENT_SHELL_FLOOR = 0.003
 def _lenient_shell_ok(b_):
@@ -1035,7 +1038,10 @@ class DoorOpenExec:
             sh_, leaf_ = W._static(); bx_ = []
             for k_ in range(N):
                 ph_ = float(self.ref(sig_eff + (k_ + 1) * DT * g)[9]); Rp_ = W.Rz4(-ph_)[:3, :3]
-                bx_.append((Rp_ @ np.asarray(leaf_[1], float), Rp_, np.asarray(leaf_[3], float)))
+                hs_ = np.asarray(leaf_[3], float)
+                if KEEP_SLK is not None:                               # 門扇箱體前幾步縮小同樣的量 ⇒ 等於把那幾步的下界放鬆
+                    hs_ = hs_ - KEEP_SLK[0] * max(0.0, 1.0 - k_ / KEEP_SLK[1])
+                bx_.append((Rp_ @ np.asarray(leaf_[1], float), Rp_, hs_))
             arm['base_keepout'] = dict(dmin=BASE_KEEP, n=N, boxes=bx_, RB=float(W.DOC.RB), act=0.30)
         w_pre = time.perf_counter()
         obs_ = self._nav_obs(q) if getattr(self, 'unified', False) else None   # 單一控制器：導航 CBF 障礙物進開門段同一 QP

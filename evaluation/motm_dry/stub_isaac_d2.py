@@ -296,11 +296,14 @@ class Stub(Node):
         self.p_cyl.publish(Float64MultiArray(data=data))
 
     def dr_step(self):
-        """替身抽屜：把手接觸＝TCP 對把手抓取位 ≤6 mm 且手指命令低於接觸開度；連接後開度＝TCP 沿拉出方向位移（限位 0–0.22）；筆未被夾時隨抽屜。"""
+        """替身抽屜：把手接觸＝TCP 在把手抓取位附近（分方向，見下）且手指命令低於接觸開度；連接後開度＝TCP 沿拉出方向位移（限位 0–0.22）；筆未被夾時隨抽屜。"""
         Tt = K.fk(self.q, 'link_tcp')
         if self.dr_att is not None:
             self.dr_q = min(max(float(np.dot(Tt[:3, 3], DRS.PULL)) - self.dr_att, 0.0), 0.22)
-        near = float(np.linalg.norm(Tt[:3, 3] - DRS.handle_T(self.dr_q)[:3, 3])) <= 0.006
+        d_ = Tt[:3, 3] - DRS.handle_T(self.dr_q)[:3, 3]; u_ = np.asarray(DRS.PULL, float); dp_ = float(d_ @ u_)   # 12/25：分方向判定（原本＝離抓取點 6 mm 的球）。
+        # 沿橫桿 ±15 mm（26 mm 粗的橫桿是長的，偏一點照樣夾得到）；前後 −8～+6 mm（關抽屜故意再深 4 mm，Isaac 閉爪受控測試：再深 9 mm 才碰到指根）；上下 ±6 mm 不變。
+        # 原本的球把「故意深 4 mm」也算誤差 ⇒ 27 趟第二次抓取的距離中位 5.3 mm、a9_C9_s1 6.2 與 bm3_K12c_s2 6.0 被判夾空（Isaac 不會）
+        near = -0.008 <= dp_ <= 0.006 and abs(float(d_[2])) <= 0.006 and abs(float(np.cross([0.0, 0.0, 1.0], u_) @ d_)) <= 0.015
         self.dr_contact = (near or self.dr_att is not None) and self.fcmd_last < F_CONTACT_H   # 已理想連接（同 Isaac FixedJoint）⇒ 接觸維持（s62：拉動起始 TCP 下沉 2.3 mm 超出 6 mm 球而判脫手，Isaac 不會）
         if self.in_bin:                                               # 筆已入盒：只剩把手接觸（關抽屜時第二次夾）
             if self.dr_contact:

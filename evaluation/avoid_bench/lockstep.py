@@ -404,7 +404,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
@@ -425,6 +425,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     os.environ['NAV_UNSTUCK'] = '1' if us else '0'                    # 節點既有的「卡住解鎖」（11/27 開發，預設關）
     os.environ['NAV_ZERO_OBS_VEL'] = '1' if zv else '0'               # -zv：不用行人速度（CBF、會車層、全域規劃都當他停在現在的位置；每拍更新）＝有無預測的對照
     os.environ['PATH_SMOOTH'], os.environ['PATH_SMOOTH_START'] = str(psm), '1' if pst else '0'   # -psm40：全域路徑先磨平（σ 0.40 m）；-pst：從車子現在的位置開始
+    os.environ['PATH_WIDE'] = '1' if pw else '0'                      # -pw：磨平後再往空的地方靠（path_smooth.widen_path）
     YS._MAP = dict(dist=np.flipud(G.dist), res=G.res, ox=G.ox, oy=G.oy, H=G.H, W=G.W)
     trk, shd, grd = ScanObstacleTracker(), ScanSafetyShield(), WheelLimitGuard()
     ctl = GMPCTaskNode()
@@ -450,6 +451,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     tap = Tap(L, ctl, kind.endswith(':np')) if L is not None else None
     ctl._t_ys = tap
     ctl._t_hits = (lambda: getattr(L.peds, 'hits', None) if L is not None and hasattr(L, 'peds') else getattr(spx, 'hits', None) if spx is not None else None)
+    ctl._t_walk = (lambda: L.peds.G if L is not None and getattr(L, 'peds', None) is not None else spx.G if spx is not None else None)
     if tap is not None:
         tap.mov = S['mov']
         if flip:
@@ -465,6 +467,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                 sp_ = L.peds
                 trk = property(lambda self: self.sp_.G)
                 G = property(lambda self: self.sp_.G)
+                hits = property(lambda self: getattr(self.sp_, 'hits', None))   # 路徑磨平的「不准更靠近掃描點」要用
                 scan, step, static = (lambda self, *a: self.sp_.scan(*a)), (lambda self, *a: self.sp_.step(*a)), (lambda self, o: self.sp_.static(o))
             L.peds = _V()
         if zv:
@@ -579,6 +582,13 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
         nav0 = cmd['nav'].copy() if t - cmd['t'] <= 1.0 else np.zeros(3)   # nav2 速度平滑器（20 Hz、開迴路）用的是上一筆 GMPC 命令
         lim = np.array([6.25, 6.25, 25.51]) * DT
         cmd['sm'] = np.clip(cmd['sm'] + np.clip(nav0 - cmd['sm'], -lim, lim), [-0.2775, -0.2775, -1.1327], [0.2775, 0.2775, 1.1327])
+        if nv:                                                        # -nv：完整任務的規則——離牆、家具不到 30 cm 限速 0.12 m/s，到 70 cm 才回到 0.26（速度框＋參考速度，同 door_pass_ctrl.near_v 的用法）
+            import path_smooth as PWM
+            vb = float(PWM.v_cap(G.d(*est[0][:2])))
+            if i == 0:
+                nv0 = (np.asarray(ctl._cfg.u_min, float).copy(), np.asarray(ctl._cfg.u_max, float).copy(), float(ctl.v_nom))
+            lim_ = np.array([vb, vb, 9.0])
+            ctl._cfg.u_min, ctl._cfg.u_max, ctl.v_nom = np.maximum(nv0[0], -lim_), np.minimum(nv0[1], lim_), min(nv0[2], 0.95 * vb)
         ctl._control_step()
         w = Twist()
         w.linear.x, w.linear.y, w.angular.z = (float(z) for z in cmd['sm'])
@@ -599,7 +609,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -688,53 +698,61 @@ def _ver():
 VER = _ver()
 
 
-def _job(a):
+def parse(m0):
     """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）、-us（NAV_UNSTUCK 卡住解鎖）、-drop20（障礙清單間歇消失 2.0 s）、-loc20（定位偏 0.20 m）、-sha60／-shz0（Shield 的 alpha 6.0、靜止間距 d0 0 m）、-orc（理想的動靜判斷，看上限）、-ev（move_evidence 動靜判斷）、-sp（scan_peds 行人估計）、-pm（在走的人不給全域規劃看）、-dm45（CBF 行人邊界 0.45，原 0.38）。BENCH_BLIND=0 ⇒ 不模擬雷射盲區（12/25 中午以前的結果）。"""
+    import re
+    k, cbf, kw = m0, None, {}
+    for sfx, m in (('-nocbf', 'none'), ('-cbfdyn', 'dyn'), ('-cbfsta', 'sta')):
+        if sfx in k:
+            k, cbf = k.replace(sfx, ''), m
+    if '-us' in k:
+        k, kw['us'] = k.replace('-us', ''), True
+    if '-orc' in k:
+        k, kw['orc'] = k.replace('-orc', ''), True
+    if '-ev' in k:
+        k, kw['ev'] = k.replace('-ev', ''), True
+    if '-sp' in k:
+        k, kw['sp'] = k.replace('-sp', ''), True
+    m_ = re.search(r'-pp(T(\d+))?(V(\d+))?(K)?|-pc', k)             # -ppT30＝最多預測 3.0 s；V25＝只處理 0.25 m/s 以下的人；K＝現在到未來整段都擋
+    if m_:
+        k = k.replace(m_[0], '')
+        kw['pp'] = 1 if m_[0] == '-pc' else dict(tmax=int(m_[2]) / 10 if m_[2] else 5.0, vhi=int(m_[4]) / 100 if m_[4] else 9.0, cap=bool(m_[5]), tag=m_[0])
+    if '-pm' in k:
+        k, kw['pm'] = k.replace('-pm', ''), True
+    m_ = re.search(r'-dm(\d+)', k)
+    if m_:
+        k, kw['cbm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100.0
+    m_ = re.search(r'-psm(\d+)', k)
+    if m_:
+        k, kw['psm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100
+    if '-pst' in k:
+        k, kw['pst'] = k.replace('-pst', ''), True
+    for sfx, z in (('-pw', 'pw'), ('-nv', 'nv')):
+        if sfx in k:
+            k, kw[z] = k.replace(sfx, ''), True
+    if '-zv' in k:
+        k, kw['zv'] = k.replace('-zv', ''), True
+    for sfx, z in (('-flip', -1), ('-keep', 1)):
+        if sfx in k:
+            k, kw['flip'] = k.replace(sfx, ''), z
+    if '-vy0' in k:
+        k, kw['vy0'] = k.replace('-vy0', ''), True
+    m_ = re.search(r'-pk(\d)(\d\d)', k)
+    if m_:
+        k, kw['pk'] = k.replace(m_.group(0), ''), (float(m_.group(1)), float(m_.group(2)))
+    if '-nosh' in k:
+        k, kw['shield'] = k.replace('-nosh', ''), False
+    for key, sc in (('rob', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
+        m = re.search(rf'-{key}(\d+)', k)
+        if m:
+            k, kw[dict(shz='sh0').get(key, key)] = k.replace(m.group(0), ''), int(m.group(1)) / sc
+    return k, dict(cbf=cbf, **kw)
+
+
+def _job(a):
     try:
-        import re
-        k, cbf, kw = a[3], None, {}
-        for sfx, m in (('-nocbf', 'none'), ('-cbfdyn', 'dyn'), ('-cbfsta', 'sta')):
-            if sfx in k:
-                k, cbf = k.replace(sfx, ''), m
-        if '-us' in k:
-            k, kw['us'] = k.replace('-us', ''), True
-        if '-orc' in k:
-            k, kw['orc'] = k.replace('-orc', ''), True
-        if '-ev' in k:
-            k, kw['ev'] = k.replace('-ev', ''), True
-        if '-sp' in k:
-            k, kw['sp'] = k.replace('-sp', ''), True
-        m_ = re.search(r'-pp(T(\d+))?(V(\d+))?(K)?|-pc', k)             # -ppT30＝最多預測 3.0 s；V25＝只處理 0.25 m/s 以下的人；K＝現在到未來整段都擋
-        if m_:
-            k = k.replace(m_[0], '')
-            kw['pp'] = 1 if m_[0] == '-pc' else dict(tmax=int(m_[2]) / 10 if m_[2] else 5.0, vhi=int(m_[4]) / 100 if m_[4] else 9.0, cap=bool(m_[5]), tag=m_[0])
-        if '-pm' in k:
-            k, kw['pm'] = k.replace('-pm', ''), True
-        m_ = re.search(r'-dm(\d+)', k)
-        if m_:
-            k, kw['cbm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100.0
-        m_ = re.search(r'-psm(\d+)', k)
-        if m_:
-            k, kw['psm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100
-        if '-pst' in k:
-            k, kw['pst'] = k.replace('-pst', ''), True
-        if '-zv' in k:
-            k, kw['zv'] = k.replace('-zv', ''), True
-        for sfx, z in (('-flip', -1), ('-keep', 1)):
-            if sfx in k:
-                k, kw['flip'] = k.replace(sfx, ''), z
-        if '-vy0' in k:
-            k, kw['vy0'] = k.replace('-vy0', ''), True
-        m_ = re.search(r'-pk(\d)(\d\d)', k)
-        if m_:
-            k, kw['pk'] = k.replace(m_.group(0), ''), (float(m_.group(1)), float(m_.group(2)))
-        if '-nosh' in k:
-            k, kw['shield'] = k.replace('-nosh', ''), False
-        for key, sc in (('rob', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
-            m = re.search(rf'-{key}(\d+)', k)
-            if m:
-                k, kw[dict(shz='sh0').get(key, key)] = k.replace(m.group(0), ''), int(m.group(1)) / sc
-        return dict(ver=VER, req=a[3], blind=int(BLIND.any()), **run(a[0], a[1], a[2], k, cbf=cbf, **kw))
+        k, kw = parse(a[3])
+        return dict(ver=VER, req=a[3], blind=int(BLIND.any()), **run(a[0], a[1], a[2], k, **kw))
     except Exception as e:                                            # noqa: BLE001
         import traceback
         return dict(fam=a[0], name=a[1], seed=a[2], method=a[3], err=repr(e), tb=traceback.format_exc()[-600:])

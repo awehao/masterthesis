@@ -333,6 +333,7 @@ PICK_FOLLOW = os.environ.get('D2_PICK', '0') == '1'                 # 穿門後�
 DONE_Y_MIN = float(os.environ.get('PASS_DONE_Y_MIN', '0.3'))         # 場景專用：門口在 y＝0、客廳側 y＞0
 KEYS = ('env', 'base', 'self', 'shell_bar')
 PASS_POOL = os.environ.get('PASS_POOL', '0') == '1'
+TAIL_RETRY = int(os.environ.get('PASS_TAIL_RETRY', '0'))              # 12/25（預設關）：候選動作的停止尾段不過（例 Isaac 372：上臂離抽屜面板 4.9 mm，門檻 5 mm）⇒ 先煞再重算，連續這麼多拍（50 ms）都不過才停；0＝原行為（一拍不過就整趟停）
 POOL_TIMEOUT_S = 0.5
 
 
@@ -813,8 +814,26 @@ class DoorPassCtrl:
                 if bad is not None:
                     if rec is not None:
                         rec.clear()
-                    self._stop('candidate_tail_rejected', **bad)
+                    brk_ = None
+                    if TAIL_RETRY > 0 and getattr(self, '_rej_run', 0) < TAIL_RETRY:   # 先照停法煞一拍（同樣核過整段尾巴才送），下一拍再重算
+                        da_ = np.r_[B.A_BASE, np.full(6, C0.A_ARM)] * self.cfg.dt
+                        brk_ = self.u_last + np.clip(-self.u_last, -da_, da_)
+                        bad2, n2 = self._sweep(q, brk_, 1, 0, u_from, rec)
+                        self.sweep_log.append((round(self.t, 3), 'brake', n2, None if bad2 is None else bad2.get('why')))
+                        if bad2 is not None:
+                            if rec is not None:
+                                rec.clear()
+                            brk_ = None
+                    if brk_ is None:
+                        self._stop('candidate_tail_rejected', **bad)
+                    else:
+                        self._rej_run = getattr(self, '_rej_run', 0) + 1
+                        self.n_rej = getattr(self, 'n_rej', 0) + 1
+                        if self._rej_run == 1:
+                            self._ev('tail_retry', phase=self.phase, n_total=self.n_rej, **bad)
+                        self.u_last = brk_
                 else:
+                    self._rej_run = 0
                     self.u_last = cand
             if self.stop is not None or self.done:
                 da = np.r_[B.A_BASE, np.full(6, C0.A_ARM)] * self.cfg.dt

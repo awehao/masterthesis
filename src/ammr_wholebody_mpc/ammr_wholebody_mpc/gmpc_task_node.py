@@ -194,7 +194,9 @@ class GMPCTaskNode(GMPCNode):
         self._t_halt_obs = os.environ.get('HALT_OBS', '0') == '1'
         # 12/25 PATH_SMOOTH=σ（m；預設 0＝不用）：全域路徑先磨平再給控制器（evaluation/path_smooth.py）；規劃器在 5 cm 格子上找的路是折線，車子照著走會左右晃。
         #   磨平後離地圖障礙與看得到的東西不能比原本近，做不到的那一小段退回原路徑。PATH_SMOOTH_START=1：路徑從車子現在的位置開始（原：從所在格子的中心）。
+        # 12/25 晚 PATH_WIDE=1（預設關；要跟 PATH_SMOOTH 一起用）：磨平後再把線往空的地方靠——任務裡離牆、家具太近會限速，在原路線左右 40 cm 內找照這個限速走起來最快的線（離最近的東西不到 0.8 m 處不准更近）。
         self._t_psm, self._t_hits, self._t_psm_n = float(os.environ.get('PATH_SMOOTH', '0') or 0), None, 0
+        self._t_pw, self._t_walk = os.environ.get('PATH_WIDE', '0') == '1', None
         if self._t_psm > 0:
             import sys as _sys
             from pathlib import Path as _P
@@ -498,8 +500,15 @@ class GMPCTaskNode(GMPCNode):
         P = np.array([[p_.pose.position.x, p_.pose.position.y] for p_ in msg.poses], float)
         h_ = getattr(self._t_sp, 'hits', None) if self._t_sp is not None else (self._t_hits() if self._t_hits is not None else None)
         st_ = self._lookup_robot_pose() if self._t_psm_start else None
-        Q, a_ = self._t_psmod.smooth_path(P, self._t_psm, self._t_psmod.clear_fn(self._t_psm_map(), h_), start=None if st_ is None else np.asarray(st_[:2], float))
-        if a_ <= 0.0:
+        w_, f_ = 0.0, None
+        if self._t_pw:                                                # 行人「車子走到那裡時會在的位置」：磨平、挪線都不准更靠近
+            G_ = self._t_sp.G if self._t_sp is not None else (self._t_walk() if self._t_walk is not None else None)
+            f_ = self._t_psmod.ahead_pts(G_, P[0] if st_ is None else st_[:2])
+        Q, a_ = self._t_psmod.smooth_path(P, self._t_psm, self._t_psmod.clear_fn(self._t_psm_map(), h_), start=None if st_ is None else np.asarray(st_[:2], float), ahead=f_)
+        if self._t_pw:
+            hh_ = f_ if h_ is None or not len(h_) else (h_ if f_ is None else np.r_[np.asarray(h_, float), f_])
+            Q, w_ = self._t_psmod.widen_path(Q, self._t_psmod.clear_fn(self._t_psm_map()), self._t_psmod.clear_fn(self._t_psm_map(), hh_))
+        if a_ <= 0.0 and w_ <= 0.0:
             return msg
         out = type(msg)()
         out.header = msg.header
@@ -513,7 +522,7 @@ class GMPCTaskNode(GMPCNode):
         out.poses = L_ + [msg.poses[-1]]
         self._t_psm_n += 1
         if self._t_psm_n in (1, 10, 100):
-            self.get_logger().info(f'PATH_SMOOTH #{self._t_psm_n}：{len(P)} → {len(Q)} 點，最大移動 {float(np.sqrt(((Q[:, None] - P[None]) ** 2).sum(2)).min(1).max()):.3f} m，磨平比例 {a_:.2f}，掃描點 {0 if h_ is None else len(h_)}')
+            self.get_logger().info(f'PATH_SMOOTH #{self._t_psm_n}：{len(P)} → {len(Q)} 點，最大移動 {float(np.sqrt(((Q[:, None] - P[None]) ** 2).sum(2)).min(1).max()):.3f} m，磨平比例 {a_:.2f}{f"，往空處挪 {w_:.2f} m" if self._t_pw else ""}，掃描點 {0 if h_ is None else len(h_)}')
         return out
 
     def _plan_cb(self, msg):

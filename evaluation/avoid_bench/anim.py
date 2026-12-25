@@ -17,17 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 def job(a):
     mod, fam, name, seed, m = a
     L = importlib.import_module(mod)
-    import re
-    k, kw = m, {}
-    for sfx, v in (('-nocbf', 'none'), ('-cbfdyn', 'dyn'), ('-cbfsta', 'sta')):
-        if sfx in k:
-            k, kw['cbf'] = k.replace(sfx, ''), v
-    if '-nosh' in k:
-        k, kw['shield'] = k.replace('-nosh', ''), False
-    for key, nm, sc in (('rob', 'rob', 100), ('sha', 'sha', 10), ('shz', 'sh0', 100), ('drop', 'drop', 10), ('loc', 'loc', 100)):
-        q = re.search(rf'-{key}(\d+)', k)
-        if q:
-            k, kw[nm] = k.replace(q.group(0), ''), int(q.group(1)) / sc
+    k, kw = L.parse(m)                                                # 方法名的寫法同對照台（含 -sha60、-pp、-psm40、-zv …）
     o, H, _, _ = L.run(fam, name, seed, k, trace=True, **kw)
     return o, H
 
