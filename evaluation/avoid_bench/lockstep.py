@@ -593,7 +593,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                 if i == 0 or GB_ is None:
                     GB_, gb_p, gb_t = GBM.GapBlock(), None, 0.0
                 pw_ = [k_.x[:2] for k_ in (L.peds if spx is None else spx).G if float(np.hypot(*k_.x[2:4])) >= 0.08]
-                GB_.update(t, est[0], goal, gb_p, gb_t, GBM.static_pts(est[0], rg, AMIN, AINC, pw_), pw_)
+                GB_.update(t, est[0], goal, gb_p, gb_t, GBM.static_pts(est[0], rg, AMIN, AINC, pw_, blind=BLIND), pw_)
                 rp = GB_.apply(est[0], rp, AMIN, AINC, BLIND)
             PL.update(est[0], rp)
             if tp:

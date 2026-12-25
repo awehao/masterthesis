@@ -94,10 +94,13 @@ class GapBlock:
         return out
 
 
-def static_pts(q, rg, amin, ainc, peds=(), rmax=3.0):
-    """掃描裡的靜物點（地圖座標）：拿掉在走的人 0.45 m 內的點。"""
+def static_pts(q, rg, amin, ainc, peds=(), rmax=3.0, blind=None):
+    """掃描裡的靜物點（地圖座標）：拿掉在走的人 0.45 m 內的點、被車上立柱擋住的光束（blind）。"""
     rg = np.asarray(rg, float)
-    i = np.nonzero(np.isfinite(rg) & (rg < rmax))[0]
+    ok = np.isfinite(rg) & (rg > 0.12) & (rg < rmax)
+    if blind is not None:
+        ok &= ~np.asarray(blind, bool)
+    i = np.nonzero(ok)[0]
     b = q[2] + amin + ainc * i
     X = np.c_[q[0] + rg[i] * np.cos(b), q[1] + rg[i] * np.sin(b)]
     for p in peds:
