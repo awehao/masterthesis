@@ -156,7 +156,28 @@ def front_dev():
     return '\n'.join(o)
 
 
-G = dict(front_dev=front_dev, nwk=nwk, gz_theta=gz_theta, tp_dev=tp_dev, rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
+def isaac_ab():
+    """完整任務 Isaac：原本對新版（兩個格局合起來一張表，再各列一行）。"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'b_weight'))
+    import isaac_cmp as IC
+    import numpy as np
+    C = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '後續研究', 'C_順暢與成功率')
+    fs = [(n, os.path.join(C, d, 'isaac.jsonl')) for n, d in (('A', 'isaac_1225'), ('B', 'isaac_1226_格局B'))]
+    fs = [(n, f) for n, f in fs if os.path.exists(f) and '"group": "C16",' in open(f).read()]
+    o = [IC.md([f for _, f in fs])]
+    if len(fs) > 1:
+        o += ['', '分開看：', '', '| 格局 | 原本成功 | 新版成功 | 到關好門 s | 離行人最近 m |', '|---|---|---|---|---|']
+        for n, f in fs:
+            G, _ = IC.load([f])
+            A, B = G['O'], G['C16']
+            ks = [k for k in A if k in B]
+            kk = [k for k in ks if IC.ok(A[k]) and IC.ok(B[k])]
+            m = lambda V, q: np.mean([V[k][q] for k in kk])          # noqa: E731
+            o.append('| %s | %d／%d | %d／%d | %.1f → %.1f | %.2f → %.2f |' % (n, sum(IC.ok(A[k]) for k in ks), len(ks), sum(IC.ok(B[k]) for k in ks), len(ks), m(A, 'T'), m(B, 'T'), m(A, 'clr'), m(B, 'clr')) if kk else '| %s | — | — | — | — |' % n)
+    return '\n'.join(o)
+
+
+G = dict(isaac_ab=isaac_ab, front_dev=front_dev, nwk=nwk, gz_theta=gz_theta, tp_dev=tp_dev, rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
          need=lambda: sec('need', 0), drop=lambda: sec('drop', 0), pred_house=lambda: predpart(0, 0), pred_old_house=lambda: predpart(0, 1), pred_n1=lambda: predpart(1, 0), pred_old_n1=lambda: predpart(1, 1), flip=lambda: sec('flip'))
 if __name__ == '__main__':
     t = open(sys.argv[1], encoding='utf-8').read()
