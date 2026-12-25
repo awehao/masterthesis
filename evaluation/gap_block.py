@@ -15,6 +15,7 @@ import os
 import numpy as np
 
 _f = lambda k, d: float(os.environ.get(k, d))                         # noqa: E731
+FAR, T_CLR = 3.2, 5.0                                                 # 補給沒回來的光束的距離（m，同 plan_scan）、撤掉牆之後補幾秒（代價圖每秒更新一次）
 
 
 class GapBlock:
@@ -26,18 +27,26 @@ class GapBlock:
         self.D_PED, self.FAIL, self.NMAX = _f('GB_DPED', '2.0'), _f('GB_FAIL', '4.0'), 4
         self.T2, self.R2 = _f('GB_T2', '20.0'), _f('GB_R2', '1.0')    # 這麼久都沒離開這個範圍：不管旁邊有沒有人在走，都算卡住（在縫口慢慢來回）
         self.hist, self.walls, self.goal, self.t_off, self.log = [], [], None, -1e9, []
+        self.old, self.t_old, self.t_now = [], -1e9, 0.0              # 剛撤掉的牆（撤掉後 T_CLR 秒內要讓地圖清得掉）
+
+    def _drop(self, t):
+        if self.walls:
+            self.old, self.t_old = self.walls, t
+        self.walls = []
 
     def update(self, t, q, goal, path, t_path, pts, peds=()):
         """q：車的位姿；path：規劃器最近一次給的路徑（n×2）、t_path 是收到的時間；pts：看得到的靜物點（地圖座標）；peds：在走的人 [(x, y)]。畫了新的牆回 True。"""
-        q, goal = np.asarray(q[:2], float), np.asarray(goal[:2], float)
+        q, goal, self.t_now = np.asarray(q[:2], float), np.asarray(goal[:2], float), t
         if self.goal is None or float(np.hypot(*(goal - self.goal))) > 0.3:
-            self.goal, self.hist, self.walls, self.t_off = goal.copy(), [], [], -1e9
+            self._drop(t)
+            self.goal, self.hist, self.t_off = goal.copy(), [], -1e9
         self.hist = [h for h in self.hist if t - h[0] <= self.T2 + 1.0] + [(t, q[0], q[1])]
         if path is None or len(path) < 2:
             return False
         if self.walls and t - t_path > self.FAIL:                     # 擋了之後沒有別的路 ⇒ 撤掉，照原本的
             self.log.append(dict(t=round(t, 2), what='gap_unblock', why='no_path'))
-            self.walls, self.t_off = [], t + 60.0
+            self._drop(t)
+            self.t_off = t + 60.0
             return False
         H = np.array(self.hist)
         if t < self.t_off or len(self.walls) >= self.NMAX or t - H[0, 0] < self.T or float(np.hypot(*(goal - q))) < self.D_GOAL:
@@ -90,11 +99,16 @@ class GapBlock:
 
     def apply(self, q, rg, amin, ainc, blind=None):
         """把牆畫進掃描（給規劃器看的那一份）。"""
-        if not self.walls:
+        old = self.old if self.old and self.t_now - self.t_old <= T_CLR else []
+        if not self.walls and not old:
             return rg
         out, n = np.asarray(rg, float).copy(), len(rg)
         b = q[2] + amin + ainc * np.arange(n)
-        for c in np.vstack(self.walls) - np.asarray(q[:2], float):
+        for c in (np.vstack(old) - np.asarray(q[:2], float)) if old else ():   # 剛撤掉的牆：Nav2 對沒回來的光束不清地圖 ⇒ 補成 FAR（比標記上限 2.5 遠、夠把 3 m 內的舊標記清掉），不然牆會一直留著
+            D = float(np.hypot(*c))
+            e = (b - math.atan2(c[1], c[0]) + math.pi) % (2 * math.pi) - math.pi
+            out[(np.abs(e) <= math.asin(min(1.0, (self.R_W + 0.06) / max(D, 1e-6)))) & ~np.isfinite(out)] = FAR
+        for c in (np.vstack(self.walls) - np.asarray(q[:2], float)) if self.walls else ():
             D = float(np.hypot(*c))
             if D < self.R_W + 0.30:                                   # 已經在車腳下：不畫
                 continue
