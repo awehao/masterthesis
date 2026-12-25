@@ -43,7 +43,7 @@ RL4_ON = os.environ.get('RL4', '0') == '1'                             # 12/18 r
 _RL4 = None
 if RL_ON:
     ONCE = True
-GROUPS = ('drive', 'reach', 'carry', 'reach_cyl', 'reach_marker', 'carry_cyl', 'carry_marker')   # 12/20 依物品分組（可選；沒給就同 reach／carry＝原行為）
+GROUPS = ('drive', 'reach', 'carry', 'reach_cyl', 'reach_marker', 'carry_cyl', 'carry_marker', 'lift_cyl', 'lift_marker')   # 12/20 依物品分組（可選；沒給就同 reach／carry＝原行為）
 
 
 def parse_policy(s):
@@ -90,7 +90,9 @@ class _Sched:
 
     def __call__(self):
         g = group_of(CTX.get('mode'), CTX.get('phase'))
-        if g in ('reach', 'carry') and ('%s_%s' % (g, CTX.get('obj'))) in self.P:   # 12/20 依物品分組：圓柱與抽屜內的筆分開設（高 ka 讓筆接近不到位）
+        if g == 'reach' and CTX.get('phase') in ('LIFT', 'VERIFY') and ('lift_%s' % CTX.get('obj')) in self.P:   # 12/25 夜：抬起另設（可選；沒給＝同 reach_*）。筆的伸手段 ka 5 會讓底盤飄 2.5 cm、手差停在 5 mm 門檻邊（a14_C14_s1 失敗），抬起段 ka 5 則較平順
+            g = 'lift_%s' % CTX.get('obj')
+        elif g in ('reach', 'carry') and ('%s_%s' % (g, CTX.get('obj'))) in self.P:   # 12/20 依物品分組：圓柱與抽屜內的筆分開設（高 ka 讓筆接近不到位）
             g = '%s_%s' % (g, CTX.get('obj'))
         tg = self.target(g)
         if self.cur is None:
