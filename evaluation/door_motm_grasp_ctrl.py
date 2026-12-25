@@ -398,6 +398,8 @@ class MovingGraspCtrl:
         """導航前端本拍輸入（相對擷取當時機器人位姿）→ 世界參考視窗、障礙物、速度下限；過期 ⇒ 在預測位姿保持（零速度）。"""
         N = XO.N
         ni = getattr(self, 'nav_in', None)
+        if ni is not None and not ni.get('stale') and ni.get('walk') is not None:   # 12/25 YS_PEDS=scan：導航前端送來的行人估計（機器人座標）⇒ 給會車層（yield_apply）；沒這欄＝原行為
+            self._walk_in = (float(self.t), [float(x_) for x_ in q[:3]], ni['walk'])
         if ni is not None and not ni.get('stale') and ni.get('halted'):   # 導航到點／無計畫：障礙物照原規則持續提供；參考由任務端（收斂到抓取底盤位姿或原地）
             c0, s0 = math.cos(q[2]), math.sin(q[2]); obs_h = []
             for o_ in ni.get('obs', []):

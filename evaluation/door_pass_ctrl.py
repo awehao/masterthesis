@@ -360,10 +360,30 @@ def yield_apply(ctrl, qp, X, obs, xi=None, manip=False):
         else:
             ys = ctrl._ys = YS.YieldSide()
     ys.ref_dt = DT
+    w_in = getattr(ctrl, '_walk_in', None)
+    if w_in is not None and hasattr(ys, 'peds'):                    # 12/25 YS_PEDS=scan：會車層改用導航前端送來的行人估計（scan_peds）；CBF 用的 obs 不變
+        if not hasattr(ys.peds, 'feed'):
+            import scan_peds as _SP
+            ys.peds = _SP.ExtPeds()
+        ys.peds.feed(*w_in)
+        ctrl._walk_in = None
+        obs = ys.peds.static(obs)
     c_, s_ = math.cos(float(qp[2])), math.sin(float(qp[2])); u_ = np.asarray(ctrl.u_prev[:2], float)
     n0 = len(ys.log)
     ys.manip = bool(manip)                                          # 抓取／操作中：預測選動作只可減速（s195d：加速 1.2 倍超過移動中抓取限速 ⇒ W-GMPC 底盤後處理改命令 ⇒ 停）
-    info = ys.apply(float(ctrl.t), np.asarray(qp[:3], float), np.array([c_ * u_[0] - s_ * u_[1], s_ * u_[0] + c_ * u_[1]]), X, obs, NPH * PHYS)
+    a_ = (float(ctrl.t), np.asarray(qp[:3], float), np.array([c_ * u_[0] - s_ * u_[1], s_ * u_[0] + c_ * u_[1]]), X, obs, NPH * PHYS)
+    if os.environ.get('YS_METHOD'):                                 # 替代做法出例外 ⇒ 這拍參考還原、重設、記事件；CBF 照常擋（不讓控制器跟著掛掉）
+        X0_ = [np.array(k_, float) for k_ in X]
+        try:
+            info = ys.apply(*a_)
+        except Exception as ex_:
+            for k_, x0_ in zip(X, X0_):
+                k_[...] = x0_
+            ys.reset() if hasattr(ys, 'reset') else None
+            ctrl._ev('yield_method_error', err=repr(ex_)[:200])
+            info = None
+    else:
+        info = ys.apply(*a_)
     for e_ in ys.log[n0:]:
         e_ = dict(e_); w_ = e_.pop('what'); e_['t_ys'] = e_.pop('t', None)   # 控制器 _ev 自帶 t（s93d：重複關鍵字 ⇒ 工作程序例外）
         ctrl._ev(w_, **e_)

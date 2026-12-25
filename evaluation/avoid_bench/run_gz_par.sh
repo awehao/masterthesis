@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # 避障比較的 Gazebo 批次（12/25）：同 run_n2_batch.sh 的條件與正式路線，多車道平行（車道隔離照 run_n1_par.sh）。
 # 用法：run_gz_par.sh <批次名> <布局,...> <種子起> <種子迄> <組別,...> [車道數=3]      組別的環境變數見 gz_cfg.txt
+# FASTDDS_BUILTIN_TRANSPORTS=UDPv4：共用記憶體傳輸的資料埠（7000 起）是整台機器共用的，多車道會互搶而丟訊息（12/25 avgz1：7 次啟動失敗 6 次；11/27 n1hardpilot 同型）。
+# GZ_IP=127.0.0.1：gz 的多播走五張網卡，多車道會塞爆 UDP 緩衝，物件生成服務逾時 ⇒ 啟動失敗；只走本機後 100 趟重試 6 次。
 # 結果：results/<批次>/<布局>_crossing_k<種子>_<組別>.csv；停止：touch results/<批次>/stop
 cd "$(dirname "$0")/../.."
 WS=$PWD
@@ -32,7 +34,7 @@ run_case() {   # $1 車道 $2 布局 $3 種子 $4 組別
   [ -s "$R/${LY}_crossing_k${K}_${CF}.csv" ] && return 0                         # 接續：已有結果就跳過
   for TRY in 1 2 3; do
     OUT=$L/${LY}_crossing_k${K}_${CF}_t${TRY}.out
-    setsid env ROS_DOMAIN_ID=$((70 + LN)) GZ_PARTITION=avlane${LN} PAR_SAFE=1 PAR_ID=$((10 + LN)) \
+    setsid env ROS_DOMAIN_ID=$((70 + LN)) GZ_PARTITION=avlane${LN} FASTDDS_BUILTIN_TRANSPORTS=UDPv4 GZ_IP=127.0.0.1 PAR_SAFE=1 PAR_ID=$((10 + LN)) \
       POSES_CSV=$WS/evaluation/results/n1_poses_${LY}.csv BIGARENA=1 SCENE=$LY TRAJ=bigarena_traffic GUI=0 SEED_FIRST=$K \
       SHIELD=1 GUARD=1 NAV_VMAX=0.26 AMMR_OBSTACLE_MODE=scheduled AMMR_TRAJ_FILE=$F \
       HEADING=1 GMPC_TASK=1 NAV_YIELD=1 D2_YIELD_SIDE=1 YS_PRED=1 M8_MAP=$LY $(cfg_env "$CF") \

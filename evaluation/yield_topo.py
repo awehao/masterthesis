@@ -225,7 +225,7 @@ class Ctx:
         cl = _clear_grid(self.W)
         nS = len(self.P)
         near = (np.abs(self.l) <= 0.026)[None, :] | ((np.abs(self.l - self.l0) <= 0.051)[None, :] & (np.abs(np.arange(nS) - self.i0) < 6)[:, None])   # 名目路徑本身與目前位置附近照導航
-        c = W_L * DTP * np.abs(self.l)[None, :] + 0.0 * cl
+        c = np.repeat(W_L * DTP * np.abs(self.l)[None, :], nS, 0)
         c = c + DTP * 1.5 * np.clip((0.55 - cl) / 0.15, 0.0, 1.0)     # 離牆 0.55 m 內漸增（CBF 對牆的邊界在 0.43 m，參考不要去頂它）
         c[(cl < YS.R_BASE + YS.WALL_PAD) & ~near] = 1e3
         if len(self.stat):

@@ -34,7 +34,8 @@ void raycast(const float *dist, int H, int W, double res, double ox, double oy, 
 void mark(unsigned char *M, int H, int W, double res, double ox, double oy, double x, double y, double yaw,
           int n, double amin, double ainc, const double *rg, double clr_max, double mark_max) {
   for (int i = 0; i < n; i++) {                                     // 先清
-    double a = yaw + amin + i * ainc, cx = cos(a), sx = sin(a), e = isfinite(rg[i]) && rg[i] < clr_max ? rg[i] - 0.5 * res : clr_max;
+    if (!isfinite(rg[i])) continue;                                 // 無回波（含車體柱子的盲區）不清：同 Nav2 ObstacleLayer（inf_is_valid 預設 false）
+    double a = yaw + amin + i * ainc, cx = cos(a), sx = sin(a), e = rg[i] < clr_max ? rg[i] - 0.5 * res : clr_max;
     for (double t = 0; t < e; t += 0.5 * res) {
       int c = (int)floor((x + t * cx - ox) / res), r = (int)floor((y + t * sx - oy) / res);
       if (r >= 0 && r < H && c >= 0 && c < W) M[IDX(r, c)] = 0;

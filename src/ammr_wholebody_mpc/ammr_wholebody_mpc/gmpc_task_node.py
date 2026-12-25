@@ -101,6 +101,43 @@ class GMPCTaskNode(GMPCNode):
             self._t_ys_n = 0
             self.get_logger().info(f'gmpc_task_node: NAV_YIELD 會車層 {"啟用" if self._t_ys else "未啟用（D2_YIELD_SIDE≠1）"}，eval={_ev}，M8_MAP={os.environ.get("M8_MAP")}')
 
+        # 12/25 行人估計（evaluation/scan_peds.py；YS_PEDS=scan 才作用，預設關）：直接看 /scan 的輪廓邊緣，只給會車層用（追蹤器、CBF、Shield、規劃器都不變）。
+        #   純導航（NAV_YIELD=1＋YS_METHOD）：換掉會車層自己的行人估計。住宅任務（前端模式）：隨 /task/nav_solve_in 多送一欄 walk，給全身控制器的會車層。
+        self._t_sp = self._t_sp_scan = None
+        if os.environ.get('YS_PEDS') == 'scan':
+            import sys as _sys
+            from pathlib import Path as _P
+            _ev = os.environ.get('YS_EVAL_DIR') or str(_P(__file__).resolve().parents[6] / 'evaluation')
+            if _ev not in _sys.path:
+                _sys.path.insert(0, _ev)
+            import scan_peds as _SP
+            from sensor_msgs.msg import LaserScan as _LS
+            from rclpy.qos import qos_profile_sensor_data as _QS
+            self._t_sp = _SP.ScanPeds()
+            self.create_subscription(_LS, os.environ.get('YS_PEDS_SCAN', '/scan'), lambda m: setattr(self, '_t_sp_scan', m), _QS)
+            if self._t_ys is not None and hasattr(self._t_ys, 'peds'):
+                self._t_ys.peds = self._t_sp
+            self.get_logger().info(f'gmpc_task_node: YS_PEDS=scan（{"會車層直接用" if self._t_ys is not None and hasattr(self._t_ys, "peds") else "隨 nav_solve_in 送出"}）')
+
+        def _sp_tick():
+            """處理最新一筆掃描（取掃描時刻的雷射位姿；還查不到就用最新的）。"""
+            m, self._t_sp_scan = self._t_sp_scan, None
+            if m is None:
+                return
+            for st in (rclpy.time.Time.from_msg(m.header.stamp), rclpy.time.Time()):
+                try:
+                    tr = self.tf_buffer.lookup_transform('map', m.header.frame_id, st)
+                    break
+                except Exception:                                     # noqa: BLE001
+                    tr = None
+            if tr is None:
+                return
+            o_ = tr.transform.rotation
+            self._t_sp.scan(m.header.stamp.sec + m.header.stamp.nanosec * 1e-9,
+                            (tr.transform.translation.x, tr.transform.translation.y, math.atan2(2 * (o_.w * o_.z + o_.x * o_.y), 1 - 2 * (o_.y ** 2 + o_.z ** 2))),
+                            np.asarray(m.ranges, float), float(m.angle_min), float(m.angle_increment))
+        self._t_sp_tick = _sp_tick
+
         def _yield(X_now, X_ref_win, xi_ref_win, obstacles):
             ys = self._t_ys
             if ys is None or obstacles is None:
@@ -111,6 +148,9 @@ class GMPCTaskNode(GMPCNode):
             ys.ref_dt = float(self._cfg.dt)
             X_ = [np.asarray(x, float).copy() for x in X_ref_win]
             n0 = len(ys.log)
+            if self._t_sp is not None:
+                self._t_sp_tick()
+                obstacles = self._t_sp.static(obstacles)              # 沒被認定在走的「移動點」⇒ 會車層當靜物；只改給會車層的這份
             kw_ = {}
             if self._t_ys_path is not None and self.latest_path is not None:
                 if self._t_ys_path[0] is not self.latest_path:
@@ -260,6 +300,13 @@ class GMPCTaskNode(GMPCNode):
                         float(o_.get('margin', float('nan'))), 1.0 if o_.get('static', False) else 0.0])
         self._t_n_in += 1
         msg = dict(t=self._t_now(), seq=self._t_n_in, frame='robot_at_t', N=len(X_ref) - 1, X_rel=rel, xi_ref=np.asarray(xi_ref, float).reshape(-1).tolist(), obs=obs, u_min0=float(self._cfg.u_min[0]), halted=halted)
+        if getattr(self, '_t_sp', None) is not None and self._t_ys is None:   # YS_PEDS=scan（住宅任務）：行人估計隨前端訊息送
+            try:
+                self._t_sp_tick()
+                self._t_sp.step(msg['t'], X_now[:2, 2])
+                msg['walk'] = self._t_sp.pack((float(X_now[0, 2]), float(X_now[1, 2]), math.atan2(sth, cth)))
+            except Exception as e_:                                   # noqa: BLE001
+                self.get_logger().warn(f'YS_PEDS 例外（本拍不送）：{e_!r}')
         if self._t_n_in % 20 == 1:                                    # 導航求解設定（CBF、權重、限制）：單一控制器以同一組設定求解
             import dataclasses as _dc
             msg['cfg'] = {f.name: (np.asarray(getattr(self._cfg, f.name)).tolist() if isinstance(getattr(self._cfg, f.name), np.ndarray) else getattr(self._cfg, f.name)) for f in _dc.fields(self._cfg)

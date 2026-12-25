@@ -70,6 +70,8 @@ _u = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte))       # noqa: E7
 _D, _I = ctypes.c_double, ctypes.c_int
 DT, R_ROB, NB = 0.05, 0.30, 360
 AMIN, AINC, RMAX = -3.14159, 2 * 3.14159 / 359, 10.0
+_brg = np.degrees(AMIN + AINC * np.arange(NB)) % 360.0                # 車體柱子擋住的四個方向（scan_relay 同一式子：45／135／225／315° 各 ±10°，80 條光束＝無回波）
+BLIND = np.any([np.minimum((_brg - c) % 360.0, 360.0 - (_brg - c) % 360.0) <= 10.0 for c in (45.0, 135.0, 225.0, 315.0)], axis=0) if os.environ.get('BENCH_BLIND', '1') == '1' else np.zeros(NB, bool)
 MAPS = os.path.join(WS, 'src', 'ammr_bringup', 'maps')
 
 
@@ -202,6 +204,9 @@ class Planner:
     def update(self, pose, rg):
         G = self.G
         LIB.mark(_u(self.M), G.H, G.W, _D(G.res), _D(G.ox), _D(G.oy), _D(pose[0]), _D(pose[1]), _D(pose[2]), NB, _D(AMIN), _D(AINC), _d(rg), _D(3.0), _D(2.5))
+        r0, c0, n = int((pose[1] - G.oy) / G.res), int((pose[0] - G.ox) / G.res), int(math.ceil(0.34 / G.res))   # Nav2 的 footprint_clearing：車體範圍內的標記清掉
+        rr, cc = np.ogrid[max(r0 - n, 0):r0 + n + 1, max(c0 - n, 0):c0 + n + 1]
+        self.M[max(r0 - n, 0):r0 + n + 1, max(c0 - n, 0):c0 + n + 1][((rr[:G.H - max(r0 - n, 0)] - r0) ** 2 + (cc[:, :G.W - max(c0 - n, 0)] - c0) ** 2) * G.res ** 2 <= 0.34 ** 2] = 0
         d = distance_transform_edt(~((G.occ | self.M).astype(bool))) * G.res
         c = np.where(d <= self.rob, 253.0, np.where(d <= self.infl, 252.0 * np.exp(-self.scale * (d - self.rob)), 0.0))
         self.cost = np.ascontiguousarray(np.where(d < 1e-6, 254, c).astype(np.uint8))
@@ -256,6 +261,9 @@ class Tap:
     def __init__(self, L, node, nopath):
         self.L, self.node, self.nopath, self.ms, self.act = L, node, nopath, [], 0
         self.ref_dt = 0.05
+        self.truth = None                                             # -orc：理想的動靜判斷（只留真的行人；看上限用）
+        self.ev, self.evms = None, []                                 # -ev：move_evidence（雷射看過是空的）
+        self.sp = False                                               # -sp：scan_peds（看雷射輪廓邊緣的行人估計）
 
     @property
     def log(self):
@@ -267,7 +275,14 @@ class Tap:
         if not isinstance(self.L, YS.YieldSide):
             P = self.node.latest_path
             kw['path'] = None if (P is None or self.nopath) else np.array([[p.pose.position.x, p.pose.position.y] for p in P.poses])
+        if self.truth is not None and obs is not None:
+            C = [(f(Bus.t)[0], max(a, b)) for _, a, b, f in self.truth]
+            obs = [o if o.get('static') or any(float(np.hypot(o['x'] - c[0], o['y'] - c[1])) < r + 0.25 for c, r in C) else {**o, 'static': True, 'vx': 0.0, 'vy': 0.0} for o in obs]
         w = time.perf_counter()
+        if self.ev is not None:
+            obs = self.ev.tag(Bus.t, obs)
+        if self.sp:
+            obs = self.L.peds.static(obs)
         i = self.L.apply(t, q, v, X, obs, dt, **kw)
         self.ms.append(1e3 * (time.perf_counter() - w))
         self.act += i is not None
@@ -279,7 +294,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
@@ -288,7 +303,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                       scan_safety_shield=dict(wheel_rows=True, wheel_dt=0.045, final_cmd_topic='/cmd_vel', cmd_out_topic='/cmd_vel_smoothed', **({'alpha': sha} if sha else {}), **({'d0': sh0} if sh0 >= 0 else {})),
                       wheel_limit_guard=dict(v_xy_max=vmax, assume_stopped_at_start=True))
     CBF_OFF[0] = cbf or None
-    nav = {**gp, **NAVP, 'static_cbf_safe_margin': sm, **({'vx_max': vmax, 'vy_max': vmax, 'v_nominal': min(0.26, vmax)} if vmax else {})}
+    nav = {**gp, **NAVP, 'static_cbf_safe_margin': sm, 'cbf_safe_margin': cbm, **({'vx_max': vmax, 'vy_max': vmax, 'v_nominal': min(0.26, vmax)} if vmax else {})}
     Bus.params['gmpc_node'] = Bus.params['gmpc_controller'] = nav
     th0 = S['th'] if S['th'] is not None else 0.0
     q = np.array([S['start'][0], S['start'][1], th0], float)
@@ -319,6 +334,21 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     L = make_layer(kind, G, S['map'] is not None)
     tap = Tap(L, ctl, kind.endswith(':np')) if L is not None else None
     ctl._t_ys = tap
+    if orc and tap is not None:
+        tap.truth = S['mov']
+    if sp and tap is not None:
+        import scan_peds as SP
+        L.peds, tap.sp = SP.ScanPeds(), True
+        if isinstance(L, YS.YieldSide):                               # old_kf 逐條用 trk（scan_peds 的 trk 含靜物）⇒ 只給在走的人
+            class _V:
+                sp_ = L.peds
+                trk = property(lambda self: self.sp_.G)
+                G = property(lambda self: self.sp_.G)
+                scan, step, static = (lambda self, *a: self.sp_.scan(*a)), (lambda self, *a: self.sp_.step(*a)), (lambda self, o: self.sp_.static(o))
+            L.peds = _V()
+    if ev and tap is not None:
+        import move_evidence as ME
+        tap.ev = ME.Evidence()
     cmd = dict(nav=np.zeros(3), out=np.zeros(3), sm=np.zeros(3), t=-9.0, solve=[], sh=0, shn=0)
     tw = lambda m: np.array([m.linear.x, m.linear.y, m.angular.z])    # noqa: E731
     Bus.taps['/cmd_vel_nav'] = lambda m: cmd.update(nav=tw(m), t=Bus.t)
@@ -326,6 +356,11 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     Bus.taps['/gmpc/solve_time_ms'] = lambda m: cmd['solve'].append(m.data)
     Bus.taps['/shield/diag'] = lambda m: cmd.update(sh=cmd['sh'] + (m.data[1] > 0.5), shn=cmd['shn'] + 1)
     PL = Planner(G, rob=rob)
+    PK = None
+    if pk:                                                            # -pkXYY：全域路徑換邊的耐心（X＝一樣長、YY＝變長時要連續提出幾秒才換；path_keep.py）
+        import path_keep as PKM                                     # （同資料夾；試過沒有好處，節點沒有接）
+        PKM.T_SAME, PKM.T_LONG = pk
+        PK = PKM.PathKeep()
     unk_b = np.array([[u[1], u[2], u[3], u[4], u[5]] for u in S['unk'] if u[0] == 'box']).reshape(-1, 5)
     unk_c = np.array([[u[1], u[2], u[3]] for u in S['unk'] if u[0] == 'cyl']).reshape(-1, 3)
     v, u_prev, rows, rg, tpl = np.zeros(3), np.zeros(3), [], np.full(NB, np.inf), 0.0
@@ -375,17 +410,36 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             LIB.raycast(G.dist.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), G.H, G.W, _D(G.res), _D(G.ox), _D(G.oy), _D(q[0]), _D(q[1]), _D(q[2]), NB, _D(AMIN), _D(AINC),
                         _D(RMAX), _d(np.ascontiguousarray(C)), len(C), _d(np.ascontiguousarray(B)), len(B), _d(rg))
             rg += rng.normal(0, 0.01, NB)
+            rg[BLIND] = np.inf
             m = LaserScan()
             m.header.frame_id, m.header.stamp = 'lidar_link', fake_ros._Clock().now().to_msg()
             m.angle_min, m.angle_max, m.angle_increment, m.range_min, m.range_max = AMIN, -AMIN, AINC, 0.12, RMAX
             m.ranges = rg.astype(np.float32).tolist()
+            if tap is not None and tap.ev is not None:
+                w_ = time.perf_counter()
+                tap.ev.scan(t, est[0], rg, AMIN, AINC)
+                tap.evms.append(1e3 * (time.perf_counter() - w_))
+            if tap is not None and tap.sp:
+                w_ = time.perf_counter()
+                L.peds.scan(t, est[0], rg, AMIN, AINC)
+                tap.evms.append(1e3 * (time.perf_counter() - w_))
             trk._scan_cb(m)
             shd._scan_cb(m)
         if t >= tpl:
             tpl = t + 1.0
-            PL.update(est[0], rg)
+            rp = rg
+            if pm and L is not None:                                  # -pm：會車層認得、在走的人不給全域規劃看（光束當無回波）⇒ 只有一個規劃在繞他
+                rp, q_ = rg.copy(), est[0]
+                br = np.arctan2(np.sin(q_[2] + AMIN + AINC * np.arange(NB)), np.cos(q_[2] + AMIN + AINC * np.arange(NB)))
+                for k in L.peds.G:
+                    d_ = k.x[:2] - np.array(q_[:2])
+                    D_, a_ = float(np.hypot(*d_)), math.atan2(d_[1], d_[0])
+                    if float(np.linalg.norm(k.x[2:])) >= 0.08 and D_ > 0.3:
+                        w_ = math.asin(min(1.0, (max(k.r, 0.25) + 0.12) / D_))
+                        rp[(np.abs((br - a_ + math.pi) % (2 * math.pi) - math.pi) <= w_) & (np.abs(rg - D_) <= max(k.r, 0.25) + 0.25)] = np.inf
+            PL.update(est[0], rp)
             P = PL.plan(est[0], goal)
-            if P is not None:
+            if P is not None and (PK is None or PK.take(t, est[0], P)):
                 ctl._plan_cb(path_msg(P, t))
         nav0 = cmd['nav'].copy() if t - cmd['t'] <= 1.0 else np.zeros(3)   # nav2 速度平滑器（20 Hz、開迴路）用的是上一筆 GMPC 命令
         lim = np.array([6.25, 6.25, 25.51]) * DT
@@ -410,7 +464,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -464,14 +518,14 @@ CASES = dict(n1=['n1_bigarena', 'n1_office', 'n1_warehouse'], house=['table', 'd
 
 def _ver():
     import hashlib
-    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
+    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'scan_peds.py', 'avoid_bench/path_keep.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
 
 
 VER = _ver()
 
 
 def _job(a):
-    """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）、-us（NAV_UNSTUCK 卡住解鎖）、-drop20（障礙清單間歇消失 2.0 s）、-loc20（定位偏 0.20 m）、-sha60／-shz0（Shield 的 alpha 6.0、靜止間距 d0 0 m）。"""
+    """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）、-us（NAV_UNSTUCK 卡住解鎖）、-drop20（障礙清單間歇消失 2.0 s）、-loc20（定位偏 0.20 m）、-sha60／-shz0（Shield 的 alpha 6.0、靜止間距 d0 0 m）、-orc（理想的動靜判斷，看上限）、-ev（move_evidence 動靜判斷）、-sp（scan_peds 行人估計）、-pm（在走的人不給全域規劃看）、-dm45（CBF 行人邊界 0.45，原 0.38）。BENCH_BLIND=0 ⇒ 不模擬雷射盲區（12/25 中午以前的結果）。"""
     try:
         import re
         k, cbf, kw = a[3], None, {}
@@ -480,13 +534,27 @@ def _job(a):
                 k, cbf = k.replace(sfx, ''), m
         if '-us' in k:
             k, kw['us'] = k.replace('-us', ''), True
+        if '-orc' in k:
+            k, kw['orc'] = k.replace('-orc', ''), True
+        if '-ev' in k:
+            k, kw['ev'] = k.replace('-ev', ''), True
+        if '-sp' in k:
+            k, kw['sp'] = k.replace('-sp', ''), True
+        if '-pm' in k:
+            k, kw['pm'] = k.replace('-pm', ''), True
+        m_ = re.search(r'-dm(\d+)', k)
+        if m_:
+            k, kw['cbm'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 100.0
+        m_ = re.search(r'-pk(\d)(\d\d)', k)
+        if m_:
+            k, kw['pk'] = k.replace(m_.group(0), ''), (float(m_.group(1)), float(m_.group(2)))
         if '-nosh' in k:
             k, kw['shield'] = k.replace('-nosh', ''), False
         for key, sc in (('rob', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
             m = re.search(rf'-{key}(\d+)', k)
             if m:
                 k, kw[dict(shz='sh0').get(key, key)] = k.replace(m.group(0), ''), int(m.group(1)) / sc
-        return dict(ver=VER, **run(a[0], a[1], a[2], k, cbf=cbf, **kw))
+        return dict(ver=VER, req=a[3], blind=int(BLIND.any()), **run(a[0], a[1], a[2], k, cbf=cbf, **kw))
     except Exception as e:                                            # noqa: BLE001
         import traceback
         return dict(fam=a[0], name=a[1], seed=a[2], method=a[3], err=repr(e), tb=traceback.format_exc()[-600:])
@@ -503,6 +571,9 @@ def main():
     a = ap.parse_args()
     SD = [s for r in a.seeds.split(',') for s in range(int(r.split('-')[0]), int(r.split('-')[-1]) + 1)]
     J = [(f, n, s, m) for s in SD for f in a.fam.split(',') for n in CASES[f] if not a.names or n in a.names.split(',') for m in (a.methods.split(';') if ';' in a.methods or '@' in a.methods else a.methods.split(','))]
+    if a.out and os.path.exists(a.out):                               # 接續：輸出檔裡已經有的（同一條路線、同一個方法字串）就跳過
+        done = {(r['fam'], r['name'], r['seed'], r['req']) for r in map(json.loads, open(a.out)) if 'req' in r and 'err' not in r}
+        J = [j for j in J if j not in done]
     import multiprocessing as mp
     t0, res = time.time(), []
     f = open(a.out, 'a') if a.out else None
