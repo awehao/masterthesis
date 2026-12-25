@@ -279,13 +279,13 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
     gp = yaml.safe_load(open(f'{WS}/src/ammr_wholebody_mpc/config/gmpc_params.yaml'))['gmpc_controller']['ros__parameters']
     Bus.params = dict(gmpc_node={}, scan_obstacle_tracker=dict(publish_markers=False),
-                      scan_safety_shield=dict(wheel_rows=True, wheel_dt=0.045, final_cmd_topic='/cmd_vel', cmd_out_topic='/cmd_vel_smoothed'),
+                      scan_safety_shield=dict(wheel_rows=True, wheel_dt=0.045, final_cmd_topic='/cmd_vel', cmd_out_topic='/cmd_vel_smoothed', **({'alpha': sha} if sha else {}), **({'d0': sh0} if sh0 >= 0 else {})),
                       wheel_limit_guard=dict(v_xy_max=vmax, assume_stopped_at_start=True))
     CBF_OFF[0] = cbf or None
     nav = {**gp, **NAVP, 'static_cbf_safe_margin': sm, **({'vx_max': vmax, 'vy_max': vmax, 'v_nominal': min(0.26, vmax)} if vmax else {})}
@@ -410,7 +410,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + ('-us' if us else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -471,7 +471,7 @@ VER = _ver()
 
 
 def _job(a):
-    """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）、-us（NAV_UNSTUCK 卡住解鎖）、-drop20（障礙清單間歇消失 2.0 s）、-loc20（定位偏 0.20 m）。"""
+    """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）、-us（NAV_UNSTUCK 卡住解鎖）、-drop20（障礙清單間歇消失 2.0 s）、-loc20（定位偏 0.20 m）、-sha60／-shz0（Shield 的 alpha 6.0、靜止間距 d0 0 m）。"""
     try:
         import re
         k, cbf, kw = a[3], None, {}
@@ -482,10 +482,10 @@ def _job(a):
             k, kw['us'] = k.replace('-us', ''), True
         if '-nosh' in k:
             k, kw['shield'] = k.replace('-nosh', ''), False
-        for key, sc in (('rob', 100), ('sm', 100), ('drop', 10), ('loc', 100)):
+        for key, sc in (('rob', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
             m = re.search(rf'-{key}(\d+)', k)
             if m:
-                k, kw[key] = k.replace(m.group(0), ''), int(m.group(1)) / sc
+                k, kw[dict(shz='sh0').get(key, key)] = k.replace(m.group(0), ''), int(m.group(1)) / sc
         return dict(ver=VER, **run(a[0], a[1], a[2], k, cbf=cbf, **kw))
     except Exception as e:                                            # noqa: BLE001
         import traceback
