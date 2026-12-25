@@ -78,6 +78,7 @@ case "$METHOD" in
   *) echo "ERROR: METHOD (arg 5) = gmpc_scan | gmpc_scan_nosm | gmpc_nocbf | gmpc_truth | mppi | rpp | dwb"; exit 1 ;;
 esac
 
+LAUNCH_ARGS="$LAUNCH_ARGS${LAUNCH_EXTRA:+ $LAUNCH_EXTRA}"   # 12/25：額外的 launch 參數（例 robot_radius:=0.40）；預設空＝不變
 TAG="${TAG}${TAG_SUFFIX:-}"            # 11/26：先導／新批次加後綴，避免覆蓋同名 log 與 bag
 OUT_CSV="${OUT_CSV:-${HERE}/results/omnibot_dynamic_${METHOD}.csv}"   # 11/26：可改輸出（下一行會 rm 舊檔，既有結果不能被先導覆蓋）
 mkdir -p "${HERE}/bags" "${HERE}/logs" "${HERE}/results"

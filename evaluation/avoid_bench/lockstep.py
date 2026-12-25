@@ -38,6 +38,7 @@ from PIL import Image                                                 # noqa: E4
 from scipy.ndimage import distance_transform_edt                      # noqa: E402
 from geometry_msgs.msg import PoseStamped, Twist                      # noqa: E402
 from nav_msgs.msg import OccupancyGrid, Path                          # noqa: E402
+from std_msgs.msg import Float32MultiArray                            # noqa: E402
 from sensor_msgs.msg import LaserScan                                 # noqa: E402
 from ammr_wholebody_mpc.gmpc_task_node import GMPCTaskNode            # noqa: E402
 from ammr_wholebody_mpc.scan_obstacle_tracker import ScanObstacleTracker   # noqa: E402
@@ -243,10 +244,11 @@ def make_layer(kind, grid, use_map):
     if not hasattr(YT, '_DEF'):
         YT._DEF = dict({k: getattr(YT, k) for k in ('T_H', 'L_MAX', 'SIG0', 'SIGV', 'W_L', 'W_DL', 'W_HARD', 'W_CONS', 'KEEP', 'KEEP0', 'PLAN_DT', 'TAU_V', 'CLEAR_S', 'KF_Q', 'KF_R',
                                                    'KF_TURN', 'NET_V', 'NET_CONS', 'SEE_R', 'MPPI_K', 'MPPI_LAM', 'TRIG', 'BACK', 'OVER')}, PAD=YT.NEED0 - YS.R_BASE)
+    kind = kind.replace(':np', '')
     YT.configure(**YT._DEF)                                           # 方法名可帶參數：topo@PAD=0.15,W_HARD=4（調參用）
     if '@' in kind:
         YT.configure(**{k: float(v) for k, v in (x.split('=') for x in kind.split('@')[1].split(','))})
-    return YT.make(kind.split('@')[0].split(':')[0])
+    return YT.make(kind.split('@')[0])
 
 
 class Tap:
@@ -277,7 +279,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
@@ -293,6 +295,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     bias = np.array([rng.normal(0, 0.03), rng.normal(0, 0.03), rng.normal(0, 0.006)])
     est = [tuple(q + bias)]
     Bus.pose_fn = staticmethod(lambda: est[0])
+    os.environ['NAV_UNSTUCK'] = '1' if us else '0'                    # 節點既有的「卡住解鎖」（11/27 開發，預設關）
     trk, shd, grd = ScanObstacleTracker(), ScanSafetyShield(), WheelLimitGuard()
     ctl = GMPCTaskNode()
     Bus.timers = []
@@ -301,6 +304,18 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     og.info.origin.position.x, og.info.origin.position.y = G.ox, G.oy
     og.data = (G.occ.astype(np.int8) * 100).ravel().tolist()
     trk._map_cb(og)
+    rf = np.random.default_rng(zlib.crc32(f'fault|{fam}|{name}|{sd}'.encode()))
+    if drop:                                                          # 感知失效：每隔 6–12 s，導航節點有 drop 秒收到空的障礙清單（追蹤器看漏時就是這個樣子）；Shield 直接看光達、不受影響
+        W_, tb = [], 4.0
+        while tb < S['T']:
+            tb += rf.uniform(6.0, 12.0)
+            W_.append((tb, tb + drop))
+            tb += drop
+        blind = lambda: any(a_ <= Bus.t < b_ for a_, b_ in W_)        # noqa: E731
+        for tp in ('/gmpc/obstacles', '/gmpc/static_obstacles'):
+            assert Bus.subs.get(tp), tp
+            Bus.subs[tp] = [lambda m, cb=cb: cb(Float32MultiArray(data=[]) if blind() else m) for cb in Bus.subs[tp]]
+    off = loc * np.array([math.cos(ph := rf.uniform(-math.pi, math.pi)), math.sin(ph), 0.0])   # 定位偏移：t＝10–12 s 之間偏出去、之後固定
     L = make_layer(kind, G, S['map'] is not None)
     tap = Tap(L, ctl, kind.endswith(':np')) if L is not None else None
     ctl._t_ys = tap
@@ -347,7 +362,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             q[2] += 0.5 * DT * v[2]
         u_prev = cmd['out'].copy()
         bias = a_n * bias + math.sqrt(1 - a_n ** 2) * rng.normal(0, 1, 3) * (0.03, 0.03, 0.006)
-        est[0] = tuple(q + bias)
+        est[0] = tuple(q + bias + off * min(max((t - 10.0) / 2.0, 0.0), 1.0))
         if i % 2 == 0:
             C, B = [tuple(x) for x in unk_c], [tuple(x) for x in unk_b]
             for k, a, b, f in S['mov']:
@@ -395,7 +410,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + ('-us' if us else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -456,19 +471,21 @@ VER = _ver()
 
 
 def _job(a):
-    """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）。"""
+    """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）、-us（NAV_UNSTUCK 卡住解鎖）、-drop20（障礙清單間歇消失 2.0 s）、-loc20（定位偏 0.20 m）。"""
     try:
         import re
         k, cbf, kw = a[3], None, {}
         for sfx, m in (('-nocbf', 'none'), ('-cbfdyn', 'dyn'), ('-cbfsta', 'sta')):
             if sfx in k:
                 k, cbf = k.replace(sfx, ''), m
+        if '-us' in k:
+            k, kw['us'] = k.replace('-us', ''), True
         if '-nosh' in k:
             k, kw['shield'] = k.replace('-nosh', ''), False
-        for key, nm in (('rob', 'rob'), ('sm', 'sm')):
+        for key, sc in (('rob', 100), ('sm', 100), ('drop', 10), ('loc', 100)):
             m = re.search(rf'-{key}(\d+)', k)
             if m:
-                k, kw[nm] = k.replace(m.group(0), ''), int(m.group(1)) / 100
+                k, kw[key] = k.replace(m.group(0), ''), int(m.group(1)) / sc
         return dict(ver=VER, **run(a[0], a[1], a[2], k, cbf=cbf, **kw))
     except Exception as e:                                            # noqa: BLE001
         import traceback
