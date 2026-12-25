@@ -36,7 +36,7 @@ def panel(ax, names, val, fmt, title, sub, xmax, labels=True):
     col = [BASE] + [MID] * (len(names) - 2) + [HOT]
     ax.barh(y, val, height=0.56, color=col, zorder=3)
     for yi, v, t in zip(y, val, fmt):
-        ax.text(v + xmax * 0.015, yi, t, va='center', ha='left', fontsize=11, color=INK, fontweight='bold' if yi == 0 else 'normal')
+        ax.text(v + xmax * 0.015, yi, t, va='center', ha='left', fontsize=11, color=INK, fontweight='bold' if yi == 0 else 'normal', zorder=4, bbox=dict(facecolor='white', edgecolor='none', pad=1.0))
     ax.set_yticks(y, names if labels else [''] * len(names), fontsize=11, color=INK)
     ax.set_xlim(0, xmax); ax.set_ylim(-0.6, len(names) - 0.4)
     ax.tick_params(length=0, labelsize=11); ax.tick_params(axis='x', labelsize=9.5, colors=SUB)
@@ -60,7 +60,7 @@ def main(out):
     ax = fig.add_subplot(g[1, 1]); ax.axis('off')
     ax.text(0.04, 0.98, '怎麼看', fontsize=12.5, color=INK, fontweight='bold', va='top')
     ax.text(0.04, 0.80, '離線對照台，全部是調參數時沒看過的路線。\n每一列是在上一列之上再加一樣。\n「＋前三項」＝縮小 Shield、先分走法、用掃描估行人。\nGMPC 和 CBF 都沒有改。', fontsize=11, color=SUB, va='top', linespacing=1.75)
-    fig.text(0.012, 0.95, '避障改了五樣，走得更乾淨也更快', fontsize=16, color=INK, fontweight='bold')
+    fig.text(0.012, 0.95, '避障改了六樣，走得更乾淨也更快', fontsize=16, color=INK, fontweight='bold')
     fig.savefig(out, facecolor='white'); print(out, c1, np.round(d1, 1), np.round(d2, 1), s1, s2)
 
 
