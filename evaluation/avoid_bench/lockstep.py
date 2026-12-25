@@ -413,7 +413,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
 TPMS = []
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None, gb=False):
     S = scenario(fam, name, sd)
     if nwk:                                                           # -nwk：把行人拿掉（放到 1 km 外不動）＝再好的規劃器最多能多省多少時間的上限（Howard 12/25「有更好的嗎」）
         S['mov'] = [(k_, a_, b_, lambda t_: (np.array([1e3, 1e3]), np.zeros(2))) for k_, a_, b_, _ in S['mov']]
@@ -507,6 +507,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     unk_b = np.array([[u[1], u[2], u[3], u[4], u[5]] for u in S['unk'] if u[0] == 'box']).reshape(-1, 5)
     unk_c = np.array([[u[1], u[2], u[3]] for u in S['unk'] if u[0] == 'cyl']).reshape(-1, 3)
     v, u_prev, rows, rg, tpl = np.zeros(3), np.zeros(3), [], np.full(NB, np.inf), 0.0
+    GB_ = None
     goal, ok, hold = np.asarray(S['goal'], float), False, 0
 
     def clear(p, t):
@@ -587,6 +588,13 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                 import plan_scan as PSM
                 rp = PSM.plan_scan(est[0], rg, AMIN, AINC, (L.peds if spx is None else spx).G, predict=pp != 1 and not tp, **({k_: v_ for k_, v_ in pp.items() if k_ != 'tag'} if isinstance(pp, dict) else {}))
                 rp[BLIND] = np.inf
+            if gb:                                                    # -gb：停在縫口太久 ⇒ 在前方路上畫一道只給規劃器看的牆，讓它改走別邊（gap_block.py）
+                import gap_block as GBM
+                if i == 0 or GB_ is None:
+                    GB_, gb_p, gb_t = GBM.GapBlock(), None, 0.0
+                pw_ = [k_.x[:2] for k_ in (L.peds if spx is None else spx).G if float(np.hypot(*k_.x[2:4])) >= 0.08]
+                GB_.update(t, est[0], goal, gb_p, gb_t, GBM.static_pts(est[0], rg, AMIN, AINC, pw_), pw_)
+                rp = GB_.apply(est[0], rp, AMIN, AINC, BLIND)
             PL.update(est[0], rp)
             if tp:
                 import plan_time as PTM                           # 同一個資料夾
@@ -601,6 +609,8 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                     P = PL.plan(est[0], goal)
             else:
                 P = PL.plan(est[0], goal)
+            if gb and P is not None and len(P) >= 2:
+                gb_p, gb_t = np.array(P)[:, :2], t
             if P is not None and (PK is None or PK.take(t, est[0], P)):
                 ctl._plan_cb(path_msg(P, t))
         nav0 = cmd['nav'].copy() if t - cmd['t'] <= 1.0 else np.zeros(3)   # nav2 速度平滑器（20 Hz、開迴路）用的是上一筆 GMPC 命令
@@ -639,10 +649,12 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
+    if GB_ is not None:
+        o['gb'] = GB_.log
     if tp and TPMS:
         o.update(tp50=round(float(np.median(TPMS)), 1), tpmax=round(float(np.max(TPMS)), 1))
         TPMS.clear()
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-psa' + (f'{round(100 * psad)}' if psad != 0.80 else '') if psa else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ('-nwk' if nwk else '') + (tp['tag'] if tp else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + ('-zv' if zv else '') + (f'-psm{round(100 * psm)}' if psm else '') + ('-pst' if pst else '') + ('-psa' + (f'{round(100 * psad)}' if psad != 0.80 else '') if psa else '') + ('-pw' if pw else '') + ('-nv' if nv else '') + ('-nd' if nd else '') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-inf{round(100 * inf)}' if inf != 0.70 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else '') + ('-nwk' if nwk else '') + (tp['tag'] if tp else '') + ('-gb' if gb else '') + ({-1: '-flip', 1: '-keep'}.get(flip, '')), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -725,7 +737,7 @@ CASES = dict(n1=['n1_bigarena', 'n1_office', 'n1_warehouse'], house=['table', 'd
 
 def _ver():
     import hashlib
-    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'scan_peds.py', 'plan_scan.py', 'path_smooth.py', 'avoid_bench/path_keep.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
+    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'scan_peds.py', 'plan_scan.py', 'path_smooth.py', 'gap_block.py', 'avoid_bench/path_keep.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
 
 
 VER = _ver()
@@ -774,6 +786,8 @@ def parse(m0):
     m_ = re.search(r'-tp(W(\d+))?(D(\d+))?(H(\d+))?', k)                  # -tp：全域路徑改用有時間的局部規劃（W 軟代價 0.1、D 軟邊界 cm、H 硬邊界 cm）
     if m_:
         k, kw['tp'] = k.replace(m_[0], ''), dict(tag=m_[0], **({'ws': int(m_[2]) / 10} if m_[2] else {}), **({'ds': int(m_[4]) / 100} if m_[4] else {}), **({'dh': int(m_[6]) / 100} if m_[6] else {}))
+    if '-gb' in k:
+        k, kw['gb'] = k.replace('-gb', ''), True
     if '-nwk' in k:
         k, kw['nwk'] = k.replace('-nwk', ''), True
     if '-vy0' in k:
