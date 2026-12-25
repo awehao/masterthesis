@@ -126,6 +126,8 @@ def run(cx, mode):
         if c.phase == 'CLOSE':
             t_cl = tn; end = 'ok'; break
     Z = np.array(rows); near = Z[(Z[:, 1] < 15.0) & (Z[:, 0] > Z[-1, 0] - 4.0)]   # 手指開始跨過橫桿（TCP 離抓取點 15 mm 內；Isaac 555／559 在 14 mm 撞上）起到閉爪
+    if os.environ.get('TRAJ'):                                        # 畫圖用：t s、離抓取點（沿拉出方向）mm、側向 mm、上下 mm、底盤速度 m/s
+        np.save('%s/%s_%s_%s.npy' % (os.environ['TRAJ'], os.environ.get('CFG', 'O'), cx['i'], mode), Z)
     hit = near[np.abs(near[:, 3]) > 7.4]                              # 張開 8.9 mm、夾住時 1.5 mm ⇒ 上下各有 7.4 mm 間隙
     return dict(end=end or '逾時', T=t_cl, dz_line=None if not len(near) else round(float(near[0, 3]), 1), dz_end=round(float(Z[-1, 3]), 1), hit=bool(len(hit)), along_end=round(float(Z[-1, 1]), 1), side_end=round(float(Z[-1, 2]), 1),
                 hand=round(float(np.linalg.norm(Z[-1, 1:4])), 1), v_base=round(float(near[:, 4].mean()), 3) if len(near) else None)
