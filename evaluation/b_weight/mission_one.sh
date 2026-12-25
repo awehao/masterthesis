@@ -15,6 +15,7 @@ case $k in
   C) ARGS=(PRESET=candidate_b_weight);;            # 12/20 候選基準（同 K12c，走 PRESET）
   *) echo "未知組 $k"; exit 1;;
 esac
+[ -n "${EXTRA:-}" ] && ARGS+=($EXTRA)                  # 12/25 附加開關（空白分隔 KEY=VAL；mission_set.sh 也會帶到）
 for i in $(seq 1 60); do pgrep -f "[r]un_d2_stub.sh" > /dev/null || break; sleep 10; done
 pgrep -f "[r]un_d2_stub.sh" > /dev/null && { echo "$(date +%H:%M) 前一趟沒收乾淨，收掉"; kill_tag ""; }
 for i in $(seq 1 60); do t=$(cat /sys/class/hwmon/hwmon2/temp1_input); [ $t -le 75000 ] && break; sleep 10; done

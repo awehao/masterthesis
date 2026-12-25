@@ -79,6 +79,13 @@ def ref_speed_cap(X, v_cap, dt, w_cap=None, yaw0=None):
     if yaw0 is None or w_cap is None or w_cap <= 1e-6:
         return X, sc0_
     th_ = [math.atan2(float(Xk[1, 0]), float(Xk[0, 0])) for Xk in X]
+    if YREF_WN > 0.0 and isinstance(yaw0, _YRef):                      # 二階參考：自目前狀態沿視窗傳播（偏航與角速度連續）
+        y_, w_, o_ = float(yaw0), float(yaw0.w), []
+        for k, Xk in enumerate(X):
+            if k:
+                y_, w_ = _cd_step(y_, w_, th_[k], YREF_WN, float(w_cap), float(dt))
+            o_.append(XO.from_xytheta(float(Xk[0, 2]), float(Xk[1, 2]), y_))
+        return o_, True
     out, ch_ = [], False
     for k, Xk in enumerate(X):
         e_ = (th_[k] - float(yaw0) + math.pi) % (2 * math.pi) - math.pi
@@ -89,6 +96,39 @@ def ref_speed_cap(X, v_cap, dt, w_cap=None, yaw0=None):
         else:
             out.append(Xk)
     return (out if ch_ else X), (sc0_ or ch_)
+
+
+YREF_WN = float(os.environ.get('D2_YREF_WN', '0'))                    # 12/25：偏航參考改二階臨界阻尼追蹤（自然頻率 rad/s；0＝原本只限速率）。原本每拍以 REF_WCAP 全速追導航偏航、追到即停 ⇒
+                                                                      #   1 Hz 重規劃的小跳動變成 ±0.3 rad/s 方波前饋（行駛段車頭來回）。>0 ⇒ 參考偏航與角速度都連續，速率上限不變
+REF_LOG = os.environ.get('D2_REF_LOG', '')                            # 診斷：行駛段參考（原始與整形後）寫 CSV（檔名加程序號；空＝關）
+_REF_F = {}
+
+
+class _YRef(float):
+    """視窗起點參考偏航（float）＋目前參考角速度；ref_speed_cap 看到 w 屬性就以同一個二階濾波沿視窗傳播。"""
+    w = 0.0
+
+
+def _cd_step(y, w, tgt, wn, w_cap, dt):
+    """臨界阻尼二階追蹤一拍（目標固定時的精確解），角速度與每拍位移都夾在 w_cap 內。"""
+    d = (y - tgt + math.pi) % (2 * math.pi) - math.pi
+    j, ex = w + wn * d, math.exp(-wn * dt)
+    d1, w1 = (d + j * dt) * ex, (w - wn * j * dt) * ex
+    return y + max(-w_cap * dt, min(w_cap * dt, d1 - d)), max(-w_cap, min(w_cap, w1))
+
+
+def _ref_log(ctrl, qp, X, yr):
+    pid = os.getpid()
+    f = _REF_F.get(pid)
+    if f is None:
+        f = _REF_F[pid] = open('%s.%d.csv' % (REF_LOG, pid), 'w')
+        f.write('t,phase,qx,qy,qth,x0,y0,th0,x5,y5,th5,xN,yN,thN,yref,u0,u1,u2\n')
+    h_ = lambda T: math.atan2(float(T[1, 0]), float(T[0, 0]))   # noqa: E731
+    A, Bm, C = X[0], X[min(5, len(X) - 1)], X[-1]
+    v = [ctrl.t, None, qp[0], qp[1], qp[2], A[0, 2], A[1, 2], h_(A), Bm[0, 2], Bm[1, 2], h_(Bm), C[0, 2], C[1, 2], h_(C), yr, *[float(x) for x in ctrl.u_prev[:3]]]
+    f.write(','.join(str(ctrl.phase) if x is None else '%.5f' % float(x) for x in v) + '\n')
+    if len(_REF_F) and int(float(ctrl.t) * 20) % 100 == 0:
+        f.flush()
 
 
 YREF_RESET = float(os.environ.get('D2_YREF_RESET', '0.6'))            # 參考偏航狀態離實際車頭超過此值（rad）或停用超過 0.3 s ⇒ 重設為實際車頭
@@ -104,9 +144,20 @@ def yaw_ref_state(ctrl, qp, X, w_cap, dt):
     q2 = float(qp[2])
     if yr is None or float(ctrl.t) - tl > 0.3 or abs((yr - q2 + math.pi) % (2 * math.pi) - math.pi) > YREF_RESET:
         yr = q2
+        ctrl._yref_w = max(-w_cap, min(w_cap, float(ctrl.u_prev[2])))
+    if YREF_WN > 0.0:
+        y1_, w1_ = _cd_step(float(yr), float(getattr(ctrl, '_yref_w', 0.0)), th0, YREF_WN, w_cap, dt)
+        yr = _YRef(y1_)
+        yr.w = w1_
+        ctrl._yref, ctrl._yref_t, ctrl._yref_w = yr, float(ctrl.t), w1_
+        if REF_LOG:
+            _ref_log(ctrl, qp, X, yr)
+        return yr
     e = (th0 - yr + math.pi) % (2 * math.pi) - math.pi
     yr = yr + max(-w_cap * dt, min(w_cap * dt, e))
     ctrl._yref, ctrl._yref_t = yr, float(ctrl.t)
+    if REF_LOG:
+        _ref_log(ctrl, qp, X, yr)
     return yr
 
 

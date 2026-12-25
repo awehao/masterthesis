@@ -59,6 +59,8 @@ RET_LIFT_DEPTH_K = float(os.environ.get('DR_RET_LIFT_DEPTH_K', '1.0'))   # 重�
 RET_CLEAR = float(os.environ.get('DR_RET_CLEAR', '0'))                # 放手退出：實測沿退出方向退滿此距離才開始抬（0＝原依時間抬）；11/25 第 152–154 趟：低位伸手夾橫桿時手臂不先抬就幾乎退不動（3.65 s 只退 1.2–10 mm），閘門反而逾時 ⇒ 預設關，靠開抽屜重夾只再深 2 mm 避免卡桿
 RET_CENTER = os.environ.get('DR_RET_CENTER', '1') == '1'
 RET_CENTER_MAX = float(os.environ.get('DR_RET_CENTER_MAX', '0.008'))
+AIM_KEEP = os.environ.get('DR_AIM_KEEP', '0') == '1'                  # 12/25：抓把手接近段收斂的下垂補償 aim_off 原本只用到 CONFIRM；拉開／解綁／張指／退開丟掉 ⇒ 手下沉（替身起拉掉 2.5–5 mm；Isaac 張指後下沉 7.4 mm，
+                                                                      #   橫桿卡在手指上，144 趟中 45 趟抬手時把抽屜推回 >8 mm；下沉 <7 mm 的 76 趟 0 次）⇒ 1＝沿用到退開，抬起時隨抬升淡出。預設關
 
 
 class DrawerCtrl(PK.TablePickCtrl):
@@ -276,6 +278,12 @@ class DrawerCtrl(PK.TablePickCtrl):
                 return float(r_)
         return 0.85
 
+    def _aim_keep(self):
+        ao_ = getattr(self, 'aim_off', None)
+        if not AIM_KEEP or self.task != 'handle' or getattr(self, 'app_tol_fy', None) is None or ao_ is None:
+            return np.zeros(3)
+        return np.asarray(ao_, float)
+
     def _ret_target(self, t_abs):
         r = min(max((t_abs - self.t_ph0) / T_RET_DR, 0.0), 1.0)
         ux = XE.minjerk(r)[0]
@@ -288,6 +296,8 @@ class DrawerCtrl(PK.TablePickCtrl):
         T = self.T_rel_r0.copy()
         uc = XE.minjerk(min(r / 0.15, 1.0))[0]                         # 開合軸對中：退開前段把張開的兩指移回橫桿中心（Isaac 97：上指只剩 ~2.5 mm 餘隙，水平退開時壓著橫桿把抽屜拖出 6.7 mm）
         T[:3, 3] = T[:3, 3] + ux * self.dvec_b + uz * np.array([0.0, 0.0, RET_LIFT]) + uc * getattr(self, 'dc_b', np.zeros(3))
+        if AIM_KEEP:
+            T[:3, 3] = T[:3, 3] + (1.0 - uz) * getattr(self, 'aim_b', np.zeros(3))   # 下垂補償：退開中保留、隨抬升淡出
         return T
 
     def _advance(self, q):
@@ -386,6 +396,9 @@ class DrawerCtrl(PK.TablePickCtrl):
                     self.T_rel_r0 = np.linalg.inv(_T3(q[:3])) @ Tc
                     self.dvec_b = _T3(self.b_anchor)[:3, :3].T @ (-P.S_RET * Tc[:3, 2])   # 沿接近軸（工具 z）反向
                     self.dc_b = np.zeros(3)
+                    self.aim_b = _T3(q[:3])[:3, :3].T @ self._aim_keep()
+                    if AIM_KEEP:
+                        self._ev('dr_aim_keep', aim_mm=[round(float(x) * 1e3, 2) for x in self._aim_keep()])
                     if RET_CENTER and self.task == 'handle' and getattr(self, 'T_grasp', None) is not None:
                         c_ = self.T_grasp[:3, 3] + float(self.q_open) * self.pull       # 橫桿目前位置（抓取點＋拉出位移）
                         yv_ = self.T_grasp[:3, 1]
@@ -534,6 +547,9 @@ class DrawerCtrl(PK.TablePickCtrl):
                     X = [XO.from_xytheta(self.b_p0[0] + s_ * self.pull[0], self.b_p0[1] + s_ * self.pull[1], self.b_p0[2]) for s_ in ss]
                 xi = PK.xi_from_X(X, DT)                              # 拉開參考在動（含 MotM 橫移衰減）⇒ 參考體速度跟著給（s102d 同因）
                 Ts = [self._pull_target(t_eff + k * DT) for k in range(XO.N + 1)]
+                if AIM_KEEP:                                          # 到位判定仍對 _pull_target（不含補償）
+                    for T_ in Ts:
+                        T_[:3, 3] = T_[:3, 3] + self._aim_keep()
             else:
                 X = [XO.from_xytheta(*self.b_anchor)] * (XO.N + 1)
                 xi = [np.zeros(3)] * (XO.N + 1)
@@ -544,7 +560,7 @@ class DrawerCtrl(PK.TablePickCtrl):
                     Ts = [self.T_grasp] * (XO.N + 1)
                 else:                                                 # CONFIRM（handle）、WAIT：保持
                     Th_ = (self.T_hold if self.T_hold is not None else self.T_grasp).copy()
-                    if self.phase in ('CLOSE', 'CONFIRM') and getattr(self, 'app_tol_fy', None) is not None and getattr(self, 'aim_off', None) is not None:
+                    if self.phase in (('CLOSE', 'CONFIRM', 'UNBIND', 'FINGERS') if AIM_KEEP and self.task == 'handle' else ('CLOSE', 'CONFIRM')) and getattr(self, 'app_tol_fy', None) is not None and getattr(self, 'aim_off', None) is not None:
                         Th_[:3, 3] = Th_[:3, 3] + self.aim_off            # 閉爪／確認沿用接近段收斂的瞄準補償（凍結；否則下垂回來又單指）
                     Ts = [Th_] * (XO.N + 1)
                     if self.phase == 'CONFIRM' and self.motm is not None and self.m_s0 is not None:   # 移動中確認夾住：底盤沿路線不停，TCP 世界固定在把手

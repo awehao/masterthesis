@@ -1029,7 +1029,7 @@ def main():
                 return None, dict(why='spread', n=len(rec), spread_mm=round(spr_ * 1e3, 2))
             pu_ = np.asarray(R_.D.PULL[:2], float); pu_ = pu_ / max(float(np.linalg.norm(pu_)), 1e-9)
             qv_ = float((med_ - np.asarray(dr['pose_vis'][:2], float)) @ pu_)
-            if abs(qv_ - qo_) > 0.03:
+            if abs(qv_ - qo_) > float(os.environ.get('DR_CLOSE_VIS_MAX', '0.03')):   # 12/25：Isaac 5 趟關抽屜夾空都是抽屜被推回 32–37 mm、超過 30 mm 而不採用視覺 ⇒ 可放寬（預設原值）
                 return None, dict(why='far_from_ctrl', n=len(rec), q_vis_raw=round(qv_, 4))
             return qv_, dict(n=len(rec), spread_mm=round(spr_ * 1e3, 2))
 
@@ -1479,6 +1479,9 @@ def main():
                 self.event('dr_close_sent', q_open=round(qo_, 4), base=[round(float(x), 4) for x in b1_])
             elif st == 'closing' and HANDLE_VISION and not dr.get('vis_upd') and dr.get('t_close_sent') is not None and t - dr['t_close_sent'] <= float(os.environ.get('DR_CLOSE_VIS_WAIT_S', '10')):
                 qv_, vinf_ = self._dr_close_vis(t, float(dr['q_ctrl']), t_min=float(dr['t_close_sent']))   # 第 121 趟：機身相機在關抽屜展開、退到站位後才看到橫桿（封包已送）⇒ 收到 3 筆新觀測就補送開度更新
+                if qv_ is None and vinf_.get('why') != 'few_obs' and vinf_.get('why') not in dr.setdefault('vis_rej', []):   # 補送被拒的原因（每種記一次；原本沒有紀錄）
+                    dr['vis_rej'].append(vinf_.get('why'))
+                    self.event('dr_close_vis_rej', **vinf_)
                 if qv_ is not None:
                     dr['vis_upd'] = True
                     self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=dict(kind='dr_close_vis', q_vis=qv_, q_open=float(dr['q_ctrl']), pull=[float(R_.D.PULL[0]), float(R_.D.PULL[1])])))))
