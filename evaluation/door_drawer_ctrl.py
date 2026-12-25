@@ -59,6 +59,13 @@ RET_LIFT_DEPTH_K = float(os.environ.get('DR_RET_LIFT_DEPTH_K', '1.0'))   # 重�
 RET_CLEAR = float(os.environ.get('DR_RET_CLEAR', '0'))                # 放手退出：實測沿退出方向退滿此距離才開始抬（0＝原依時間抬）；11/25 第 152–154 趟：低位伸手夾橫桿時手臂不先抬就幾乎退不動（3.65 s 只退 1.2–10 mm），閘門反而逾時 ⇒ 預設關，靠開抽屜重夾只再深 2 mm 避免卡桿
 RET_CENTER = os.environ.get('DR_RET_CENTER', '1') == '1'
 RET_CENTER_MAX = float(os.environ.get('DR_RET_CENTER_MAX', '0.008'))
+HJ = os.environ.get('DR_JBLEND', '0') == '1'                          # 12/25 抓抽屜把手的伸手（預設關）：原本手的目標一開始就混向世界固定的把手，底盤還在 0.5–0.85 m 外、手臂搆不到 ⇒ 肘關節頂速 2.3 s、
+                                                                      #   車頭被帶過頭 5–10° 再轉回、底盤一進伸手段由 0.26 突降到 ~0.1 m/s 再爬 5 s。1＝手臂在底盤座標以關節內插先擺好抓取構型（同茶几圓柱的作法），
+                                                                      #   底盤等減速把手帶到把手前，離站位 HJ_D[0]→HJ_D[1] 之間才平順換成世界固定的預抓點
+HJ_QD = (float(os.environ.get('DR_JB_QD', '0.65')), float(os.environ.get('DR_JB_QD_MAX', '1.0')))   # 關節峰速：舒適／上限（rad/s）；實際時長配合底盤到站時間
+HJ_D = (float(os.environ.get('DR_JB_D0', '0.38')), float(os.environ.get('DR_JB_D1', '0.18')))
+HJ_TG = 1.2                                                           # 換到世界目標的進度 0→1 至少這麼久（s）
+HJ_A, HJ_DS = float(os.environ.get('DR_FLOW_A', '0.10')), float(os.environ.get('DR_FLOW_DS', '0.18'))   # 底盤等減速（m/s²）、減到抓取線速時離站位的距離（m）
 AIM_KEEP = os.environ.get('DR_AIM_KEEP', '0') == '1'                  # 12/25：抓把手接近段收斂的下垂補償 aim_off 原本只用到 CONFIRM；拉開／解綁／張指／退開丟掉 ⇒ 手下沉（替身起拉掉 2.5–5 mm；Isaac 張指後下沉 7.4 mm，
                                                                       #   橫桿卡在手指上，144 趟中 45 趟抬手時把抽屜推回 >8 mm；下沉 <7 mm 的 76 趟 0 次）⇒ 1＝沿用到退開，抬起時隨抬升淡出。預設關
 
@@ -94,6 +101,9 @@ class DrawerCtrl(PK.TablePickCtrl):
         if self.q_h is not None and W_Q_APP > 0.0:
             self.app_w_q = W_Q_APP
             self.app_qpost = self._handle_qpost
+        self._hj, self._hj_on = None, bool(HJ and self.flow and self.q_h is not None and app.get('motm') is None)
+        if self._hj_on:
+            self.flow = dict(self.flow, v_line=0.06)                  # 抓取線速度照原本 0.06（_tls 只在有 _jqg 時讀 v_line）
         self._ev('pick_dr_start', T_grasp=[round(float(x), 4) for x in self.T_grasp[:3, 3]], pull=[round(float(x), 4) for x in self.pull[:2]], open_m=self.open_m)
 
     def _bg_window(self, qp, v_max=None):
@@ -139,6 +149,7 @@ class DrawerCtrl(PK.TablePickCtrl):
             return
         self.aim_off = np.zeros(3)                                    # 瞄準補償換段歸零（新目標重新收斂）
         self.app_qpost = None                                         # 把手接近的姿態引導只用在把手段
+        self._hj, self._hj_on, self._jq0, self._jqg = None, False, None, None   # DR_JBLEND 只用在第一次抓把手
         if kind == 'observe' and self.task == 'handle' and self.phase == 'WAIT':
             self.task = 'observe'
             self.T_grasp = np.asarray(app['T_obs'], float).copy()
@@ -212,6 +223,8 @@ class DrawerCtrl(PK.TablePickCtrl):
         return K.fk(np.r_[np.zeros(3), self._obs_q(t_abs)], 'link_tcp')    # 相對底盤（關節直線插值的正向運動學）
 
     def _app_target(self, t_abs, Xk):
+        if self.task == 'handle' and self.phase == 'APPROACH' and getattr(self, '_hj', None) is not None:
+            return self._hj_target(t_abs, Xk)
         if self.task != 'observe':
             return super()._app_target(t_abs, Xk)
         if self.T_obs0 is None:
@@ -244,6 +257,96 @@ class DrawerCtrl(PK.TablePickCtrl):
     def _unf_q(self, t_abs):
         u = XE.minjerk(min(max((self._pt(t_abs) - self.t_ph0) / max(self.T_unf, 1e-6), 0.0), 1.0))[0]
         return (1.0 - u) * self.q_unf0 + u * Q_UNFOLD
+
+    # ---- DR_JBLEND：伸手＝底盤座標關節內插＋底盤等減速帶進去
+    def _hj_v(self, d):
+        vc = float(self.flow.get('v_cap', 0.06))
+        return min(math.sqrt(vc * vc + 2.0 * HJ_A * max(float(d) - HJ_DS, 0.0)), max(PK.FLOW_V_HI, vc))
+
+    def _jb_wq(self):
+        hj = getattr(self, '_hj', None)
+        return super()._jb_wq() if hj is None else max(PK.JB_WQ * (1.0 - XE.minjerk(hj['g'])[0]), 0.02)   # 換到世界固定的預抓點後手臂要多伸一點，不再拉回選位構型
+
+    def _pred(self, q):
+        qp, sp = super()._pred(q)
+        self._qp_last = qp
+        return qp, sp
+
+    def _hj_yaw(self, qp, X):
+        """展開中就開始轉向抓取朝向（同接近段的距離權重，接近段接著用同一個起點）：轉車頭攤在 1.3→0.4 m，不擠在伸手起步那 1 s（原：轉太快 ⇒ 參考被時間縮放，車速 0.26→0.14 再回來）。"""
+        rt_, ri_ = float(self.flow.get('r_turn', 1.3)), float(self.flow.get('r_in', 0.4)); b0 = np.asarray(self.flow['b0'], float)
+        if getattr(self, '_yaw_lock', None) is None:
+            if math.hypot(float(qp[0]) - b0[0], float(qp[1]) - b0[1]) >= rt_:
+                return X
+            self._yaw_lock = float(qp[2])
+            self._ev('pick_yaw_lock', yaw=round(self._yaw_lock, 3), at='unfold')
+        dy = (float(b0[2]) - self._yaw_lock + math.pi) % (2 * math.pi) - math.pi; out = []
+        for Xk in X:
+            w_ = min(max((rt_ - math.hypot(float(Xk[0, 2]) - b0[0], float(Xk[1, 2]) - b0[1])) / max(rt_ - ri_, 1e-3), 0.0), 1.0)
+            out.append(XO.from_xytheta(float(Xk[0, 2]), float(Xk[1, 2]), self._yaw_lock + w_ * dy))
+        return out
+
+    def _hj_window(self, qp):
+        """導航到點後（離站位 0.30 m 內）的底盤參考：直線到站位，速度照減速剖面，最後 1.6/s 指數收斂；偏航差限 0.3 rad/s。"""
+        bg = np.asarray(self.app_prof['base_goal'], float); X, xi = [], []
+        p = np.asarray(qp[:3], float).copy()
+        for _ in range(XO.N + 1):
+            d_ = bg[:2] - p[:2]; dist = float(np.linalg.norm(d_)); dth = (bg[2] - p[2] + math.pi) % (2 * math.pi) - math.pi
+            v = min(self._hj_v(dist), 1.6 * dist); w = max(-0.3, min(0.3, dth / 0.5))
+            X.append(XO.from_xytheta(float(p[0]), float(p[1]), float(p[2])))
+            vw_ = (v * d_ / dist) if dist > 1e-6 else np.zeros(2)
+            c_, s_ = math.cos(p[2]), math.sin(p[2])
+            xi.append(np.array([c_ * vw_[0] + s_ * vw_[1], -s_ * vw_[0] + c_ * vw_[1], w]))
+            p = p + DT * np.array([vw_[0], vw_[1], w])
+        return X, xi
+
+    def _hj_init(self, q):
+        vc, vh = float(self.flow.get('v_cap', 0.06)), PK.FLOW_V_HI
+        d0 = float(math.hypot(q[0] - self._bg[0], q[1] - self._bg[1])); dd = (vh * vh - vc * vc) / (2.0 * HJ_A)
+        tb = (d0 - HJ_DS - dd) / vh + (vh - vc) / HJ_A if d0 > HJ_DS + dd else (self._hj_v(d0) - vc) / HJ_A   # 底盤照減速剖面到 HJ_DS 的時間
+        self._jq0, self._jqg = np.asarray(q[3:], float).copy(), self.q_h.copy()
+        dq = float(np.abs(self._jqg - self._jq0).max())
+        T = max(1.0, min(max(tb, 1.875 * dq / HJ_QD[1]), 1.875 * dq / HJ_QD[0]))
+        self._hj = dict(t0=self.t, T=T, g=0.0)
+        self._ev('pick_hj_start', d0=round(d0, 3), t_base=round(tb, 2), T=round(T, 2), dq_max=round(dq, 3))
+
+    def _hj_gp(self, t_abs, d):
+        """換到世界目標的進度：依底盤離站位距離；只增不減、限速；手臂內插過半才開始、擺好才到 1。"""
+        hj = self._hj
+        p_ = min(max((HJ_D[0] - d) / max(HJ_D[0] - HJ_D[1], 1e-6), 0.0), 1.0)
+        p_ = min(max(p_, hj['g']), hj['g'] + max(t_abs - self.t, 0.0) / HJ_TG)
+        return min(p_, max((t_abs - hj['t0']) / hj['T'] - 0.5, 0.0) / 0.5)
+
+    def _hj_target(self, t_abs, Xk):
+        hj = self._hj
+        q_ref = self._jq0 + XE.minjerk(min(max((t_abs - hj['t0']) / hj['T'], 0.0), 1.0))[0] * (self._jqg - self._jq0)
+        if isinstance(getattr(self, '_jq_refs', None), list):
+            self._jq_refs.append(q_ref)
+        tl0 = getattr(self, '_t_line0', None)
+        u = 0.0 if tl0 is None else min(max((t_abs - tl0) / self._tls(), 0.0), 1.0)
+        Tl = self._T_line(max(self._dl() * (1.0 - XE.minjerk(u)[0]), 0.0)).copy()
+        ao_ = getattr(self, 'aim_off', None)
+        if ao_ is not None:
+            Tl[:3, 3] = Tl[:3, 3] + ao_                                 # 瞄準補償只加在指令目標（同原本）
+        g_ = XE.minjerk(self._hj_gp(t_abs, float(math.hypot(Xk[0] - self._bg[0], Xk[1] - self._bg[1]))))[0]
+        if g_ >= 1.0 - 1e-12:
+            return Tl
+        qp_ = self._qp_last                                             # 內插構型掛在「預測的實際底盤＋參考的相對移動」上：底盤落後參考幾度時手臂不必補（掛在參考底盤上 ⇒ 展開接伸手當拍 0.36 rad/s 突跳）
+        if abs(t_abs - (self.t + D_STEPS * PHYS)) < 0.5 * DT:
+            self._hj_X0 = (float(Xk[0]), float(Xk[1]), float(Xk[2]))
+        x0, y0, a0 = self._hj_X0; c0, s0 = math.cos(a0), math.sin(a0); dx, dy = float(Xk[0]) - x0, float(Xk[1]) - y0
+        rx, ry = c0 * dx + s0 * dy, -s0 * dx + c0 * dy; cq, sq = math.cos(float(qp_[2])), math.sin(float(qp_[2]))
+        Tj = K.fk(np.r_[float(qp_[0]) + cq * rx - sq * ry, float(qp_[1]) + sq * rx + cq * ry, float(qp_[2]) + float(Xk[2]) - a0, q_ref], 'link_tcp')
+        T = np.eye(4)
+        T[:3, 3] = (1.0 - g_) * Tj[:3, 3] + g_ * Tl[:3, 3]
+        T[:3, :3] = Tj[:3, :3] @ _exp_R(g_ * _log_R(Tj[:3, :3].T @ Tl[:3, :3]))
+        return T
+
+    def _flow_vc(self, qp):
+        if getattr(self, '_hj', None) is None or self.phase != 'APPROACH' or self.task != 'handle':
+            return super()._flow_vc(qp)
+        b0 = self.flow['b0']
+        return self._hj_v(math.hypot(float(qp[0]) - float(b0[0]), float(qp[1]) - float(b0[1])))
 
     def _handle_qpost(self, t_abs):
         if self.q_h0 is None:
@@ -310,6 +413,8 @@ class DrawerCtrl(PK.TablePickCtrl):
 
     def _advance(self, q):
         el = self.t - self.t_ph0
+        if getattr(self, '_hj', None) is not None and self.phase == 'APPROACH' and self.task == 'handle':
+            self._hj['g'] = max(self._hj['g'], min(self._hj_gp(self.t + DT, float(math.hypot(q[0] - self._bg[0], q[1] - self._bg[1]))), self._hj['g'] + DT / HJ_TG))
         if AIM_KEEP and self.task == 'handle' and self.phase == 'CLOSE' and getattr(self, '_res_t0', None) != self.t_ph0:   # 剛進閉爪（手指還沒碰到）：量殘餘下垂，只取開合軸
             self._res_t0 = self.t_ph0
             yv_ = self.T_grasp[:3, 1]
@@ -329,6 +434,8 @@ class DrawerCtrl(PK.TablePickCtrl):
                 if el >= self.T_unf and float(np.abs(np.asarray(q[3:], float) - Q_UNFOLD).max()) <= UNFOLD_TOL:
                     self.T_rel0 = np.linalg.inv(_T3(q[:3])) @ K.fk(q, 'link_tcp')   # 接近剖面自展開後的構型起算（同拍 _solve 即用；s57 設 None ⇒ 崩潰）
                     self._goto('APPROACH', unfold_s=round(el, 2))
+                    if self._hj_on:
+                        self._hj_init(q)
                     pe_ = getattr(self, 'pending_ext', None)
                     if pe_ is not None:
                         self.pending_ext = None
@@ -528,6 +635,14 @@ class DrawerCtrl(PK.TablePickCtrl):
             Ts = [K.fk(np.r_[np.zeros(3), self._unf_q(t_eff + k * DT)], 'link_tcp') for k in range(XO.N + 1)]
             q_post = np.array([self._unf_q(t_eff + (k + 1) * DT) for k in range(XO.N)])
             tcp_rel, w_p = True, C0.W_FAR                             # 底盤照導航前端／收斂到把手底盤位（nav_window）
+            if self._hj_on and src in ('nav', 'base_goal'):            # 12/25 DR_JBLEND：展開中就照同一條減速剖面靠近（原：0.26 m/s 直到到點當拍突降 0.06）
+                if src == 'base_goal':
+                    X, xi = self._hj_window(qp)
+                else:
+                    X = self._hj_yaw(qp, list(X)); xi = PK.xi_from_X(X, DT)
+                    X, sc_ = P.ref_speed_cap(list(X), P.REF_VCAP_K * self._hj_v(math.hypot(float(qp[0]) - self._bg[0], float(qp[1]) - self._bg[1])), DT, P.REF_WCAP, yaw0=P.yaw_ref_state(self, qp, X, P.REF_WCAP, DT))
+                    if sc_:
+                        xi = PK.xi_from_X(X, DT)
             if getattr(self, 'close_mode', False) and CLOSE_UNF_ANCHOR:  # 關抽屜再夾：已在櫃前（離把手底盤位 ~0.3 m）⇒ 展開段底盤錨定（Isaac 102／替身 s216d：展開 3.9 s 中照導航轉走 2.5–2.7 rad ⇒ 接近第一拍邊大轉邊伸手、自身淨空 5 mm／計算 >125 ms）
                 if getattr(self, 'b_unf', None) is None:
                     self.b_unf = np.asarray(q[:3], float).copy()

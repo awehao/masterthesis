@@ -105,6 +105,7 @@ PARK_DOOR_T = float(os.environ.get('PARK_DOOR_T', '5.0'))           # 門把接�
 PARK_CAP_V, PARK_CAP_W = float(os.environ.get('PARK_CAP_V', '0.02')), float(os.environ.get('PARK_CAP_W', '0.05'))
 BG_CONT = os.environ.get('D2_BG_CONT', '1') == '1'                  # Howard 11/25「開門前先衝過頭再倒車」：導航到點（容許 0.30 m）時底盤 0.24 m/s，參考一拍降到 BG_V 0.06 ⇒ 煞不住衝過 5.5 cm 再挪回（Isaac 124）⇒ 交接延續當下速率、等減速到點
 BG_A = float(os.environ.get('D2_BG_A', '0.15'))                      # 交接後等減速（m/s²）
+APP_YIELD = os.environ.get('D2_APP_YIELD', '0') == '1'            # 12/25：起點→門把這段也用會車層（見 _track_unified）；預設關＝原行為
 POST_INTERP = os.environ.get('D2_POST_INTERP', '1') == '1'          # 門把接近姿態引導逐步內插（見 _track_unified）
 
 
@@ -474,6 +475,9 @@ class MovingGraspCtrl:
         X, xi, obs, umin0, src = self.nav_window(q, qp)
         if obs is None:
             return np.zeros(3), None, 'nav_obstacles_stale', None             # 障礙物資料過期 ⇒ 停止（原停止處置；Codex 20261117_173459）
+        if APP_YIELD and src == 'nav' and getattr(self, 'app_prof', None) is None:   # 12/25：起點→門把這段原本沒有會車層（每趟出發 3 s 就被橫越行人貼到 6–10 cm、還被帶著走 4 s）⇒ 手開始伸向門把之前比照其他行駛段；預設關
+            import door_pass_ctrl as _PASS
+            _PASS.yield_apply(self, qp, X, obs, xi)
         self._xref_cache = (te0, [(float(Xk[0, 2]), float(Xk[1, 2]), math.atan2(float(Xk[1, 0]), float(Xk[0, 0]))) for Xk in X])
         ap_ = getattr(self, 'app_prof', None)
         hold_ = ap_ is None or getattr(self, '_park_hold_arm', False)   # 嚴格停車等待中：手臂保持（同導航期；s203d 等待中門旁姿態引導把手臂拉向門旁解）

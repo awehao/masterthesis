@@ -321,6 +321,9 @@ class TablePickCtrl(P.DoorPassCtrl):
         u_ = XE.minjerk(min(max((self.t - ta_) / 1.0, 0.0), 1.0))[0]   # 到站後 1 s 平順加權（s215d：一步跳到 W_NEAR ⇒ 手臂該拍 0.85 rad/s 尖峰）
         return C0.W_FAR + (C0.W_NEAR - C0.W_FAR) * u_
 
+    def _jb_wq(self):
+        return JB_WQ                                                   # 抽屜把手（DR_JBLEND）換到世界目標後淡出，見 DrawerCtrl
+
     def _jb_active(self):
         return bool(JBLEND and getattr(self, 'flow', None) and self.phase == 'APPROACH' and self._app_gated()
                     and getattr(self, '_jqg', None) is not None and getattr(self, '_jq0', None) is not None)
@@ -766,6 +769,8 @@ class TablePickCtrl(P.DoorPassCtrl):
         X, xi, obs, umin0, src = G.MovingGraspCtrl.nav_window(self, q, qp)
         if obs is None:
             return None, 'nav_obstacles_stale'
+        if src == 'base_goal' and self.phase == 'APPROACH' and getattr(self, '_hj', None) is not None:   # 12/25 DR_JBLEND：導航到點後同一條減速剖面走到站位（原：到點當拍參考由 ~0.18 突降到 BG_V 0.06）
+            X, xi = self._hj_window(qp)
         if FURN_CBF_PAD is not None and type(self) is TablePickCtrl:
             bg_ = getattr(self, '_bg', None)
             far_ = self.motm is None and (bg_ is None or float(np.hypot(qp[0] - bg_[0], qp[1] - bg_[1])) > FURN_NEAR_GOAL)
@@ -813,7 +818,7 @@ class TablePickCtrl(P.DoorPassCtrl):
                 x_, y_ = float(Xk[0, 2]), float(Xk[1, 2]); yaw_ = math.atan2(float(Xk[1, 0]), float(Xk[0, 0]))
                 w_ = 1.0 if self.phase != 'APPROACH' else min(max((rt_ - math.hypot(x_ - b0f_[0], y_ - b0f_[1])) / max(rt_ - ri_, 1e-3), 0.0), 1.0)
                 w_ = max(w_, getattr(self, '_flow_w', 0.0)) if self.phase == 'APPROACH' else w_
-                w_ = w_ * self._soft(k_ * DT)                       # 起步：轉向抓取朝向也漸增
+                w_ = w_ * (1.0 if getattr(self, '_hj', None) is not None else self._soft(k_ * DT))                       # 起步：轉向抓取朝向也漸增
                 Xn_.append(XO.from_xytheta(x_, y_, yaw_ + w_ * ((float(b0f_[2]) - yaw_ + math.pi) % (2 * math.pi) - math.pi)))
             X, xi = Xn_, xi_from_X(Xn_, DT)
             if src == 'nav':
@@ -862,7 +867,7 @@ class TablePickCtrl(P.DoorPassCtrl):
             if qpf is not None and self.phase == 'APPROACH':
                 arm.update(q_post=np.array([qpf(t_eff + (k + 1) * DT) for k in range(XO.N)]), w_q=float(getattr(self, 'app_w_q', 1.0)))
             elif self.phase == 'APPROACH' and self._jb_active() and len(getattr(self, '_jq_refs', [])) == XO.N + 1:
-                arm.update(q_post=np.array(self._jq_refs[1:]), w_q=JB_WQ)   # 展開段關節姿態引導＝同一條關節內插（與 TCP 參考一致、不互相拉扯）
+                arm.update(q_post=np.array(self._jq_refs[1:]), w_q=self._jb_wq())   # 展開段關節姿態引導＝同一條關節內插（與 TCP 參考一致、不互相拉扯）
             self._jq_refs = None
         elif self.phase == 'CARRY':
             Ts = [self._carry_target(t_eff + k * DT) for k in range(XO.N + 1)]

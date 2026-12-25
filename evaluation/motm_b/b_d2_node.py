@@ -934,12 +934,18 @@ def main():
         def _leaf_fuse(self, t):
             """Isaac 57：1.5 s 內 5 筆平均＝84.34°（實際約 84.97°，把手處偏 9 mm ⇒ 關門接近夾爪殼擦橫桿 5 mm 停）⇒ 3 s 內 ≥8 筆取中位數、四分位距 ≤0.3° 才採用。"""
             rec = [p_ for t_, p_ in self.leaf_obs if t - t_ <= 3.0][-15:]
-            if len(rec) < 8:
-                return None
-            q25, q75 = np.percentile(rec, [25, 75])
-            if float(q75 - q25) > math.radians(0.3):
-                return None
-            return float(np.median(rec))
+            if len(rec) >= 8:
+                q25, q75 = np.percentile(rec, [25, 75])
+                if float(q75 - q25) <= math.radians(0.3):
+                    return float(np.median(rec))
+            n2_ = int(os.environ.get('DC_LEAF_N2', '0'))                  # 12/25：上面的條件在單筆雜訊 0.3° 時多半過不了（四分位距期望 0.4°），看得到門扇的十幾秒內可能一直沒過 ⇒ 到了門前看不到就中止（a5_C5_s1）。
+            if n2_ > 0:                                                   #   ⇒ 8 s 內 ≥n2 筆、四分位距 ≤0.6° 也採用中位數（25 筆的中位數標準誤 ≤0.11°，與 8 筆／0.3° 相當）；0＝原行為
+                rec = [p_ for t_, p_ in self.leaf_obs if t - t_ <= 8.0]
+                if len(rec) >= n2_:
+                    q25, q75 = np.percentile(rec, [25, 75])
+                    if float(q75 - q25) <= math.radians(0.6):
+                        return float(np.median(rec))
+            return None
 
         def _corot(self, b, dphi):
             c_, s_ = math.cos(-dphi), math.sin(-dphi)

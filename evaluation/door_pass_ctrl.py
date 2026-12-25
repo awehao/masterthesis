@@ -246,6 +246,49 @@ def _ref_speed_cap(X, v_cap, dt, w_cap=None):
     return [XO.from_xytheta(float(xs[k]), float(ys[k]), float(ths[k])) for k in range(n)], True
 
 
+LEAF_KEEP = float(os.environ.get('D2_LEAF_KEEP', '0'))               # 12/25：穿門行駛時底盤參考離門扇表面的最小距離（m；0＝關＝原行為）。繞門扇尾端時尾端一直落在車頭左前 42–53°
+LEAF_KEEP_V = float(os.environ.get('D2_LEAF_KEEP_V', '0.10'))         #   ＝光達立柱盲區（45°±10°），規劃器與 CBF 都看不到 ⇒ 路徑貼到 10–14 cm（a4_C4_s2 停在 10.0 cm 門檻）。門是自己開的、門角量得到 ⇒ 用門角算
+
+
+def leaf_keep(ctrl, qp, X, dt):
+    """底盤參考視窗離門扇（依實測門角轉到位的門扇方盒）不小於 LEAF_KEEP：太近的點沿「門扇最近點→該點」方向移到界外；其餘點、偏航、進度不動。
+    目前已在界內 ⇒ 界線自目前距離以 LEAF_KEEP_V 往外長（參考不跳）。回 (視窗, 最大移動量 m)。"""
+    if LEAF_KEEP <= 0.0 or getattr(ctrl, 'phi_now', None) is None:
+        return X, 0.0
+    leaf = W._static()[1]
+    a = -float(ctrl.phi_now); ca, sa = math.cos(a), math.sin(a)
+    cx, cy = ca * float(leaf[1][0]) - sa * float(leaf[1][1]), sa * float(leaf[1][0]) + ca * float(leaf[1][1])
+    hx, hy = float(leaf[3][0]), float(leaf[3][1])
+
+    def near(x, y):                                                   # 門扇座標下：最近點與到最近點的向量、距離
+        lx, ly = ca * (x - cx) + sa * (y - cy), -sa * (x - cx) + ca * (y - cy)
+        nx, ny = min(max(lx, -hx), hx), min(max(ly, -hy), hy)
+        return nx, ny, lx - nx, ly - ny, math.hypot(lx - nx, ly - ny)
+    full = LEAF_KEEP + float(W.DOC.RB)
+    d0 = near(float(qp[0]), float(qp[1]))[4]
+    out, mx = [], 0.0
+    for k, Xk in enumerate(X):
+        lim = min(full, d0 + LEAF_KEEP_V * k * float(dt)) if d0 < full else full
+        nx, ny, dx, dy, d = near(float(Xk[0, 2]), float(Xk[1, 2]))
+        if 1e-6 < d < lim - 1e-6:
+            gx, gy = nx + dx * lim / d, ny + dy * lim / d
+            T = np.array(Xk, float)
+            T[0, 2], T[1, 2] = cx + ca * gx - sa * gy, cy + sa * gx + ca * gy
+            mx = max(mx, lim - d)
+            out.append(T)
+        else:
+            out.append(Xk)
+    if mx <= 0.0:
+        return X, 0.0
+    st = getattr(ctrl, '_leaf_st', None)                              # 事件：開始作用一筆、之後最大移動量每多 2 cm 一筆
+    if st is None or float(ctrl.t) - st['t'] > 1.0 or mx > st['mx'] + 0.02:
+        ctrl._ev('pass_leaf_keep', move_cm=round(mx * 100.0, 1), clear_cm=round((d0 - float(W.DOC.RB)) * 100.0, 1), phi_deg=round(math.degrees(float(ctrl.phi_now)), 1))
+        ctrl._leaf_st = dict(t=float(ctrl.t), mx=mx)
+    else:
+        st['t'] = float(ctrl.t)
+    return out, mx
+
+
 def near_v(b):
     """底盤位姿 b 對已知靜態物（牆、家具、已安裝的抽屜櫃；同 clear_door_fast 底盤項的物體與式子）淨空 <NEAR_D ⇒ 回 NEAR_V，否則 None。"""
     if NEAR_V is None:
@@ -651,10 +694,11 @@ class DoorPassCtrl:
             dc_ = DOOR_V is not None and float(qp[1]) < DONE_Y_MIN + max(CAP_BLEND, 0.0)
             vd_ = (DOOR_V if float(qp[1]) < DONE_Y_MIN else DOOR_V + (max(CAP_TOP, DOOR_V) - DOOR_V) * _ss((float(qp[1]) - DONE_Y_MIN) / CAP_BLEND)) if dc_ else 9.0
             X, bp_ = ref_bumpless(self, qp, X, DT)
+            X, lk_ = leaf_keep(self, qp, X, DT)                       # 離門扇（盲區看不到，用門角算）；D2_LEAF_KEEP 未設＝原行為
             nvr_ = near_v(qp[:3])
             vr_ = min(STOW_V if (STOW_MOVE and self.phase == 'STOW') else 9.0, vd_, nvr_ if nvr_ is not None else 9.0)
             X, sc_ = ref_speed_cap(list(X), None if vr_ >= 9.0 else REF_VCAP_K * vr_, DT, min(REF_WCAP, STOW_WZ), yaw0=yaw_ref_state(self, qp, X, min(REF_WCAP, STOW_WZ), DT))
-            if sc_ or bp_:
+            if sc_ or bp_ or lk_ > 0.0:
                 xi = G_xi_from_X(X, DT)
         if src == 'nav':                                              # 會車選邊（s92d）：行人正面迎來且側向不足 ⇒ 依地圖淨空選邊平移參考
             yield_apply(self, qp, X, obs, xi)
