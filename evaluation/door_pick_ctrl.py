@@ -55,6 +55,7 @@ def arm_lim(qa):
     qa = np.asarray(qa, float)
     return np.minimum(XO.LITE6_SAFE.lower + LIM_PAD, qa), np.maximum(XO.LITE6_SAFE.upper - LIM_PAD, qa)
 DR_APP_GATE = APP_GATE and os.environ.get('DR_APP_GATE', '1') == '1'   # 抽屜把手（開、關）也用狀態閘門（Isaac 53：底盤 t=159 到位後照 17.6 s 時間表伸手、停 16 s）
+SOFT_T = float(os.environ.get('PICK_SOFT_T', '0'))                     # 12/25 接近段起步漸增（s；0＝關）：手的追蹤權重與轉向抓取朝向都在這段時間內由小到大（替身 c2_C_s3：切換當拍車頭還差 0.46 rad ⇒ 全部關節 0.1 s 內衝到 0.7 rad/s）
 T_BMIN = float(os.environ.get('PICK_T_BMIN', '2.5'))                  # 伸手進度 0→1 至少這麼久（s131d：已到站時目標一步跳到把手 ⇒ 全身 QP 走貼近自身的路徑、自身淨空 4.3 mm）
 T_LINE_S = max(0.8, D_LINE / 0.06)                                    # 抓取線（預抓→抓取 D_LINE）時長：由狀態觸發後走完
 APP_TOL_Z = float(os.environ['PICK_APP_TOL_Z']) if os.environ.get('PICK_APP_TOL_Z') else None   # 圓柱（直立、側夾）接近完成：水平 ≤5 mm、沿圓柱軸（世界 z）≤ 此值；未設＝原 5 mm 球（第二十七趟 Isaac：東側伸遠，TCP 穩定低 9 mm、水平 <1 mm ⇒ approach_not_reached）
@@ -296,7 +297,20 @@ class TablePickCtrl(P.DoorPassCtrl):
             return max(T_BMIN, 1.875 * float(np.abs(self._jqg - self._jq0).max()) / JB_QD)
         return T_BMIN
 
+    def _soft(self, dt=0.0):
+        """接近段起步 0→1（關 ⇒ 恆 1）；停車重排時程（t_ph0 重設）不重來。"""
+        if SOFT_T <= 0.0 or self.phase != 'APPROACH':
+            return 1.0
+        if getattr(self, '_soft_t0', None) is None:
+            self._soft_t0 = self.t
+        return XE.minjerk(min(max((self.t + dt - self._soft_t0) / SOFT_T, 0.0), 1.0))[0]
+
     def _wp_app(self):
+        if SOFT_T > 0.0 and self.phase == 'APPROACH' and self._soft() < 1.0:
+            return max(self._soft(), 0.02) * self._wp_app0()
+        return self._wp_app0()
+
+    def _wp_app0(self):
         if self.phase != 'APPROACH':
             return C0.W_NEAR
         ta_ = getattr(self, '_t_arr', None) if self.flow else None
@@ -795,10 +809,11 @@ class TablePickCtrl(P.DoorPassCtrl):
         if self.flow and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY') and src in ('nav', 'base_goal'):   # 照導航移動中夾取：位置照導航；離抓取點 r_turn 內偏航依距離轉到抓取朝向（要夾時才轉），夾到抬起後交回路徑朝向
             b0f_ = np.asarray(self.flow['b0'], float); rt_, ri_ = float(self.flow.get('r_turn', 1.0)), float(self.flow.get('r_in', 0.35))
             Xn_ = []
-            for Xk in X:
+            for k_, Xk in enumerate(X):
                 x_, y_ = float(Xk[0, 2]), float(Xk[1, 2]); yaw_ = math.atan2(float(Xk[1, 0]), float(Xk[0, 0]))
                 w_ = 1.0 if self.phase != 'APPROACH' else min(max((rt_ - math.hypot(x_ - b0f_[0], y_ - b0f_[1])) / max(rt_ - ri_, 1e-3), 0.0), 1.0)
                 w_ = max(w_, getattr(self, '_flow_w', 0.0)) if self.phase == 'APPROACH' else w_
+                w_ = w_ * self._soft(k_ * DT)                       # 起步：轉向抓取朝向也漸增
                 Xn_.append(XO.from_xytheta(x_, y_, yaw_ + w_ * ((float(b0f_[2]) - yaw_ + math.pi) % (2 * math.pi) - math.pi)))
             X, xi = Xn_, xi_from_X(Xn_, DT)
             if src == 'nav':

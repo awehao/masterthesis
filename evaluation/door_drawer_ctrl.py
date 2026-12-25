@@ -181,6 +181,7 @@ class DrawerCtrl(PK.TablePickCtrl):
             self.T_rel0 = None
             self.t = float(t0)
             self.motm, self.m_s0, self.m_t0 = None, None, None          # s90d：把手移動中路線參考不可帶進後續段
+            self._soft_t0 = None                                      # PICK_SOFT_T：第二次接近也重新漸增
             self.flow, self._flow_w = app.get('flow'), 0.0               # 關抽屜再夾把手：同樣照導航移動中抓
             self._goto('UNFOLD', task='close', open0=round(self.open0, 4))
             return

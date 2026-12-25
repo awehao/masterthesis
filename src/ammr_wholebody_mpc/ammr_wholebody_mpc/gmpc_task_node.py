@@ -81,7 +81,8 @@ class GMPCTaskNode(GMPCNode):
         # 11/27 N1（Howard 選「住宅任務版」）：純導航比較時把住宅任務的會車層（evaluation/yield_side.py，D2_YIELD_SIDE＋YS_PRED）
         #   接在這裡——每拍求解前只平移參考視窗（同 door_pass_ctrl.yield_apply 的做法：體速度依改後參考重算），CBF、Shield、求解器不變。
         #   開關 NAV_YIELD=1（另需 D2_YIELD_SIDE=1；地圖淨空用 M8_MAP）。住宅任務不設 NAV_YIELD ⇒ 導航節點行為不變（避免與 W-GMPC 的會車層重複套用）。
-        self._t_ys = None
+        self._t_ys = self._t_ys_path = None
+        self._t_cbf_keep = os.environ.get('NAV_CBF_KEEP', 'all')      # 12/25 必要性檢查：求解器的 CBF 用哪些障礙 all（原行為）／none／dyn（只行人）／sta（只靜物）；會車層仍看得到全部（CBF_ENABLE=0 會連會車層一起停掉）
         if os.environ.get('NAV_YIELD', '0') == '1':
             import sys as _sys
             from pathlib import Path as _P
@@ -91,6 +92,12 @@ class GMPCTaskNode(GMPCNode):
             import yield_side as _YS
             self._t_YS = _YS
             self._t_ys = _YS.YieldSide() if _YS.ENABLE else None
+            self._t_ys_path = None                                    # 12/25 避障比較：YS_METHOD＝換會車層的做法（evaluation/yield_topo.py，接口相同）；未設＝原 YieldSide
+            if self._t_ys is not None and os.environ.get('YS_METHOD'):
+                import yield_topo as _YT
+                self._t_ys = _YT.make(os.environ['YS_METHOD'])
+                self._t_ys_path = [None, None] if os.environ.get('YS_PATH', '1') == '1' else None   # YS_PATH=0 ⇒ 不給真實路徑（直線外推）
+                self.get_logger().info(f'gmpc_task_node: YS_METHOD={os.environ["YS_METHOD"]} path={self._t_ys_path is not None}')
             self._t_ys_n = 0
             self.get_logger().info(f'gmpc_task_node: NAV_YIELD 會車層 {"啟用" if self._t_ys else "未啟用（D2_YIELD_SIDE≠1）"}，eval={_ev}，M8_MAP={os.environ.get("M8_MAP")}')
 
@@ -104,8 +111,13 @@ class GMPCTaskNode(GMPCNode):
             ys.ref_dt = float(self._cfg.dt)
             X_ = [np.asarray(x, float).copy() for x in X_ref_win]
             n0 = len(ys.log)
+            kw_ = {}
+            if self._t_ys_path is not None and self.latest_path is not None:
+                if self._t_ys_path[0] is not self.latest_path:
+                    self._t_ys_path = [self.latest_path, np.array([[p_.pose.position.x, p_.pose.position.y] for p_ in self.latest_path.poses], float).reshape(-1, 2)]
+                kw_ = dict(path=self._t_ys_path[1])
             info = ys.apply(self.get_clock().now().nanoseconds * 1e-9, np.array([X_now[0, 2], X_now[1, 2], yaw]),
-                            np.array([c_ * u_[0] - s_ * u_[1], s_ * u_[0] + c_ * u_[1]]), X_, obstacles, float(self.dt))
+                            np.array([c_ * u_[0] - s_ * u_[1], s_ * u_[0] + c_ * u_[1]]), X_, obstacles, float(self.dt), **kw_)
             for e_ in ys.log[n0:]:
                 self._t_ys_n += 1
                 if self._t_ys_n <= 400:
@@ -195,7 +207,8 @@ class GMPCTaskNode(GMPCNode):
                 from .gmpc_wb import GMPCResult as _GR
                 N_ = len(X_ref_win) - 1
                 return _GR(u_opt=np.asarray(self._t_exec, float).copy(), delta_xi_all=np.zeros((N_, 3)), e0=np.zeros(3), solve_time_s=0.0, status='frontend')   # 上一命令＝實際執行回饋
-            r = _o(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=obstacles)
+            r = _o(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles=obstacles if self._t_cbf_keep == 'all' or obstacles is None else None if self._t_cbf_keep == 'none'
+                   else [o_ for o_ in obstacles if bool(o_.get('static')) == (self._t_cbf_keep == 'sta')])
             try:
                 self._t_pub_pred(np.asarray(X_now, float), np.asarray(xi_ref_win, float), np.asarray(r.delta_xi_all, float), np.asarray(r.u_opt, float))
             except Exception:                                         # noqa: BLE001

@@ -349,10 +349,16 @@ def yield_apply(ctrl, qp, X, obs, xi=None, manip=False):
         if ys_ is not None:
             ys_.lock, ys_.along, ys_.off = None, None, 0.0
             ys_.pchoice, ys_.p_off = None, 0.0
+            if hasattr(ys_, 'reset'):                               # yield_topo 的做法
+                ys_.reset()
         return None
     ys = getattr(ctrl, '_ys', None)
     if ys is None:
-        ys = ctrl._ys = YS.YieldSide()
+        if os.environ.get('YS_METHOD'):                             # 12/25 避障比較：換會車層的做法（yield_topo，接口相同）；未設＝原 YieldSide
+            import yield_topo as YT
+            ys = ctrl._ys = YT.make(os.environ['YS_METHOD'])
+        else:
+            ys = ctrl._ys = YS.YieldSide()
     ys.ref_dt = DT
     c_, s_ = math.cos(float(qp[2])), math.sin(float(qp[2])); u_ = np.asarray(ctrl.u_prev[:2], float)
     n0 = len(ys.log)
