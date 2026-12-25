@@ -46,6 +46,7 @@ def gz():
     """Gazebo：Howard 的 N2 20 條路線（gz_metrics.py 的輸出，各批合在一起；同一條路線成對比）。"""
     import glob
     import json
+    import numpy as np
     have = set()
     for f in sorted(glob.glob(os.path.join(RF.E_ if hasattr(RF, 'E_') else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '後續研究/D_避障比較/data/gazebo_20路線_*.jsonl'))):
         for x in open(f, encoding='utf-8'):
@@ -82,7 +83,30 @@ def odom():
     return '\n'.join(o)
 
 
-G = dict(rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
+def front_dev():
+    """開發路線（住宅 401–440）：往前推幾秒 × 前方多擋幾秒。檔案：dev_psa_house（現在的）、dev_front_house。"""
+    import collections
+    import json
+    import numpy as np
+    D = collections.defaultdict(dict)
+    for f in ('dev_psa_house', 'dev_front_house'):
+        for x in open(RF.V + f + '.jsonl'):
+            r = json.loads(x)
+            if r.get('fam') == 'house' and 'err' not in r and '-psa50-nd-' in r['method'] and '-rob' not in r['method']:
+                D[(r['name'], r['seed'])][r['method'].split('-sp-')[-1]] = r
+    M = [('pp', '5 秒（原本）', '不多擋'), ('ppT120', '12 秒', '不多擋'), ('ppT50F30', '5 秒', '3 秒'), ('ppT80F30', '8 秒', '3 秒'), ('ppT120F15', '12 秒', '1.5 秒'), ('ppT120F30', '**12 秒**', '**3 秒**'), ('ppT120F45', '12 秒', '4.5 秒')]
+    K = [k for k, v in D.items() if all(m in v for m, _, _ in M)]
+    o = [f'{len(K)} 條路線', '', '| 往前推 | 前方多擋 | 從人面前 1 m 內過（次） | 從人背後 1 m 內過（次） | 每條時間 s | 離人不到 0.2 m 的路線 | 最近的一條 m | 左右來回（次） |', '|---|---|---|---|---|---|---|---|']
+    c = lambda m, w: sum(1 for k in K for e in D[k][m]['xev'] if e[1] == w and e[2] < 1.0)   # noqa: E731
+    g = lambda m, q: np.array([D[k][m][q] for k in K], float)         # noqa: E731
+    s = lambda m, q: '' if m == 'pp' or not np.any(g(m, q) != g('pp', q)) else RF.star(RF.wx(list(g('pp', q)), list(g(m, q))))   # noqa: E731
+    for m, a, b in M:
+        d = g(m, 'clr_dyn')
+        o.append(f"| {a} | {b} | {c(m, 1)} | {c(m, 0)} | " + ('基準' if m == 'pp' else f"{(g(m, 'T') - g('pp', 'T')).mean():+.1f}{s(m, 'T')}") + f" | {(d < 0.2).sum()} | {d.min():.2f} | {g(m, 'vyrev').mean():.1f}{s(m, 'vyrev')} |")
+    return '\n'.join(o)
+
+
+G = dict(front_dev=front_dev, rob_n1=lambda: sec('rob', 0), rob_house=lambda: sec('rob', 1), vy0_n1=lambda: vy0('n1'), vy0_house=lambda: vy0('house'), odom=odom, gz=gz, steps_n1=lambda: sec('steps', 0), steps_house=lambda: sec('steps', 1), near=lambda: sec('near', 0), methods_n1=lambda: sec('methods', 0), methods_house=lambda: sec('methods', 1),
          need=lambda: sec('need', 0), drop=lambda: sec('drop', 0), pred_house=lambda: predpart(0, 0), pred_old_house=lambda: predpart(0, 1), pred_n1=lambda: predpart(1, 0), pred_old_n1=lambda: predpart(1, 1), flip=lambda: sec('flip'))
 if __name__ == '__main__':
     t = open(sys.argv[1], encoding='utf-8').read()

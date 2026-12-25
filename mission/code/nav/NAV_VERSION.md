@@ -57,6 +57,7 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`�
 |---|---|---|
 | `YS_PEDS=scan` | 會車層改用掃描輪廓估行人的位置和速度（避開四根柱子盲區造成的假移動） | `evaluation/scan_peds.py` |
 | `PLAN_PEDS=1 PLANNER_SCAN=/scan_plan` | 送給全域規劃器的掃描，把行人換成他在車子到達時會在的位置 | `evaluation/plan_scan.py` |
+| `PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0`（要先開 `PLAN_PEDS`） | 行人的位置最多往前推 12 秒（原本 5 秒），他前方再多擋 3 秒會走到的地方，路徑就不會畫在他前面、跟他同方向賽跑 | `evaluation/plan_scan.py` |
 | `PATH_SMOOTH=0.40 PATH_SMOOTH_START=1` | 路徑先磨平再交給 GMPC（規劃器在 5 cm 格子上找路，路徑是折線） | `evaluation/path_smooth.py` |
 | `PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50`（要先開 `PATH_SMOOTH`、`PLAN_PEDS`） | 磨平時，離行人「車子走到那裡時會在的位置」不到 0.5 m 的地方不准再靠近（原本只查眼前的障礙物） | `evaluation/path_smooth.py`、`gmpc_task_node.py` |
 | `PATH_WIDE=1`（要先開 `PATH_SMOOTH`） | 磨平後，在左右 40 cm 內找最快的走法，自動往空處靠。**試過，不採用**：離牆限速改成看方向之後，它反而讓每條路線慢 1.4 秒 | `evaluation/path_smooth.py` |
@@ -66,7 +67,7 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`�
 
 ```
 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0
-PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 HALT_OBS=1
+PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0 PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 HALT_OBS=1
 ```
 
 `PATH_WIDE=1` 不採用。依據：`後續研究/D_避障比較/README.md`。GMPC 核心（`gmpc.py`、`gmpc_wb.py`）、CBF、追蹤器門檻、Shield 程式都沒有改。
