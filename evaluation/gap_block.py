@@ -2,11 +2,12 @@
 """卡住就換路（12/26；預設不用）。
 原因：規劃器把車當成半徑 0.33 m，CBF 要車中心離障礙 0.43 m。寬 0.66–0.86 m 的縫，規劃器說能走、CBF 不放行，車就停在縫口。
   Gazebo 280 趟裡沒走到的 10 趟全是這樣（離障礙 0.36–0.41 m，停 54–125 s），而改走別邊多半只多 3–7 m。
-做法：下面任一種算卡住（離目標還遠，而且前方 1.5 m 路線的淨空小於 CBF 要的距離）
+做法：離目標還遠，前方 1.5 m 路線的淨空小於 CBF 要的距離，而且那裡左右兩邊的東西真的夾得比 GB_WIDE（0.88 m）窄，再加上下面任一種 ⇒ 卡在窄縫
     GB_T（10）秒都在 GB_R（0.5 m）的範圍裡，旁邊沒有人在走；
     GB_T2（20）秒都在 GB_R2（1.0 m）的範圍裡（在縫口慢慢來回），不管旁邊有沒有人。
   ⇒ 在前方路上橫著畫一道牆，**只給規劃器看**（跟 plan_scan 一樣改掃描的距離），規劃器就會改走別邊。
   換目標就撤掉；擋了之後沒有別的路（規劃器連續 GB_FAIL 秒沒有新路徑）也撤掉，並且 60 s 內不再畫。
+  門口在等一整排人過（門夠寬）不算：換路只會白繞（對照台 n1_office 303）。
 不動 GMPC、CBF、Shield、規劃器參數。"""
 import math
 import os
@@ -20,6 +21,7 @@ class GapBlock:
     def __init__(self):
         self.T, self.R = _f('GB_T', '10.0'), _f('GB_R', '0.50')       # 幾秒內都沒離開多大的範圍＝卡住（s、m）；停著不動和在縫口來回都算
         self.NEED, self.D_GOAL = _f('GB_NEED', '0.42'), _f('GB_DGOAL', '1.0')   # 前方淨空小於這個才算窄縫（CBF 要 0.43）；離目標不到這個就不管
+        self.WIDE = _f('GB_WIDE', '0.88')                             # 兩邊的東西離多近才算窄縫（m；CBF 每邊要 0.43）
         self.AHEAD, self.HALF, self.R_W = _f('GB_AHEAD', '0.47'), 1.0, 0.06     # 牆離車多遠（要大於規劃器半徑，不然起點就在障礙裡）、往左右各延伸多長、牆的粗細
         self.D_PED, self.FAIL, self.NMAX = _f('GB_DPED', '1.5'), _f('GB_FAIL', '4.0'), 4
         self.T2, self.R2 = _f('GB_T2', '20.0'), _f('GB_R2', '1.0')    # 這麼久都沒離開這個範圍：不管旁邊有沒有人在走，都算卡住（在縫口慢慢來回）
@@ -58,6 +60,13 @@ class GapBlock:
         j = int(np.argmin(c))
         if c[j] >= self.NEED:
             return False
+        V = pts - X[j]
+        dv = np.hypot(*V.T)
+        a = int(np.argmin(dv))                                        # 最近的那一邊；另一邊＝方向差 100° 以上的點
+        opp = pts[(V @ V[a]) < -0.17 * dv * dv[a]]
+        w = float(np.hypot(*(opp - pts[a]).T).min()) if len(opp) else 9.9
+        if w >= self.WIDE:                                            # 左右沒有真的夾窄（例：在門口等一整排人過）：換路沒有用
+            return False
         far = np.hypot(*(X - q).T)
         k = next((i for i in range(j, len(X)) if far[i] >= self.AHEAD), None)   # 最窄的地方；太靠近車就往前挪
         if k is None:
@@ -76,7 +85,7 @@ class GapBlock:
             return False
         self.walls.append(W)
         self.hist = []
-        self.log.append(dict(t=round(t, 2), what='gap_block', q=np.round(q, 2).tolist(), at=np.round(X[k], 2).tolist(), clr=round(float(c[j]), 2), n=len(W)))
+        self.log.append(dict(t=round(t, 2), what='gap_block', q=np.round(q, 2).tolist(), at=np.round(X[k], 2).tolist(), clr=round(float(c[j]), 2), w=round(w, 2), n=len(W)))
         return True
 
     def apply(self, q, rg, amin, ainc, blind=None):
