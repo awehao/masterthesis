@@ -26,6 +26,8 @@ NPH, PHYS, DT, D_STEPS = P.NPH, P.PHYS, P.DT, P.D_STEPS
 _T3, _log_R, _exp_R = P._T3, P._log_R, P._exp_R
 D_LINE = float(os.environ.get('PICK_D_LINE', '0.08'))
 T_SETTLE = float(os.environ.get('PICK_T_SETTLE', '1.0'))
+EARLY = os.environ.get('PICK_EARLY', '0') == '1'                      # 12/25：到位就做——參考走完（剩 T_SETTLE 的等待段）且手已到位、幾乎不動 ⇒ 立刻閉爪／開始看筆，不等名目時刻；門檻不變；預設關
+EARLY_V = float(os.environ.get('PICK_EARLY_V', '0.01'))               # 手的速率門檻（m/s）
 GRASP_DEPTH = float(os.environ.get('PICK_GRASP_DEPTH', '0.004'))     # 瓶子線 bottle_s0_ctrl.GRASP_DEPTH
 T_CLOSE, EVID_S, EVID_TO_S = 0.6, 0.3, 3.0
 CONTACT_N = float(os.environ.get('PICK_CONTACT_N', '0.5'))
@@ -617,7 +619,8 @@ class TablePickCtrl(P.DoorPassCtrl):
             self._vtcp_last = v_tcp
             path_ok = self.motm is not None and self.motm.get('path') and self.m_s0 is not None and v_tcp <= 0.02   # 依導航路徑：TCP 已到位且相對目標（世界固定）幾乎不動 ⇒ 即閉爪，不等名目時刻（Howard 11/20 時機由狀態決定）
             gate_ok = gated_ and self._t_arr is not None and getattr(self, '_t_line0', None) is not None and self.t - self._t_line0 >= self._tls() and v_tcp <= 0.02   # 狀態閘門：抓取線走完、TCP 到位幾乎不動 ⇒ 即閉爪
-            if (el >= self.T_app or path_ok or gate_ok) and ep_ok and er <= 3.0:
+            early_ok = EARLY and self.motm is None and not self.flow and not gated_ and el >= self.T_app - T_SETTLE + 0.1 and ep <= 0.003 and v_tcp <= EARLY_V   # 12/25 到位就閉爪（比原門檻嚴：3 mm）
+            if (el >= self.T_app or path_ok or gate_ok or early_ok) and ep_ok and er <= 3.0:
                 self.b_anchor = np.asarray(q[:3], float).copy()
                 self.finger_cmd = P.FINGER_OPEN
                 self._goto('CLOSE', ep_mm=round(ep * 1e3, 2), er_deg=round(er, 2))

@@ -1,0 +1,235 @@
+diff --git a/evaluation/avoid_bench/lockstep.py b/evaluation/avoid_bench/lockstep.py
+index a1ccb6713..f03d3cd67 100644
+--- a/evaluation/avoid_bench/lockstep.py
++++ b/evaluation/avoid_bench/lockstep.py
+@@ -70,6 +70,8 @@ _u = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte))       # noqa: E7
+ _D, _I = ctypes.c_double, ctypes.c_int
+ DT, R_ROB, NB = 0.05, 0.30, 360
+ AMIN, AINC, RMAX = -3.14159, 2 * 3.14159 / 359, 10.0
++_brg = np.degrees(AMIN + AINC * np.arange(NB)) % 360.0                # 車體柱子擋住的四個方向（scan_relay 同一式子：45／135／225／315° 各 ±10°，80 條光束＝無回波）
++BLIND = np.any([np.minimum((_brg - c) % 360.0, 360.0 - (_brg - c) % 360.0) <= 10.0 for c in (45.0, 135.0, 225.0, 315.0)], axis=0) if os.environ.get('BENCH_BLIND', '1') == '1' else np.zeros(NB, bool)
+ MAPS = os.path.join(WS, 'src', 'ammr_bringup', 'maps')
+ 
+ 
+@@ -256,6 +258,8 @@ class Tap:
+     def __init__(self, L, node, nopath):
+         self.L, self.node, self.nopath, self.ms, self.act = L, node, nopath, [], 0
+         self.ref_dt = 0.05
++        self.truth = None                                             # -orc：理想的動靜判斷（只留真的行人；看上限用）
++        self.ev, self.evms = None, []                                 # -ev：move_evidence（雷射看過是空的）
+ 
+     @property
+     def log(self):
+@@ -267,7 +271,12 @@ class Tap:
+         if not isinstance(self.L, YS.YieldSide):
+             P = self.node.latest_path
+             kw['path'] = None if (P is None or self.nopath) else np.array([[p.pose.position.x, p.pose.position.y] for p in P.poses])
++        if self.truth is not None and obs is not None:
++            C = [(f(Bus.t)[0], max(a, b)) for _, a, b, f in self.truth]
++            obs = [o if o.get('static') or any(float(np.hypot(o['x'] - c[0], o['y'] - c[1])) < r + 0.25 for c, r in C) else {**o, 'static': True, 'vx': 0.0, 'vy': 0.0} for o in obs]
+         w = time.perf_counter()
++        if self.ev is not None:
++            obs = self.ev.tag(Bus.t, obs)
+         i = self.L.apply(t, q, v, X, obs, dt, **kw)
+         self.ms.append(1e3 * (time.perf_counter() - w))
+         self.act += i is not None
+@@ -279,7 +288,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
+             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
+ 
+ 
+-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0):
++def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False):
+     S = scenario(fam, name, sd)
+     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
+     Bus.reset()
+@@ -319,6 +328,11 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
+     L = make_layer(kind, G, S['map'] is not None)
+     tap = Tap(L, ctl, kind.endswith(':np')) if L is not None else None
+     ctl._t_ys = tap
++    if orc and tap is not None:
++        tap.truth = S['mov']
++    if ev and tap is not None:
++        import move_evidence as ME
++        tap.ev = ME.Evidence()
+     cmd = dict(nav=np.zeros(3), out=np.zeros(3), sm=np.zeros(3), t=-9.0, solve=[], sh=0, shn=0)
+     tw = lambda m: np.array([m.linear.x, m.linear.y, m.angular.z])    # noqa: E731
+     Bus.taps['/cmd_vel_nav'] = lambda m: cmd.update(nav=tw(m), t=Bus.t)
+@@ -375,10 +389,15 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
+             LIB.raycast(G.dist.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), G.H, G.W, _D(G.res), _D(G.ox), _D(G.oy), _D(q[0]), _D(q[1]), _D(q[2]), NB, _D(AMIN), _D(AINC),
+                         _D(RMAX), _d(np.ascontiguousarray(C)), len(C), _d(np.ascontiguousarray(B)), len(B), _d(rg))
+             rg += rng.normal(0, 0.01, NB)
++            rg[BLIND] = np.inf
+             m = LaserScan()
+             m.header.frame_id, m.header.stamp = 'lidar_link', fake_ros._Clock().now().to_msg()
+             m.angle_min, m.angle_max, m.angle_increment, m.range_min, m.range_max = AMIN, -AMIN, AINC, 0.12, RMAX
+             m.ranges = rg.astype(np.float32).tolist()
++            if tap is not None and tap.ev is not None:
++                w_ = time.perf_counter()
++                tap.ev.scan(t, est[0], rg, AMIN, AINC)
++                tap.evms.append(1e3 * (time.perf_counter() - w_))
+             trk._scan_cb(m)
+             shd._scan_cb(m)
+         if t >= tpl:
+@@ -410,7 +429,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
+             hold = 0
+     H = np.array(rows)
+     o = metrics(H, ok, S, goal)
+-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
++    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
+     if tap is not None:
+         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
+@@ -464,14 +483,14 @@ CASES = dict(n1=['n1_bigarena', 'n1_office', 'n1_warehouse'], house=['table', 'd
+ 
+ def _ver():
+     import hashlib
+-    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
++    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'move_evidence.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
+ 
+ 
+ VER = _ver()
+ 
+ 
+ def _job(a):
+-    """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）、-us（NAV_UNSTUCK 卡住解鎖）、-drop20（障礙清單間歇消失 2.0 s）、-loc20（定位偏 0.20 m）、-sha60／-shz0（Shield 的 alpha 6.0、靜止間距 d0 0 m）。"""
++    """方法名後面可加：-nocbf／-cbfdyn／-cbfsta（CBF 全關／只留行人／只留靜物）、-nosh（Shield 關）、-rob40（規劃器車半徑 0.40）、-sm30（CBF 靜物邊界 0.30）、-us（NAV_UNSTUCK 卡住解鎖）、-drop20（障礙清單間歇消失 2.0 s）、-loc20（定位偏 0.20 m）、-sha60／-shz0（Shield 的 alpha 6.0、靜止間距 d0 0 m）、-orc（理想的動靜判斷，看上限）、-ev（move_evidence 動靜判斷）。BENCH_BLIND=0 ⇒ 不模擬雷射盲區（12/25 中午以前的結果）。"""
+     try:
+         import re
+         k, cbf, kw = a[3], None, {}
+@@ -480,13 +499,17 @@ def _job(a):
+                 k, cbf = k.replace(sfx, ''), m
+         if '-us' in k:
+             k, kw['us'] = k.replace('-us', ''), True
++        if '-orc' in k:
++            k, kw['orc'] = k.replace('-orc', ''), True
++        if '-ev' in k:
++            k, kw['ev'] = k.replace('-ev', ''), True
+         if '-nosh' in k:
+             k, kw['shield'] = k.replace('-nosh', ''), False
+         for key, sc in (('rob', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
+             m = re.search(rf'-{key}(\d+)', k)
+             if m:
+                 k, kw[dict(shz='sh0').get(key, key)] = k.replace(m.group(0), ''), int(m.group(1)) / sc
+-        return dict(ver=VER, **run(a[0], a[1], a[2], k, cbf=cbf, **kw))
++        return dict(ver=VER, blind=int(BLIND.any()), **run(a[0], a[1], a[2], k, cbf=cbf, **kw))
+     except Exception as e:                                            # noqa: BLE001
+         import traceback
+         return dict(fam=a[0], name=a[1], seed=a[2], method=a[3], err=repr(e), tb=traceback.format_exc()[-600:])
+diff --git a/evaluation/avoid_bench/run_gz_par.sh b/evaluation/avoid_bench/run_gz_par.sh
+index 99f9ebff4..b6d4de57d 100755
+--- a/evaluation/avoid_bench/run_gz_par.sh
++++ b/evaluation/avoid_bench/run_gz_par.sh
+@@ -1,6 +1,7 @@
+ #!/usr/bin/env bash
+ # 避障比較的 Gazebo 批次（12/25）：同 run_n2_batch.sh 的條件與正式路線，多車道平行（車道隔離照 run_n1_par.sh）。
+ # 用法：run_gz_par.sh <批次名> <布局,...> <種子起> <種子迄> <組別,...> [車道數=3]      組別的環境變數見 gz_cfg.txt
++# FASTDDS_BUILTIN_TRANSPORTS=UDPv4：共用記憶體傳輸的資料埠（7000 起）是整台機器共用的，多車道會互搶而丟訊息（12/25 avgz1：7 次啟動失敗 6 次；11/27 n1hardpilot 同型）。
+ # 結果：results/<批次>/<布局>_crossing_k<種子>_<組別>.csv；停止：touch results/<批次>/stop
+ cd "$(dirname "$0")/../.."
+ WS=$PWD
+@@ -32,7 +33,7 @@ run_case() {   # $1 車道 $2 布局 $3 種子 $4 組別
+   [ -s "$R/${LY}_crossing_k${K}_${CF}.csv" ] && return 0                         # 接續：已有結果就跳過
+   for TRY in 1 2 3; do
+     OUT=$L/${LY}_crossing_k${K}_${CF}_t${TRY}.out
+-    setsid env ROS_DOMAIN_ID=$((70 + LN)) GZ_PARTITION=avlane${LN} PAR_SAFE=1 PAR_ID=$((10 + LN)) \
++    setsid env ROS_DOMAIN_ID=$((70 + LN)) GZ_PARTITION=avlane${LN} FASTDDS_BUILTIN_TRANSPORTS=UDPv4 GZ_IP=127.0.0.1 PAR_SAFE=1 PAR_ID=$((10 + LN)) \
+       POSES_CSV=$WS/evaluation/results/n1_poses_${LY}.csv BIGARENA=1 SCENE=$LY TRAJ=bigarena_traffic GUI=0 SEED_FIRST=$K \
+       SHIELD=1 GUARD=1 NAV_VMAX=0.26 AMMR_OBSTACLE_MODE=scheduled AMMR_TRAJ_FILE=$F \
+       HEADING=1 GMPC_TASK=1 NAV_YIELD=1 D2_YIELD_SIDE=1 YS_PRED=1 M8_MAP=$LY $(cfg_env "$CF") \
+diff --git a/evaluation/b_weight/mission_one.sh b/evaluation/b_weight/mission_one.sh
+index 4122dca97..41b3ed82b 100644
+--- a/evaluation/b_weight/mission_one.sh
++++ b/evaluation/b_weight/mission_one.sh
+@@ -13,7 +13,7 @@ case $k in
+   K12d) ARGS=("B_W_POLICY=reach=$F12;carry=$F12;reach_marker=$F5;carry_marker=$F5" B_W_OBJ_ONLY=1 B_W_HI=25 "${SPD[@]}");;   # 12/20 行駛段原權重（沒給 drive 組＝1,1,1,1）
+   O) ARGS=();;                                     # 12/20 原主線：不帶任何倍率、原速
+   C2) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08);;   # 12/25 順暢版 c2
+-  C3) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0 LAUNCH_EXTRA=robot_radius:=0.40);;   # 12/25 ＋接近起步漸增＋格點會車層＋Shield 縮到停車距離＋規劃半徑 0.40
++  C3) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0);;   # 12/25 ＋接近起步漸增＋格點會車層＋Shield 縮到停車距離
+   C) ARGS=(PRESET=candidate_b_weight);;            # 12/20 候選基準（同 K12c，走 PRESET）
+   *) echo "未知組 $k"; exit 1;;
+ esac
+diff --git a/evaluation/door_pass_ctrl.py b/evaluation/door_pass_ctrl.py
+index c932fb340..9e7eefe97 100644
+--- a/evaluation/door_pass_ctrl.py
++++ b/evaluation/door_pass_ctrl.py
+@@ -363,7 +363,19 @@ def yield_apply(ctrl, qp, X, obs, xi=None, manip=False):
+     c_, s_ = math.cos(float(qp[2])), math.sin(float(qp[2])); u_ = np.asarray(ctrl.u_prev[:2], float)
+     n0 = len(ys.log)
+     ys.manip = bool(manip)                                          # 抓取／操作中：預測選動作只可減速（s195d：加速 1.2 倍超過移動中抓取限速 ⇒ W-GMPC 底盤後處理改命令 ⇒ 停）
+-    info = ys.apply(float(ctrl.t), np.asarray(qp[:3], float), np.array([c_ * u_[0] - s_ * u_[1], s_ * u_[0] + c_ * u_[1]]), X, obs, NPH * PHYS)
++    a_ = (float(ctrl.t), np.asarray(qp[:3], float), np.array([c_ * u_[0] - s_ * u_[1], s_ * u_[0] + c_ * u_[1]]), X, obs, NPH * PHYS)
++    if os.environ.get('YS_METHOD'):                                 # 替代做法出例外 ⇒ 這拍參考還原、重設、記事件；CBF 照常擋（不讓控制器跟著掛掉）
++        X0_ = [np.array(k_, float) for k_ in X]
++        try:
++            info = ys.apply(*a_)
++        except Exception as ex_:
++            for k_, x0_ in zip(X, X0_):
++                k_[...] = x0_
++            ys.reset() if hasattr(ys, 'reset') else None
++            ctrl._ev('yield_method_error', err=repr(ex_)[:200])
++            info = None
++    else:
++        info = ys.apply(*a_)
+     for e_ in ys.log[n0:]:
+         e_ = dict(e_); w_ = e_.pop('what'); e_['t_ys'] = e_.pop('t', None)   # 控制器 _ev 自帶 t（s93d：重複關鍵字 ⇒ 工作程序例外）
+         ctrl._ev(w_, **e_)
+diff --git a/mission/code/nav/NAV_VERSION.md b/mission/code/nav/NAV_VERSION.md
+index 25fe60126..40eb65d09 100644
+--- a/mission/code/nav/NAV_VERSION.md
++++ b/mission/code/nav/NAV_VERSION.md
+@@ -36,7 +36,7 @@ NAV_VMAX=0.26                # 四個方法平移速度上限一致（各軸＋G
+ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`、`CBF_PRUNE_RANGE`、`CBF_FAR_STRIDE`、`PLAN_BLEND`）**不設**＝程式預設，與住宅任務相同。
+ `NAV_YIELD`、`NAV_VMAX`、GUARD 的 `v_xy_max` 都是不設就與原行為相同。
+ 
+-## 檔案雜湊（12/25 更新，git 1ffbab301；之後改了任何一個，這一版就不再成立，要更新本檔）
++## 檔案雜湊（12/25 更新，git 1f5e60201；之後改了任何一個，這一版就不再成立，要更新本檔）
+ 
+ 11/27 晚更新：`gmpc_task_node.py` 加了 NAV_UNSTUCK（卡住解鎖）與 NAV_ZERO_OBS_VEL（N2 消融 B），`yield_side.py` 加了 YS_PRED_SPEED_ONLY（N2 消融 E）。
+ 三者都是**預設關閉**，住宅任務（run_d2_isaac.sh、task.env）沒有設 ⇒ 住宅任務行為與上一版相同；雜湊因此改變。
+@@ -49,6 +49,9 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`
+ - `NAV_CBF_KEEP=all|none|dyn|sta`：求解器的 CBF 看得到哪些障礙物；會車層照樣看得到全部。
+   （`CBF_ENABLE=0` 不等於「只關 CBF」：障礙物清單會變成空的，會車層也跟著失效。N2 的 C 組就是這樣，紀錄裡會車層 0 次動作。）
+ 
++同日 `omni_bot_dynamic.launch.py` 加 `SHIELD_D0`（Shield 靜止間距，不設＝0.05，與上一版相同）；另外 `run_omnibot_dynamic.sh`、`run_d2_isaac.sh`、`run_d2_stub.sh` 加 `LAUNCH_EXTRA`（把額外參數原樣交給 launch，不設＝空）。
++避障比較的建議組合（**還沒升為預設**）：`YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0`。依據：`後續研究/D_避障比較/README.md`。
++
+ ```
+ 2a1e2148b0d4bc22  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc.py
+ 887bbdd591b40ed1  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_node.py
+@@ -59,7 +62,7 @@ e6db2380a74f041c  src/ammr_wholebody_mpc/ammr_wholebody_mpc/scan_obstacle_tracke
+ 11fc2ffc37290adb  src/ammr_wholebody_mpc/ammr_wholebody_mpc/wheel_limit_guard.py
+ 7f52031211741748  src/ammr_wholebody_mpc/ammr_wholebody_mpc/goal_to_plan_relay.py
+ 2508e250cff524e7  evaluation/yield_side.py
+-e54c24c2b0931538  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
++a3a77a1875e42c76  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
+ 3900dae17c82cfed  src/ammr_wholebody_mpc/config/gmpc_params.yaml
+ 898dce238b9e237a  src/my_omnibot_description/config/nav2_localization.yaml
+ ```
+diff --git a/後續研究/D_避障比較/README.md b/後續研究/D_避障比較/README.md
+index 6ceb424ea..0df4eeb09 100644
+--- a/後續研究/D_避障比較/README.md
++++ b/後續研究/D_避障比較/README.md
+@@ -122,10 +122,10 @@ Howard 的要求：「作幾個避障，看哪個最好，跟我之前的比較
+ | 只改參考、不動 GMPC | 可以 | 可以 | 可以 | 可以 |
+ | 夾取、開抽屜時只減速、不側移 | 可以 | 可以 | 可以 | 可以 |
+ | 保持車頭方向 | 可以 | 可以 | 可以 | 可以 |
+-| 沒有真實路徑也能用 | 可以 | 可以 | 可以 | 可以，但多卡 4 條 |
++| 沒有完整路徑也能用 | 可以 | 可以 | 可以 | 可以（配縮小的 Shield：59 到達、58 乾淨；有路徑時 59、59） |
+ | 結果每次一樣（好除錯） | 是 | 是 | 否，靠隨機取樣 | 是 |
+ 
+-全身控制器那邊目前只拿到 1 s 的參考視窗、沒有完整路徑，也就是「沒有真實路徑」那一欄（52 到達／51 乾淨，仍跟原本的差不多）。
++全身控制器那邊只拿到 1 s 的參考視窗、沒有完整路徑。這種情況下格點法要配縮小的 Shield 才好（現在的寬度只有 52 到達、51 乾淨），所以兩個要一起開。不用另外接路徑過去。
+ 
+ ## 限制
+ 
+diff --git a/文獻對照.md b/文獻對照.md
+index ca8bd55f9..41f4f3016 100644
+--- a/文獻對照.md
++++ b/文獻對照.md
+@@ -1593,3 +1593,5 @@ Howard 12/25「作幾個避障看哪個最好、跟我之前的比較」「最
+ - **行人追蹤**（四種共用）：等速模型卡爾曼濾波（Kalman 1960，標準作法）＋由雷射表面點擬合圓心；「近 2 s 淨位移與估計速度一致才算在走」的過濾是工程設計。
+ - **預測不確定度隨時間放寬**：標準差 √(0.05²＋(0.03 t)²) m，換算成侵入機率代價。概念同機率式避碰，**不是**機會約束（沒有機率保證）。
+ - **必要性檢查的作法**：同一組情境、同一組雜訊種子逐項關閉（消融）。CBF 分成「行人部分」與「靜物部分」；`CBF_ENABLE=0` 會讓節點把障礙清單設成 None、會車層跟著停用（N2 的 C 組即是），所以改用 `NAV_CBF_KEEP` 只在求解器入口拿掉。
++- **Shield 邊界縮小**（`SHIELD_ALPHA=6.0 SHIELD_D0=0.0`，預設不變 2.0／0.05）：Shield 本體仍是既有的雷射距離屏障加煞車上限（§40），這裡只改兩個參數，讓各層出手順序變成「會車層 → CBF → Shield」。數值由停車測試決定（全速 0.26 m/s 正面、底盤延遲加倍、雷射雜訊三倍、0.10 m 前突然出現），屬工程取值、無文獻依據。**不可主張**：對任意速度的行人都不碰撞；測的是自己停得住，不是對方撞過來。
++- **規劃半徑與 CBF 邊界不一致**（0.33 對 0.43 m）：0.66–0.86 m 的窄縫規劃器認為可走、CBF 不放行。備用開關 `LAUNCH_EXTRA=robot_radius:=0.40`，正式路線沒有差別，不採用。

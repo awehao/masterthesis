@@ -105,6 +105,11 @@ PARK_DOOR_T = float(os.environ.get('PARK_DOOR_T', '5.0'))           # 門把接�
 PARK_CAP_V, PARK_CAP_W = float(os.environ.get('PARK_CAP_V', '0.02')), float(os.environ.get('PARK_CAP_W', '0.05'))
 BG_CONT = os.environ.get('D2_BG_CONT', '1') == '1'                  # Howard 11/25「開門前先衝過頭再倒車」：導航到點（容許 0.30 m）時底盤 0.24 m/s，參考一拍降到 BG_V 0.06 ⇒ 煞不住衝過 5.5 cm 再挪回（Isaac 124）⇒ 交接延續當下速率、等減速到點
 BG_A = float(os.environ.get('D2_BG_A', '0.15'))                      # 交接後等減速（m/s²）
+# 12/25 D2_APP_JB=1（預設關＝原行為）：伸手抓門把改走關節內插。原本是手的位置走直線混接 ⇒ 第 4、6 關節先往反方向轉再轉回來，有一段頂到 1.0 rad/s 上限、車子還要幫忙補位。
+#   現在手臂由目前姿勢平順轉到「抓取底盤位上的抓取姿勢」，掛在預測的實際底盤上（車子把手送過去）；最後 D2_APP_JB_TW 秒換到世界固定的抓取線（同原本），之後完全一樣。時程、門檻、車子的參考都不變。
+APP_JB = os.environ.get('D2_APP_JB', '0') == '1'
+APP_JB_TW, APP_JB_QD = float(os.environ.get('D2_APP_JB_TW', '1.5')), float(os.environ.get('D2_APP_JB_QD', '0.9'))   # 換到抓取線的時間（s）、關節峰速上限（rad/s）
+APP_JB_SEED = np.array([-0.354, -0.088, 1.435, -1.421, -0.358, -0.157])   # 門旁抓取分支（同原姿態引導的種子）
 APP_YIELD = os.environ.get('D2_APP_YIELD', '0') == '1'            # 12/25：起點→門把這段也用會車層（見 _track_unified）；預設關＝原行為
 POST_INTERP = os.environ.get('D2_POST_INTERP', '1') == '1'          # 門把接近姿態引導逐步內插（見 _track_unified）
 
@@ -254,6 +259,8 @@ class MovingGraspCtrl:
         sf = float(ap.get('s_final', 0.0))                             # 最終抓取深度留量（外殼—橫桿名目 6.8 mm 太緊：開門中停止路徑吃掉約 2 mm；u8／s4）
         s_ = sf + (float(ap['d_line']) - sf) * (1.0 - XE.minjerk(u)[0]) if t < Te else sf
         Tl = self.T_at(self.handle_ref(), max(s_, 0.0))
+        if getattr(self, '_ajb', None):
+            return self._app_jb_target(t, t_abs, Tl)
         beta = XE.minjerk(min(max(t / max(Tb_, 1e-6), 0.0), 1.0))[0]
         if beta >= 1.0 - 1e-12:
             return Tl
@@ -275,6 +282,52 @@ class MovingGraspCtrl:
             Kx = np.array([[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]]); a_ = beta * th
             Rb = np.eye(3) + math.sin(a_) * Kx + (1 - math.cos(a_)) * Kx @ Kx
         Tt = np.eye(4); Tt[:3, :3] = Tb[:3, :3] @ Rb; Tt[:3, 3] = (1 - beta) * Tb[:3, 3] + beta * Tl[:3, 3]
+        return Tt
+
+    def _app_jb_init(self, ap, qp):
+        """D2_APP_JB：接近第一拍算抓取底盤位上的抓取姿勢；解不到、離分支太遠、時間不夠 ⇒ 不用（照原本）。之後每拍更新預測底盤。"""
+        jb = getattr(self, '_ajb', None)
+        if jb is None:
+            q0, ok, r_, dq, T_ = np.asarray(qp[3:9], float).copy(), False, float('nan'), float('nan'), float('nan')
+            if ap.get('base_goal') is not None and ap.get('line') is None and not PARK_STRICT:
+                qg, r_ = self._ik(np.asarray(ap['base_goal'], float)[:3], self.T_at(self.handle_ref(), float(ap.get('s_final', 0.0))), APP_JB_SEED)
+                qg = np.asarray(qg, float)
+                ok = bool(r_ < 1e-6 and np.isfinite(qg).all() and float(np.abs(qg - APP_JB_SEED).max()) <= 0.6 and (qg >= self.lim_lo).all() and (qg <= self.lim_hi).all())
+                dq = float(np.abs(qg - q0).max()) if ok else dq
+                T_ = max(float(ap['T_b']), 1.875 * dq / APP_JB_QD) if ok else T_
+                ok = ok and T_ <= float(ap['T']) - float(ap.get('t_settle', 0.6)) + 1e-6
+            jb = self._ajb = dict(q0=q0, qg=qg, T=T_, tw=min(APP_JB_TW, 0.5 * T_)) if ok else False
+            self._ev('pick_app_jb', ok=ok, resid=float(r_), dq_max=round(dq, 3), T=round(T_, 2))
+        if jb:
+            jb['qp'] = np.asarray(qp[:3], float).copy()
+        return jb or None
+
+    def _app_jb_q(self, t):
+        """t：接近開始起算。回 (內插姿勢, 換到抓取線的權重)。"""
+        jb = self._ajb
+        return (jb['q0'] + XE.minjerk(min(max(t / jb['T'], 0.0), 1.0))[0] * (jb['qg'] - jb['q0']),
+                XE.minjerk(min(max((t - (jb['T'] - jb['tw'])) / jb['tw'], 0.0), 1.0))[0])
+
+    def _app_jb_target(self, t, t_abs, Tl):
+        q_ref, g = self._app_jb_q(t)
+        if g >= 1.0 - 1e-12:
+            return Tl
+        b = self._ajb['qp']; xc = getattr(self, '_xref_cache', None)
+        if xc is not None:                                             # 預測的實際底盤＋參考的相對移動（底盤落後參考時手臂不必補）
+            kk = int(min(max(round((t_abs - xc[0]) / DT), 0), len(xc[1]) - 1))
+            (x0, y0, a0), (x1, y1, a1) = xc[1][0], xc[1][kk]
+            c0, s0 = math.cos(a0), math.sin(a0); rx, ry = c0 * (x1 - x0) + s0 * (y1 - y0), -s0 * (x1 - x0) + c0 * (y1 - y0)
+            cq, sq = math.cos(b[2]), math.sin(b[2])
+            b = np.array([b[0] + cq * rx - sq * ry, b[1] + sq * rx + cq * ry, b[2] + a1 - a0])
+        Tj = K.fk(np.r_[b, q_ref], 'link_tcp')
+        R = Tj[:3, :3].T @ Tl[:3, :3]
+        th = math.acos(max(-1.0, min(1.0, (np.trace(R) - 1.0) / 2.0)))
+        Rb = np.eye(3)
+        if th > 1e-9:
+            w = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]]) / (2.0 * math.sin(th))
+            Kx = np.array([[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]])
+            Rb = np.eye(3) + math.sin(g * th) * Kx + (1 - math.cos(g * th)) * Kx @ Kx
+        Tt = np.eye(4); Tt[:3, :3] = Tj[:3, :3] @ Rb; Tt[:3, 3] = (1 - g) * Tj[:3, 3] + g * Tl[:3, 3]
         return Tt
 
     def _arm_track(self, qp, sp, uf, ub, te, seed):
@@ -487,11 +540,16 @@ class MovingGraspCtrl:
         else:
             if ap_.get('T_rel0') is None:
                 ap_['T_rel0'] = (np.linalg.inv(_T3_(qp[:3])) @ K.fk(qp, 'link_tcp')).tolist()
+            jb_ = self._app_jb_init(ap_, qp) if APP_JB else None
             Ts = [self.target(te0 + k * DT) for k in range(XO.N + 1)]
-            in_blend = (te0 - float(ap_.get('t0', 0.0))) < float(ap_['T_b'])
+            in_blend = (te0 - float(ap_.get('t0', 0.0))) < (float(ap_['T_b']) if jb_ is None else jb_['T'])
             arm = dict(mode='active', K=K, tcp='link_tcp', q_arm=qp[3:], s_arm=sp, u_arm_prev=self.u_prev[3:], model=self.cfg.arm_model, T_seq=np.array(Ts), w_p=C0.W_FAR if in_blend else C0.W_NEAR,
                        lo=XO.LITE6_SAFE.lower, hi=XO.LITE6_SAFE.upper, tcp_rel_base=False, qp_solver='gi', **B.W_ARM)
-            if ap_.get('line') is not None and getattr(self, 'w_post', 0.0) > 0.0 and in_blend:   # 走廊經過（s155d：沿走廊移動中逐拍接續 IK ⇒ j6 一路轉到限位）：固定引導到「抓取底盤位 b0 上的門旁抓取解」
+            if jb_ is not None:                                       # D2_APP_JB：姿態引導＝同一條關節內插；換到抓取線時淡出（不把手拉回）
+                if in_blend:
+                    t0_ = te0 - float(ap_.get('t0', 0.0))
+                    arm.update(q_post=np.array([self._app_jb_q(t0_ + (k + 1) * DT)[0] for k in range(XO.N)]), w_q=max(float(getattr(self, 'w_post', 0.0)) * (1.0 - self._app_jb_q(t0_)[1]), 0.02))
+            elif ap_.get('line') is not None and getattr(self, 'w_post', 0.0) > 0.0 and in_blend:   # 走廊經過（s155d：沿走廊移動中逐拍接續 IK ⇒ j6 一路轉到限位）：固定引導到「抓取底盤位 b0 上的門旁抓取解」
                 if getattr(self, '_q_line', None) is None:
                     b0_ = np.asarray(ap_['line']['b0'], float)
                     qg_, rg_ = self._ik(b0_, self.T_at(self.handle_ref(), float(ap_.get('s_final', 0.0))), np.array([-0.354, -0.088, 1.435, -1.421, -0.358, -0.157]))

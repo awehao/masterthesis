@@ -294,7 +294,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
             heading_enable=True, heading_weight=2.0, heading_lookahead_m=1.2, heading_rate_max=1.0, cmd_vel_topic='/cmd_vel_nav')
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0):
     S = scenario(fam, name, sd)
     G, rng = S['grid'], np.random.default_rng(zlib.crc32(f'noise|{fam}|{name}|{sd}'.encode()))
     Bus.reset()
@@ -348,6 +348,10 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                 G = property(lambda self: self.sp_.G)
                 scan, step, static = (lambda self, *a: self.sp_.scan(*a)), (lambda self, *a: self.sp_.step(*a)), (lambda self, o: self.sp_.static(o))
             L.peds = _V()
+    spx = None
+    if pp and L is None:                                              # 沒有會車層、只讓全域規劃用預測位置（none-pp）：自己跑一份行人估計
+        import scan_peds as SP
+        spx = SP.ScanPeds()
     if ev and tap is not None:
         import move_evidence as ME
         tap.ev = ME.Evidence()
@@ -425,6 +429,9 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                 w_ = time.perf_counter()
                 L.peds.scan(t, est[0], rg, AMIN, AINC)
                 tap.evms.append(1e3 * (time.perf_counter() - w_))
+            if spx is not None:
+                spx.scan(t, est[0], rg, AMIN, AINC)
+                spx.step(t, np.array(est[0][:2]), [])
             trk._scan_cb(m)
             shd._scan_cb(m)
         if t >= tpl:
@@ -439,6 +446,10 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                     if float(np.linalg.norm(k.x[2:])) >= 0.08 and D_ > 0.3:
                         w_ = math.asin(min(1.0, (max(k.r, 0.25) + 0.12) / D_))
                         rp[(np.abs((br - a_ + math.pi) % (2 * math.pi) - math.pi) <= w_) & (np.abs(rg - D_) <= max(k.r, 0.25) + 0.25)] = np.inf
+            if pp:                                  # -pp／-pc：走動中的人移到會合時的位置／只清掉（plan_scan.py；-pm 當無回波 ⇒ 地圖留殘影，結果不可用）
+                import plan_scan as PSM
+                rp = PSM.plan_scan(est[0], rg, AMIN, AINC, (L.peds if spx is None else spx).G, predict=pp != 1, **({k_: v_ for k_, v_ in pp.items() if k_ != 'tag'} if isinstance(pp, dict) else {}))
+                rp[BLIND] = np.inf
             PL.update(est[0], rp)
             P = PL.plan(est[0], goal)
             if P is not None and (PK is None or PK.take(t, est[0], P)):
@@ -466,7 +477,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
-    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
+    o.update(fam=fam, name=name, seed=sd, method=kind + ({'none': '-nocbf', 'dyn': '-cbfdyn', 'sta': '-cbfsta'}[cbf] if cbf else '') + ('' if shield else '-nosh') + (f'-rob{round(100 * rob)}' if rob != 0.33 else '') + (f'-sm{round(100 * sm)}' if sm != 0.38 else '') + (f'-drop{round(10 * drop)}' if drop else '') + (f'-loc{round(100 * loc)}' if loc else '') + (f'-sha{round(10 * sha)}' if sha else '') + (f'-shz{round(100 * sh0)}' if sh0 >= 0 else '') + ('-us' if us else '') + ('-orc' if orc else '') + ('-ev' if ev else '') + ('-sp' if sp else '') + ('-pm' if pm else '') + (pp['tag'] if isinstance(pp, dict) else {0: '', 1: '-pc'}[pp]) + (f'-dm{round(100 * cbm)}' if cbm != 0.38 else '') + (f'-pk{pk[0]:.0f}{pk[1]:02.0f}' if pk else '') + ('-vy0' if vy0 else ''), solve_ms=round(float(np.mean(cmd['solve'])), 2) if cmd['solve'] else None, shield=round(cmd['sh'] / max(cmd['shn'], 1), 3),
              sw=0, act=0.0, ms50=0.0, ms99=0.0, msmax=0.0)
     if tap is not None:
         E = [e for e in tap.log if e.get('what') in ('yield_pred', 'yield_topo')]
@@ -520,7 +531,7 @@ CASES = dict(n1=['n1_bigarena', 'n1_office', 'n1_warehouse'], house=['table', 'd
 
 def _ver():
     import hashlib
-    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'scan_peds.py', 'avoid_bench/path_keep.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
+    return hashlib.sha256(b''.join(open(os.path.join(EVAL, f), 'rb').read() for f in ('yield_topo.py', 'yield_side.py', 'scan_peds.py', 'plan_scan.py', 'avoid_bench/path_keep.py', 'avoid_bench/lockstep.py'))).hexdigest()[:10]
 
 
 VER = _ver()
@@ -542,6 +553,10 @@ def _job(a):
             k, kw['ev'] = k.replace('-ev', ''), True
         if '-sp' in k:
             k, kw['sp'] = k.replace('-sp', ''), True
+        m_ = re.search(r'-pp(T(\d+))?(V(\d+))?(K)?|-pc', k)             # -ppT30＝最多預測 3.0 s；V25＝只處理 0.25 m/s 以下的人；K＝現在到未來整段都擋
+        if m_:
+            k = k.replace(m_[0], '')
+            kw['pp'] = 1 if m_[0] == '-pc' else dict(tmax=int(m_[2]) / 10 if m_[2] else 5.0, vhi=int(m_[4]) / 100 if m_[4] else 9.0, cap=bool(m_[5]), tag=m_[0])
         if '-pm' in k:
             k, kw['pm'] = k.replace('-pm', ''), True
         m_ = re.search(r'-dm(\d+)', k)

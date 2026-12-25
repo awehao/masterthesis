@@ -584,7 +584,10 @@ class DrawerCtrl(PK.TablePickCtrl):
                 else:
                     ep = float(np.linalg.norm(Tc[:3, 3] - self.T_grasp[:3, 3]))
                     er = math.degrees(float(np.linalg.norm(_log_R(self.T_grasp[:3, :3].T @ Tc[:3, :3]))))
-                if el >= self.T_app and ep <= OBS_TOL_M and er <= OBS_TOL_DEG:
+                v_ = float(np.linalg.norm(Tc[:3, 3] - self._tc_obs)) / (NPH * PHYS) if getattr(self, '_tc_obs', None) is not None else 9.0
+                self._tc_obs = Tc[:3, 3].copy()
+                early_ = PK.EARLY and el >= self.T_app - PK.T_SETTLE and ep <= 0.004 and er <= 1.0 and v_ <= PK.EARLY_V   # 12/25 到位就開始看筆（PICK_EARLY；預設關）
+                if (el >= self.T_app or early_) and ep <= OBS_TOL_M and er <= OBS_TOL_DEG:
                     self.b_anchor = np.asarray(q[:3], float).copy()
                     self._ev('pick_dr_observing', ep_mm=round(ep * 1e3, 2), er_deg=round(er, 2), base=[round(float(x), 4) for x in q[:3]])
                     self._goto('OBSERVE')

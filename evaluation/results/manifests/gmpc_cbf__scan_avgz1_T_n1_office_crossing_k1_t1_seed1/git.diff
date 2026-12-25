@@ -1,0 +1,30 @@
+diff --git a/evaluation/avoid_bench/gz_cfg.txt b/evaluation/avoid_bench/gz_cfg.txt
+index dc2700796..f539236cc 100644
+--- a/evaluation/avoid_bench/gz_cfg.txt
++++ b/evaluation/avoid_bench/gz_cfg.txt
+@@ -18,7 +18,8 @@ DCO YS_METHOD=dp YT_BACK=0.2 NAV_CBF_KEEP=none
+ DCD YS_METHOD=dp YT_BACK=0.2 NAV_CBF_KEEP=dyn
+ DSO YS_METHOD=dp YT_BACK=0.2 SHIELD=0
+ DX YS_METHOD=dp YT_BACK=0.2 NAV_CBF_KEEP=none SHIELD=0
+-T YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0 LAUNCH_EXTRA=robot_radius:=0.40
+-TCO YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0 LAUNCH_EXTRA=robot_radius:=0.40 NAV_CBF_KEEP=none
+-TSO YS_METHOD=dp YT_BACK=0.2 LAUNCH_EXTRA=robot_radius:=0.40 SHIELD=0
+-AT SHIELD_ALPHA=6.0 SHIELD_D0=0.0 LAUNCH_EXTRA=robot_radius:=0.40
++# 12/25 定案組：Shield 縮到停車距離（alpha 6、靜止間距 0）；規劃半徑維持 0.33（0.40 在正式路線沒有加分）
++AT SHIELD_ALPHA=6.0 SHIELD_D0=0.0
++T YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0
++TCO YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0 NAV_CBF_KEEP=none
++TR YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0 LAUNCH_EXTRA=robot_radius:=0.40
+diff --git a/evaluation/b_weight/mission_one.sh b/evaluation/b_weight/mission_one.sh
+index 4122dca97..41b3ed82b 100644
+--- a/evaluation/b_weight/mission_one.sh
++++ b/evaluation/b_weight/mission_one.sh
+@@ -13,7 +13,7 @@ case $k in
+   K12d) ARGS=("B_W_POLICY=reach=$F12;carry=$F12;reach_marker=$F5;carry_marker=$F5" B_W_OBJ_ONLY=1 B_W_HI=25 "${SPD[@]}");;   # 12/20 行駛段原權重（沒給 drive 組＝1,1,1,1）
+   O) ARGS=();;                                     # 12/20 原主線：不帶任何倍率、原速
+   C2) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08);;   # 12/25 順暢版 c2
+-  C3) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0 LAUNCH_EXTRA=robot_radius:=0.40);;   # 12/25 ＋接近起步漸增＋格點會車層＋Shield 縮到停車距離＋規劃半徑 0.40
++  C3) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0);;   # 12/25 ＋接近起步漸增＋格點會車層＋Shield 縮到停車距離
+   C) ARGS=(PRESET=candidate_b_weight);;            # 12/20 候選基準（同 K12c，走 PRESET）
+   *) echo "未知組 $k"; exit 1;;
+ esac

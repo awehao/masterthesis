@@ -1,0 +1,76 @@
+diff --git a/evaluation/avoid_bench/run_gz_par.sh b/evaluation/avoid_bench/run_gz_par.sh
+index 99f9ebff4..b6d4de57d 100755
+--- a/evaluation/avoid_bench/run_gz_par.sh
++++ b/evaluation/avoid_bench/run_gz_par.sh
+@@ -1,6 +1,7 @@
+ #!/usr/bin/env bash
+ # 避障比較的 Gazebo 批次（12/25）：同 run_n2_batch.sh 的條件與正式路線，多車道平行（車道隔離照 run_n1_par.sh）。
+ # 用法：run_gz_par.sh <批次名> <布局,...> <種子起> <種子迄> <組別,...> [車道數=3]      組別的環境變數見 gz_cfg.txt
++# FASTDDS_BUILTIN_TRANSPORTS=UDPv4：共用記憶體傳輸的資料埠（7000 起）是整台機器共用的，多車道會互搶而丟訊息（12/25 avgz1：7 次啟動失敗 6 次；11/27 n1hardpilot 同型）。
+ # 結果：results/<批次>/<布局>_crossing_k<種子>_<組別>.csv；停止：touch results/<批次>/stop
+ cd "$(dirname "$0")/../.."
+ WS=$PWD
+@@ -32,7 +33,7 @@ run_case() {   # $1 車道 $2 布局 $3 種子 $4 組別
+   [ -s "$R/${LY}_crossing_k${K}_${CF}.csv" ] && return 0                         # 接續：已有結果就跳過
+   for TRY in 1 2 3; do
+     OUT=$L/${LY}_crossing_k${K}_${CF}_t${TRY}.out
+-    setsid env ROS_DOMAIN_ID=$((70 + LN)) GZ_PARTITION=avlane${LN} PAR_SAFE=1 PAR_ID=$((10 + LN)) \
++    setsid env ROS_DOMAIN_ID=$((70 + LN)) GZ_PARTITION=avlane${LN} FASTDDS_BUILTIN_TRANSPORTS=UDPv4 GZ_IP=127.0.0.1 PAR_SAFE=1 PAR_ID=$((10 + LN)) \
+       POSES_CSV=$WS/evaluation/results/n1_poses_${LY}.csv BIGARENA=1 SCENE=$LY TRAJ=bigarena_traffic GUI=0 SEED_FIRST=$K \
+       SHIELD=1 GUARD=1 NAV_VMAX=0.26 AMMR_OBSTACLE_MODE=scheduled AMMR_TRAJ_FILE=$F \
+       HEADING=1 GMPC_TASK=1 NAV_YIELD=1 D2_YIELD_SIDE=1 YS_PRED=1 M8_MAP=$LY $(cfg_env "$CF") \
+diff --git a/evaluation/b_weight/mission_one.sh b/evaluation/b_weight/mission_one.sh
+index 4122dca97..41b3ed82b 100644
+--- a/evaluation/b_weight/mission_one.sh
++++ b/evaluation/b_weight/mission_one.sh
+@@ -13,7 +13,7 @@ case $k in
+   K12d) ARGS=("B_W_POLICY=reach=$F12;carry=$F12;reach_marker=$F5;carry_marker=$F5" B_W_OBJ_ONLY=1 B_W_HI=25 "${SPD[@]}");;   # 12/20 行駛段原權重（沒給 drive 組＝1,1,1,1）
+   O) ARGS=();;                                     # 12/20 原主線：不帶任何倍率、原速
+   C2) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08);;   # 12/25 順暢版 c2
+-  C3) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0 LAUNCH_EXTRA=robot_radius:=0.40);;   # 12/25 ＋接近起步漸增＋格點會車層＋Shield 縮到停車距離＋規劃半徑 0.40
++  C3) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0);;   # 12/25 ＋接近起步漸增＋格點會車層＋Shield 縮到停車距離
+   C) ARGS=(PRESET=candidate_b_weight);;            # 12/20 候選基準（同 K12c，走 PRESET）
+   *) echo "未知組 $k"; exit 1;;
+ esac
+diff --git a/mission/code/nav/NAV_VERSION.md b/mission/code/nav/NAV_VERSION.md
+index 25fe60126..40eb65d09 100644
+--- a/mission/code/nav/NAV_VERSION.md
++++ b/mission/code/nav/NAV_VERSION.md
+@@ -36,7 +36,7 @@ NAV_VMAX=0.26                # 四個方法平移速度上限一致（各軸＋G
+ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`、`CBF_PRUNE_RANGE`、`CBF_FAR_STRIDE`、`PLAN_BLEND`）**不設**＝程式預設，與住宅任務相同。
+ `NAV_YIELD`、`NAV_VMAX`、GUARD 的 `v_xy_max` 都是不設就與原行為相同。
+ 
+-## 檔案雜湊（12/25 更新，git 1ffbab301；之後改了任何一個，這一版就不再成立，要更新本檔）
++## 檔案雜湊（12/25 更新，git 1f5e60201；之後改了任何一個，這一版就不再成立，要更新本檔）
+ 
+ 11/27 晚更新：`gmpc_task_node.py` 加了 NAV_UNSTUCK（卡住解鎖）與 NAV_ZERO_OBS_VEL（N2 消融 B），`yield_side.py` 加了 YS_PRED_SPEED_ONLY（N2 消融 E）。
+ 三者都是**預設關閉**，住宅任務（run_d2_isaac.sh、task.env）沒有設 ⇒ 住宅任務行為與上一版相同；雜湊因此改變。
+@@ -49,6 +49,9 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`
+ - `NAV_CBF_KEEP=all|none|dyn|sta`：求解器的 CBF 看得到哪些障礙物；會車層照樣看得到全部。
+   （`CBF_ENABLE=0` 不等於「只關 CBF」：障礙物清單會變成空的，會車層也跟著失效。N2 的 C 組就是這樣，紀錄裡會車層 0 次動作。）
+ 
++同日 `omni_bot_dynamic.launch.py` 加 `SHIELD_D0`（Shield 靜止間距，不設＝0.05，與上一版相同）；另外 `run_omnibot_dynamic.sh`、`run_d2_isaac.sh`、`run_d2_stub.sh` 加 `LAUNCH_EXTRA`（把額外參數原樣交給 launch，不設＝空）。
++避障比較的建議組合（**還沒升為預設**）：`YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0`。依據：`後續研究/D_避障比較/README.md`。
++
+ ```
+ 2a1e2148b0d4bc22  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc.py
+ 887bbdd591b40ed1  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_node.py
+@@ -59,7 +62,7 @@ e6db2380a74f041c  src/ammr_wholebody_mpc/ammr_wholebody_mpc/scan_obstacle_tracke
+ 11fc2ffc37290adb  src/ammr_wholebody_mpc/ammr_wholebody_mpc/wheel_limit_guard.py
+ 7f52031211741748  src/ammr_wholebody_mpc/ammr_wholebody_mpc/goal_to_plan_relay.py
+ 2508e250cff524e7  evaluation/yield_side.py
+-e54c24c2b0931538  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
++a3a77a1875e42c76  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
+ 3900dae17c82cfed  src/ammr_wholebody_mpc/config/gmpc_params.yaml
+ 898dce238b9e237a  src/my_omnibot_description/config/nav2_localization.yaml
+ ```
+diff --git a/文獻對照.md b/文獻對照.md
+index ca8bd55f9..41f4f3016 100644
+--- a/文獻對照.md
++++ b/文獻對照.md
+@@ -1593,3 +1593,5 @@ Howard 12/25「作幾個避障看哪個最好、跟我之前的比較」「最
+ - **行人追蹤**（四種共用）：等速模型卡爾曼濾波（Kalman 1960，標準作法）＋由雷射表面點擬合圓心；「近 2 s 淨位移與估計速度一致才算在走」的過濾是工程設計。
+ - **預測不確定度隨時間放寬**：標準差 √(0.05²＋(0.03 t)²) m，換算成侵入機率代價。概念同機率式避碰，**不是**機會約束（沒有機率保證）。
+ - **必要性檢查的作法**：同一組情境、同一組雜訊種子逐項關閉（消融）。CBF 分成「行人部分」與「靜物部分」；`CBF_ENABLE=0` 會讓節點把障礙清單設成 None、會車層跟著停用（N2 的 C 組即是），所以改用 `NAV_CBF_KEEP` 只在求解器入口拿掉。
++- **Shield 邊界縮小**（`SHIELD_ALPHA=6.0 SHIELD_D0=0.0`，預設不變 2.0／0.05）：Shield 本體仍是既有的雷射距離屏障加煞車上限（§40），這裡只改兩個參數，讓各層出手順序變成「會車層 → CBF → Shield」。數值由停車測試決定（全速 0.26 m/s 正面、底盤延遲加倍、雷射雜訊三倍、0.10 m 前突然出現），屬工程取值、無文獻依據。**不可主張**：對任意速度的行人都不碰撞；測的是自己停得住，不是對方撞過來。
++- **規劃半徑與 CBF 邊界不一致**（0.33 對 0.43 m）：0.66–0.86 m 的窄縫規劃器認為可走、CBF 不放行。備用開關 `LAUNCH_EXTRA=robot_radius:=0.40`，正式路線沒有差別，不採用。

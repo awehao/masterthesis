@@ -114,10 +114,20 @@ class GMPCTaskNode(GMPCNode):
             from sensor_msgs.msg import LaserScan as _LS
             from rclpy.qos import qos_profile_sensor_data as _QS
             self._t_sp = _SP.ScanPeds()
-            self.create_subscription(_LS, os.environ.get('YS_PEDS_SCAN', '/scan'), lambda m: setattr(self, '_t_sp_scan', m), _QS)
+            # 12/25 PLAN_PEDS=1（預設關；同時設 PLANNER_SCAN=/scan_plan）：另發一份掃描給全域規劃的代價圖——走動中的人移到「車子走到那裡時他會在的位置」（evaluation/plan_scan.py）；/scan 本身與追蹤、CBF、Shield 都不變。
+            self._t_ps = self._t_ps_pub = None
+            if os.environ.get('PLAN_PEDS') == '1':
+                import plan_scan as _PS
+                self._t_ps, self._t_ps_pub = _PS, self.create_publisher(_LS, '/scan_plan', _QS)
+
+            def _scan_in(m):
+                if self._t_ps_pub is not None and self._t_sp_scan is not None:   # 上一筆沒被控制拍取走（沒有目標／沒有路徑時）⇒ 這裡處理，代價圖才一直有掃描
+                    self._t_sp_tick()
+                self._t_sp_scan = m
+            self.create_subscription(_LS, os.environ.get('YS_PEDS_SCAN', '/scan'), _scan_in, _QS)
             if self._t_ys is not None and hasattr(self._t_ys, 'peds'):
                 self._t_ys.peds = self._t_sp
-            self.get_logger().info(f'gmpc_task_node: YS_PEDS=scan（{"會車層直接用" if self._t_ys is not None and hasattr(self._t_ys, "peds") else "隨 nav_solve_in 送出"}）')
+            self.get_logger().info(f'gmpc_task_node: YS_PEDS=scan（{"會車層直接用" if self._t_ys is not None and hasattr(self._t_ys, "peds") else "隨 nav_solve_in 送出"}）{"；PLAN_PEDS=1：全域規劃看 /scan_plan" if self._t_ps_pub is not None else ""}')
 
         def _sp_tick():
             """處理最新一筆掃描（取掃描時刻的雷射位姿；還查不到就用最新的）。"""
@@ -133,9 +143,16 @@ class GMPCTaskNode(GMPCNode):
             if tr is None:
                 return
             o_ = tr.transform.rotation
-            self._t_sp.scan(m.header.stamp.sec + m.header.stamp.nanosec * 1e-9,
-                            (tr.transform.translation.x, tr.transform.translation.y, math.atan2(2 * (o_.w * o_.z + o_.x * o_.y), 1 - 2 * (o_.y ** 2 + o_.z ** 2))),
-                            np.asarray(m.ranges, float), float(m.angle_min), float(m.angle_increment))
+            ts_, rg_ = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, np.asarray(m.ranges, float)
+            ps_ = (tr.transform.translation.x, tr.transform.translation.y, math.atan2(2 * (o_.w * o_.z + o_.x * o_.y), 1 - 2 * (o_.y ** 2 + o_.z ** 2)))
+            self._t_sp.scan(ts_, ps_, rg_, float(m.angle_min), float(m.angle_increment))
+            if self._t_ps_pub is not None:
+                try:
+                    self._t_sp.step(ts_, np.array(ps_[:2]))
+                    m.ranges = [float(x_) for x_ in self._t_ps.plan_scan(ps_, rg_, float(m.angle_min), float(m.angle_increment), self._t_sp.G, blind=self._t_sp.blind)]
+                except Exception as e_:                               # noqa: BLE001
+                    self.get_logger().warn(f'PLAN_PEDS 例外（這筆照原掃描）：{e_!r}')
+                self._t_ps_pub.publish(m)
         self._t_sp_tick = _sp_tick
 
         def _yield(X_now, X_ref_win, xi_ref_win, obstacles):
