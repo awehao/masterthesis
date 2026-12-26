@@ -16,6 +16,7 @@ case $k in
   OS) ARGS=(W2_DIRECT=3);;                          # 12/26 原主線，知道手臂慢半拍、不補下垂（論文 4.2 的「設定點模型、偏置為零」）
   OL) ARGS=(W2_DIRECT=2);;                          # 12/26 原主線，補下垂、不知道手臂慢半拍
   OA) ARGS=(DR_AIM_K=0);;                           # 12/26 原主線，不照量到的手位置慢慢修目標（論文 3.7.2 的 TCP 位置積分）
+  OA2) ARGS=(DR_AIM_K=0 PICK_LOST_N=2);;             # 12/26 同 OA，「夾住的東西掉了」要連兩拍才算（第 569 趟是一拍誤判，補跑用）
   OG) ARGS=(ARM_GRAV_BIAS=1);;                      # 12/26 原主線＋下垂估計隨手臂姿勢更新
   C2) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08);;   # 12/25 順暢版 c2
   C3) ARGS=(PRESET=candidate_b_weight DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=dp YT_BACK=0.2 SHIELD_ALPHA=6.0 SHIELD_D0=0.0);;   # 12/25 ＋接近起步漸增＋格點會車層＋Shield 縮到停車距離

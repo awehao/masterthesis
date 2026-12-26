@@ -4,6 +4,7 @@
 用法：schedule_board.py [--queue <佇列紀錄檔>] [--group C19] [--note "現在在跑什麼"]"""
 import argparse
 import datetime as dt
+import glob
 import json
 import os
 import re
@@ -69,7 +70,7 @@ def main():
                 q.setdefault(m.group(3), {})[m.group(2)] = m.group(1)
     items, t, run, md = [], now, None, []
     for i, it in enumerate(D['items'], 1):
-        d = it.get('done', 0) if 'auto' not in it else dn[it['auto']]; qq = q.get(it.get('queue', ''), {}); n = it['total']
+        d = len(glob.glob(os.path.join(WS, it['count']))) if it.get('count') else it.get('done', 0) if 'auto' not in it else dn[it['auto']]; qq = q.get(it.get('queue', ''), {}); n = it['total']
         over = '結束' in qq
         if over and 'auto' not in it:
             d = n
