@@ -81,6 +81,7 @@ JB_QD = float(os.environ.get('PICK_JB_QD', '0.65'))
 REACH_LEAD = float(os.environ.get('PICK_REACH_LEAD', '0'))             # 12/26 晚：手的目標最多領先車身多遠（m；0＝關＝原行為）。原本車離站位還有 0.45 m，手的目標就已經是圓柱前面那一點 ⇒ 手伸不到，全身一起算時最便宜的辦法是把車身轉過去湊（車頭離導引最多 45°、再轉回來，手臂跟著大動）
 LEAD_V = float(os.environ.get('PICK_LEAD_V', '0.2'))                   #   到站（離站位 FLOW_D1 內）後上限每秒放寬這麼多（m/s）：車子停在站位外一點點時手照樣伸得到
 REF_LAG = float(os.environ.get('PICK_REF_LAG', '0'))                   # 12/26 晚：夾圓柱時底盤參考自己以「車子跟得上的速度」走向導航路徑，領先車子最多這麼多（m；0＝關＝原行為）。原本側向拉近 b0 時參考一下跑到車子前方 0.3–0.5 m，車速上限只有 0.12–0.19 ⇒ 追不上，最佳化就轉車頭去搶速度（車頭離導引最多 45°、再轉回來）
+REF_TLAT = float(os.environ.get('PICK_REF_TLAT', '0.3'))              # 目標點側邊殘留的淡出時間（s）
 REF_KV = float(os.environ.get('PICK_REF_KV', '0.95'))                   #   參考速度＝這個方向上速度框允許的最大值 × 此值（框是車身兩軸各自的上限、輪子也是各管一軸 ⇒ 斜著走可以比較快）
 REF_VTOP = float(os.environ.get('PICK_REF_VTOP', '0.30'))               #   參考速率上限（m/s）：只有側向拉近、要追上時才會超過導航名目 0.26
 JB_D1 = float(os.environ.get('PICK_JB_D1', '0.30'))                    # 關節內插展開：β 在離抓取站位此距離完成（>FLOW_D1 ⇒ 到站前手臂已在預抓點，到站即走抓取線；Howard 11/24「路過夾了就走」）
@@ -158,7 +159,13 @@ def ref_follow(st, X, q, t, box, dt, lag):
     if st is not None and abs(t - st['t']) < 1e-9:
         c = st['p'].copy()                                            # 同一拍重複求解
     else:
-        c = go(st['p'], P_[0], t - st['t']) if st is not None and t - st['t'] <= 0.3 else p + 0.0
+        if st is not None and t - st['t'] <= 0.3:
+            e = st['p'] - p; d0 = P_[0] - p; n0 = float(np.hypot(*d0))   # 車子被家具推著往別的方向走時，上一拍的點會落在車子後面、側邊 ⇒ 變成在煞車（種子 10 停 1 秒）⇒ 後面的部分丟掉、側邊的在 REF_TLAT 內淡出
+            if n0 > 1e-6:
+                a = float(e @ d0) / n0; e = max(a, 0.0) * d0 / n0 + (e - a * d0 / n0) * math.exp(-(t - st['t']) / REF_TLAT)
+            c = go(p + e, P_[0], t - st['t'])
+        else:
+            c = p + 0.0
         if st is None or t - st['t'] > 0.3:                             # 剛開始：從車子現在的位置出發，本來就在 lag 內就直接用原視窗
             e0 = P_[0] - p; c = P_[0].copy() if float(np.hypot(*e0)) <= lag else p + e0 * (lag / float(np.hypot(*e0)))
         e = c - p; n = float(np.hypot(*e))
