@@ -15,8 +15,12 @@ SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clear_c.c')
 FLAGS = ['-O3', '-march=native', '-ffinite-math-only', '-fno-signed-zeros', '-fno-math-errno', '-fPIC', '-shared']
 ML, MP, MG, MS, MJ = 16, 960, 48, 128, 32
 D, L_ = C.c_double, C.c_long
-P = C.POINTER(D)
+P = C.c_void_p                                                        # 指標一律傳整數位址：ndarray.ctypes.data_as() 每次都留下循環參照，1000 次 4000 個垃圾 ⇒ Python 整批回收變頻繁，一次停 50–100 ms（12/27）
 _G = None
+
+
+def _a(x):
+    return x.ctypes.data
 
 
 class Geo(C.Structure):
@@ -151,7 +155,7 @@ class ClearC:
             nm = sorted({s[0] for s in sh} | {leaf[0]})
             self.rk = np.array([nm.index(s[0]) for s in sh], np.int64)
             self.lrk, self.lf = nm.index(leaf[0]), row(leaf)
-            self.pA, self.plf = self.A.ctypes.data_as(P), self.lf.ctypes.data_as(P)
+            self.pA, self.plf = _a(self.A), _a(self.lf)
             self.plv, self.prk = self.lv.ctypes.data, self.rk.ctypes.data
             self.snames = [leaf[0]] + [s[0] for s in sh]
             self._sh, self._leaf = sh, leaf
@@ -165,7 +169,7 @@ class ClearC:
             self.stats['back'] += 1
             return None
         self._shapes(*self.F.WB._static())
-        r = self.L.clear_one(self.gp, x.ctypes.data_as(P), T0.ctypes.data_as(P), float(self.F.WB.PHI0), (D * 2)(*f2), self.pA, self.plv, self.prk, len(self.A), self.plf, self.lrk, int(do_self), self.o, self.w)
+        r = self.L.clear_one(self.gp, _a(x), _a(T0), float(self.F.WB.PHI0), (D * 2)(*f2), self.pA, self.plv, self.prk, len(self.A), self.plf, self.lrk, int(do_self), self.o, self.w)
         if r != 0:
             self.stats['back'] += 1
             return None
@@ -179,7 +183,7 @@ class ClearC:
         b = np.r_[np.asarray(c, float), np.asarray(R, float).ravel(), np.asarray(hs, float)]
         if not math.isfinite(float(qf.sum())):
             return None
-        self.L.bin_one(self.gp, qf.ctypes.data_as(P), b.ctypes.data_as(P), min(float(cap), 1e299), self.o, self.w)
+        self.L.bin_one(self.gp, _a(qf), _a(b), min(float(cap), 1e299), self.o, self.w)
         return self.o[0], self.names[self.w[0]]
 
     def finger_bar(self, q9, phi, T_WH_bind, fq):
@@ -188,7 +192,7 @@ class ClearC:
         f2 = (float(fq[0]), float(fq[1])) if isinstance(fq, (tuple, list)) else (float(fq),) * 2
         if not math.isfinite(float(x.sum()) + float(T0.sum()) + f2[0] + f2[1]):
             return None
-        return float(self.L.finger_bar(self.gp, x.ctypes.data_as(P), T0.ctypes.data_as(P), float(self.F.WB.PHI0), (D * 2)(*f2)))
+        return float(self.L.finger_bar(self.gp, _a(x), _a(T0), float(self.F.WB.PHI0), (D * 2)(*f2)))
 
 
 def get(F):

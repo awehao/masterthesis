@@ -37,4 +37,21 @@ rep("                scans.append(np.r_[t, q[:3], r])","                scans.ap
 a="    try:\n        for k in range(n_steps):\n"; assert s.count(a)==1
 s=s.replace(a,"    global ODO\n    ODO = ODO if _ODL is None else _ODL.wrap(ODO, SCAN_MIN, SCAN_INC)\n"+a)
 rep("import odo_err as _ODE                                               #","_ODL = __import__('odo_laser') if os.environ.get('D2_LASER_ODO', '0') == '1' else None   # 12/27 雷射修正里程（D2_LASER_ODO；空＝關）\nimport odo_err as _ODE                                               #")
+# 12/27 夾爪受力中止要連續 GRIP_F_STEPS 個 10 ms 都超過才算（預設 1＝原行為）；第 724 趟：圓柱已固定在手上、旁邊沒東西，接觸力在一個計算步裡 3 → 56 N ⇒ 中止。超過 5 倍門檻仍立即中止
+rep("                elif post and cn_t > GRIP_F_ABORT_N:\n","                elif post and cn_t > GRIP_F_ABORT_N and grip_over_(cn_t):\n")
+rep("SELFTEST = os.environ.get('D2_SELFTEST', '0') == '1'","""GRIP_F_STEPS, _GF = int(os.environ.get('GRIP_F_STEPS', '1')), dict(t=-1, n=0, log=[])
+
+
+def grip_over_(f):
+    \"\"\"夾爪受力超過門檻：連續幾步了；到 GRIP_F_STEPS（或超過 5 倍門檻）才回 True。每一次都記下來。\"\"\"
+    k = _GF['step']
+    _GF['n'] = _GF['n'] + 1 if k == _GF['t'] + 1 else 1
+    _GF['t'] = k; _GF['log'].append([int(k), round(float(f), 2), _GF['n']])
+    if GRIP_F_STEPS > 1:
+        print('[grip_over] step %d %.1f N 連續 %d' % (k, f, _GF['n']), flush=True)
+    return _GF['n'] >= GRIP_F_STEPS or f > 5 * GRIP_F_ABORT_N
+
+
+SELFTEST = os.environ.get('D2_SELFTEST', '0') == '1'""")
+rep("            cn_t, cwho, cn_b, cwho_b = contacts(split=True)\n","            cn_t, cwho, cn_b, cwho_b = contacts(split=True); _GF['step'] = k\n")
 compile(s,f,'exec'); open(f,'w',encoding='utf-8').write(s); print('isaac ok')

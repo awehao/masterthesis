@@ -33,7 +33,7 @@ def lib():
         if not os.path.exists(so):
             fd, tmp = tempfile.mkstemp(suffix='.so', dir=d); os.close(fd)
             subprocess.run(['gcc', '-O2', '-fPIC', '-shared', '-o', tmp, SRC, '-lm'], check=True, capture_output=True, timeout=60); os.replace(tmp, so)
-        L = C.CDLL(so); P = C.POINTER(D)
+        L = C.CDLL(so); P = C.c_void_p
         L.cstop_sim.argtypes = [C.POINTER(Par), P, P, P, P, P, D, D, P, C.c_long, D, P, P, P, D, C.c_long, P, P, P, P, P, C.POINTER(C.c_long), P]; L.cstop_sim.restype = C.c_int
         _LIB = L
     return _LIB
@@ -44,7 +44,7 @@ def _put(f, a):
 
 
 def _p(a):
-    return None if a is None else a.ctypes.data_as(C.POINTER(D))
+    return None if a is None else a.ctypes.data                       # 傳整數位址；data_as 每次都留循環參照，整批回收會變頻繁（12/27）
 
 
 class CSim:
