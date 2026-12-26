@@ -103,7 +103,7 @@ f.rep(a,'''        if d_.get('what') == 'pick_upd':                             
                 runner.extra = dict(getattr(runner, 'extra', None) or {}, pick_upd=dict(d_['upd']))
             return
 '''+a)
-import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import mk_shellbar; f.s = mk_shellbar.patch(f.s)   # 光達修正里程開著、手抓著門把轉門時不核殼–桿距離
+import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import mk_doorphi; f.s = mk_doorphi.patch(f.s)   # 光達修正里程開著、手抓著門把時：門開幾度由手的位置算（跟估計位置同一個來源；取代原本「不核殼–桿距離」）
 f.save()
 # ---- 工作程序
 f=F(M+'door_ahead_exec.py','door_ahead_exec.py')
