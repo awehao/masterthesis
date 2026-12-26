@@ -258,6 +258,12 @@ def _serve(conn):
     if _pp:
         import cProfile
         _pr = cProfile.Profile()
+    if CSTOP_C:                                                      # 12/27：C 函式庫與開門控制器模組在程式啟動時就載入，不要等到交接那一拍（第一次約 10–20 ms）
+        try:
+            import door_cstop_c as _DC, door_open_exec_ctrl  # noqa: F401
+            _DC.lib()
+        except Exception:                                             # noqa: BLE001（載入失敗 ⇒ 之後照用 Python 版）
+            pass
     conn.send(('ready',))
     while True:
         try:
