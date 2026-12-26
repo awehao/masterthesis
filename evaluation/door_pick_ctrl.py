@@ -84,6 +84,7 @@ REF_LAG = float(os.environ.get('PICK_REF_LAG', '0'))                   # 12/26 �
 REF_TLAT = float(os.environ.get('PICK_REF_TLAT', '0.3'))              # 目標點側邊殘留的淡出時間（s）
 REF_KV = float(os.environ.get('PICK_REF_KV', '0.95'))                   #   參考速度＝這個方向上速度框允許的最大值 × 此值（框是車身兩軸各自的上限、輪子也是各管一軸 ⇒ 斜著走可以比較快）
 REF_VTOP = float(os.environ.get('PICK_REF_VTOP', '0.30'))               #   參考速率上限（m/s）：只有側向拉近、要追上時才會超過導航名目 0.26
+PULL_RAW = os.environ.get('PICK_PULL_RAW', '1') == '1'                 # 12/27 拉近站位（flow_pull）的路徑方向用「推離家具之前」的視窗算；只在 REF_LAG 開著時有作用。離站位 0.30 m 外的點會被推離家具（最多 4 cm），交界的轉折讓那一點的方向轉 60 度、被拉回站位 0.29 m ⇒ 攔截追到它、車在合爪時倒退（隨機格局 121）
 JB_D1 = float(os.environ.get('PICK_JB_D1', '0.30'))                    # 關節內插展開：β 在離抓取站位此距離完成（>FLOW_D1 ⇒ 到站前手臂已在預抓點，到站即走抓取線；Howard 11/24「路過夾了就走」）
 FLOW_CLOSE_K = float(os.environ.get('PICK_FLOW_CLOSE_K', '0.6'))       # 照導航夾取：閉爪／確認段底盤限速倍率
 CLOSE_VHOLD = int(os.environ.get('PICK_CLOSE_VHOLD', '0'))            # 12/26 晚（預設關）：夾圓柱從合爪到確認夾住，車速上限固定在合爪那一刻的車速（只准維持或變慢；2＝開）。Isaac 第 666、638 趟：車在站位停住等手，一合爪就 0→0.08 m/s 開走，手臂跟不上（18 mm），圓柱從指尖滑掉
@@ -100,9 +101,10 @@ FLOW_PULL_TIN = float(os.environ.get('PICK_FLOW_PULL_TIN', '4.0'))    # 接手�
 FLOW_PULL_TOUT = float(os.environ.get('PICK_FLOW_PULL_TOUT', '3.0'))  # 抬起後：凍結當下拉移向量、此時間內平順退回 0（第 128／129 趟放盒中依路徑切向重算 ⇒ 方向一直翻、四角來回）
 
 
-def flow_pull(X, b0, din=None, dout=None, lmax=None, wmul=1.0, s_prev=None):
+def flow_pull(X, b0, din=None, dout=None, lmax=None, wmul=1.0, s_prev=None, Xt=None):
     """導航參考視窗側向拉近 b0：每點以本點路徑切向 t、法向 n，沿切向離 b0 的距離 d＝|(b0−p)·t|，側向差 l＝(b0−p)·n；
-    p ← p＋w(d)·clip(l, ±lmax)·n，w＝1（d≤din）→0（d≥dout）smoothstep。偏航不動。回 (新視窗, 最大拉移量, 第一點的拉移向量)。"""
+    p ← p＋w(d)·clip(l, ±lmax)·n，w＝1（d≤din）→0（d≥dout）smoothstep。偏航不動。回 (新視窗, 最大拉移量, 第一點的拉移向量)。
+    Xt＝算切向用的視窗（推離家具之前的路線；None＝用 X 自己）。"""
     din = FLOW_PULL_DIN if din is None else din; dout = FLOW_PULL_DOUT if dout is None else dout; lmax = FLOW_PULL_MAX if lmax is None else lmax
     n_ = len(X)
     P_ = np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in X])
@@ -112,10 +114,10 @@ def flow_pull(X, b0, din=None, dout=None, lmax=None, wmul=1.0, s_prev=None):
         if not s_.any():
             return X, 0.0, s_
         return [XO.from_xytheta(float(Xk[0, 2]) + s_[0], float(Xk[1, 2]) + s_[1], math.atan2(float(Xk[1, 0]), float(Xk[0, 0]))) for Xk in X], float(np.linalg.norm(s_)), s_
-    b0_ = np.asarray(b0, float)[:2]
+    b0_ = np.asarray(b0, float)[:2]; Q_ = P_ if Xt is None or len(Xt) != n_ else np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in Xt])
     out, mx_, s0_ = [], 0.0, np.zeros(2)
     for k in range(n_):
-        tk_ = (P_[min(k + 1, n_ - 1)] - P_[max(k - 1, 0)])
+        tk_ = (Q_[min(k + 1, n_ - 1)] - Q_[max(k - 1, 0)])
         tk_ = tk_ / float(np.linalg.norm(tk_)) if float(np.linalg.norm(tk_)) > 1e-4 else tot_ / float(np.linalg.norm(tot_))
         nk_ = np.array([-tk_[1], tk_[0]])
         dv_ = b0_ - P_[k]; d_ = abs(float(dv_ @ tk_)); l_ = float(dv_ @ nk_)
@@ -946,6 +948,7 @@ class TablePickCtrl(P.DoorPassCtrl):
             return None, 'nav_obstacles_stale'
         if src == 'base_goal' and self.phase == 'APPROACH' and getattr(self, '_hj', None) is not None:   # 12/25 DR_JBLEND：導航到點後同一條減速剖面走到站位（原：到點當拍參考由 ~0.18 突降到 BG_V 0.06）
             X, xi = self._hj_window(qp)
+        Xg_ = list(X) if (PULL_RAW and REF_LAG > 0.0 and X is not None) else None   # 推離家具之前的路線（只給拉近站位算方向用）
         if FURN_CBF_PAD is not None and type(self) is TablePickCtrl:
             bg_ = getattr(self, '_bg', None)
             far_ = self.motm is None and (bg_ is None or float(np.hypot(qp[0] - bg_[0], qp[1] - bg_[1])) > FURN_NEAR_GOAL)
@@ -976,7 +979,7 @@ class TablePickCtrl(P.DoorPassCtrl):
         if FLOW_PULL and self.flow and src == 'nav' and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY'):   # 抓取位附近導航路徑側向拉近 b0（不是經過線：形狀、方向、速度照導航）
             if getattr(self, '_pull_t0', None) is None or (self.phase == 'APPROACH' and not self._reach_gate(qp)):   # 直線還被擋著 ⇒ 先照導航路徑繞，不拉；通了才開始
                 self._pull_t0 = float(self.t)
-            X, mx_, self._pull_s0 = flow_pull(list(X), self.flow['b0'], wmul=P._ss((float(self.t) - self._pull_t0) / max(FLOW_PULL_TIN, 1e-3)), s_prev=getattr(self, '_pull_s0', None))
+            X, mx_, self._pull_s0 = flow_pull(list(X), self.flow['b0'], wmul=P._ss((float(self.t) - self._pull_t0) / max(FLOW_PULL_TIN, 1e-3)), s_prev=getattr(self, '_pull_s0', None), Xt=Xg_)
             xi = xi_from_X(X, DT)
             if mx_ > 0.02 and self.t - getattr(self, '_pull_ev_t', -9.0) > 1.0:
                 self._pull_ev_t = self.t; self._ev('flow_pull', phase=self.phase, shift_m=round(mx_, 3))
