@@ -29,6 +29,7 @@ T_SETTLE = float(os.environ.get('PICK_T_SETTLE', '1.0'))
 EARLY = os.environ.get('PICK_EARLY', '0') == '1'                      # 12/25：到位就做——參考走完（剩 T_SETTLE 的等待段）且手已到位、幾乎不動 ⇒ 立刻閉爪／開始看筆，不等名目時刻；門檻不變；預設關
 EARLY_V = float(os.environ.get('PICK_EARLY_V', '0.01'))               # 手的速率門檻（m/s）
 GRASP_DEPTH = float(os.environ.get('PICK_GRASP_DEPTH', '0.004'))     # 瓶子線 bottle_s0_ctrl.GRASP_DEPTH
+CYL_DEPTH = float(os.environ.get('PICK_CYL_DEPTH', '0')) or GRASP_DEPTH   # 12/26 只管圓柱的深度（筆仍用 GRASP_DEPTH）：新版合爪時車在加速、手落後約 3 mm，圓柱從指尖滑掉（Isaac 第 638 趟）；0＝同 GRASP_DEPTH（原行為）
 T_CLOSE, EVID_S, EVID_TO_S = 0.6, 0.3, 3.0
 CONTACT_N = float(os.environ.get('PICK_CONTACT_N', '0.5'))
 LOST_N = int(os.environ.get('PICK_LOST_N', '1'))                      # 12/26 連續幾拍（0.05 s）沒有夾住的證據才算掉；1＝原行為。夾力常有 0.01 s 的瞬間變小（圓柱已固定在夾爪上、沒有真的掉），第 602 趟因此整趟停
@@ -249,7 +250,7 @@ class TablePickCtrl(P.DoorPassCtrl):
         self.T_HE, self.door_end = getattr(src, 'T_HE', None), getattr(src, 'door_end', None)   # 回程關門用（沿控制器鏈傳遞）
         self.t_halt, self.t_still = None, None
         self.T_grasp = np.asarray(app['T_grasp'], float).copy()
-        self.T_grasp[:3, 3] = self.T_grasp[:3, 3] + GRASP_DEPTH * self.T_grasp[:3, 2]   # 同瓶子線：TCP 沿工具軸越過圓柱軸 4 mm，軸心落在指片（TCP 後 1.3–21.3 mm）內（第十二趟 TCP 在軸心上 ⇒ 指尖夾弦、抬升滑落）
+        self.T_grasp[:3, 3] = self.T_grasp[:3, 3] + (CYL_DEPTH if type(self) is TablePickCtrl else GRASP_DEPTH) * self.T_grasp[:3, 2]   # 同瓶子線：TCP 沿工具軸越過圓柱軸 4 mm，軸心落在指片（TCP 後 1.3–21.3 mm）內（第十二趟 TCP 在軸心上 ⇒ 指尖夾弦、抬升滑落）
         self.app_prof = dict(base_goal=list(app['base_goal']), door=None)   # nav_window：導航到點後收斂到抓取底盤位姿
         self.T_app, self.T_b, self.t_l0 = float(app['T']), float(app['T_b']), float(app['t_l0'])
         self._bg, self._t_arr, self._t_line0, self._bp = np.asarray(app['base_goal'], float)[:2].copy(), None, None, 0.0
