@@ -76,8 +76,8 @@ def run(M, pol, cur=None, force=None, t_max=600.0, rec=None, eps=0.0, rng=None):
 
 def worker(a):
     """收一批資料：回 (特徵, 每個狀態幾個做法, 跟規則那個做法的秒數差, 哪個是規則的)。"""
-    wid, w, jobs, sec, sd = a; os.environ['OMP_NUM_THREADS'] = '1'; Q.D.TMP = '%s/w%d' % (os.environ.get('DIV_TMP', '/tmp/div_scenes'), wid); rng = np.random.default_rng(sd); pol = Policy(None if w is None else Net(w)); t0 = time.time(); FF, NN, YY, RR = [], [], [], []; pool = {}; ne = 0
-    while time.time() - t0 < sec:
+    wid, w, jobs, sec, sd = a; os.environ['OMP_NUM_THREADS'] = '1'; Q.D.TMP = '%s/w%d' % (os.environ.get('DIV_TMP', '/tmp/div_scenes'), wid); rng = np.random.default_rng(sd); pol = Policy(None if w is None else Net(w)); t0 = time.time(); FF, NN, YY, RR = [], [], [], []; pool = {}; ne = 0; t0 = time.process_time()
+    while time.process_time() - t0 < sec:   # 用計算時間，被暫停不算
         nj = int(rng.choice(jobs)); i = 5000 + int(rng.integers(400)); W = pool.get((i, nj))
         if W is None:
             W = pool[i, nj] = Q.World(i, nj)
