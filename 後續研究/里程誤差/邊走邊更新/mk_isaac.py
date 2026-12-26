@@ -1,5 +1,6 @@
-# Isaac 世界副本：里程誤差（控制端拿到的底盤位置）＋圓柱量測多兩欄（哪一台相機、離多遠）
-f='/tmp/claude-1000/s/234175212920/scratchpad/live/isaac_m8_house_d2.py'; s=open('/home/howardchen/masterthesis/evaluation/isaac_m8_house_d2.py',encoding='utf-8').read()
+# Isaac 世界副本：里程誤差（控制端拿到的底盤位置）＋圓柱量測多兩欄（哪一台相機、離多遠）＋抽屜把手量測多一欄（看到多長的桿）。用法 mk_isaac.py <輸出檔>
+import sys
+f=sys.argv[1]; s=open('/home/howardchen/masterthesis/evaluation/isaac_m8_house_d2.py',encoding='utf-8').read()
 def rep(a,b,n=1):
     global s
     assert s.count(a)==n,(s.count(a),a[:110]); s=s.replace(a,b)
@@ -26,5 +27,7 @@ rep("m.pose.pose.orientation.w, m.pose.pose.orientation.z = math.cos(q[2] / 2), 
 rep("node.p_truth.publish(Float64MultiArray(data=[t, *[float(x) for x in q], ","node.p_truth.publish(Float64MultiArray(data=[t, *[float(x) for x in qc], ")
 rep("*([float(v) for v in prel_] if prel_ is not None else [float('nan')] * 3), float(t), *yrel_]))",
     "*([float(v) for v in prel_] if prel_ is not None else [float('nan')] * 3), float(t), *(yrel_ or [float('nan')]),\n                                                               1.0 if f.get('src') == 'base' else 0.0, float('nan') if pc_ is None else float((np.linalg.inv(np.asarray(f['T_cam'], float)) @ np.r_[pc_, 1.0])[2])]))   # 第 12 欄相機（0 手腕、1 機身）、第 13 欄相機到物體的深度")
+rep("*([float(h_['origin'][0]), float(h_['origin'][1]), float(h_['yaw'])] if h_.get('origin') is not None else [float('nan')] * 3)]))",
+    "*([float(h_['origin'][0]), float(h_['origin'][1]), float(h_['yaw'])] if h_.get('origin') is not None else [float('nan')] * 3), float((h_.get('info') or {}).get('seen_len') or float('nan'))]))   # 第 10 欄：看到多長的桿（m）")
 rep("    np.savez_compressed(os.path.join(a.out, 'log.npz'), L=R, cols=np.array(cols))\n","    np.savez_compressed(os.path.join(a.out, 'log.npz'), L=R, cols=np.array(cols))\n    if ODO is not None:\n        json.dump(ODO.dump(), open(os.path.join(a.out, 'odo.json'), 'w'))   # 里程誤差：每 5 步的真值與控制端位置\n")
 compile(s,f,'exec'); open(f,'w',encoding='utf-8').write(s); print('isaac ok')

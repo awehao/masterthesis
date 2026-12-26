@@ -13,7 +13,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy                  # noqa: E40
 from rosgraph_msgs.msg import Clock                                  # noqa: E402
 from sensor_msgs.msg import JointState, LaserScan                    # noqa: E402
 from std_msgs.msg import Float64MultiArray, String                   # noqa: E402
-HERE = os.path.dirname(os.path.dirname('/home/howardchen/masterthesis/evaluation/motm_dry/stub_isaac_d2.py'))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, 'far_dry'))
 ROS_PRE = ('rclpy', 'std_msgs', 'geometry_msgs', 'nav_msgs', 'sensor_msgs', 'tf2_msgs', 'tf2_ros', 'rosgraph_msgs', 'builtin_interfaces', 'rcl_interfaces', 'rosidl_runtime_py')
 _snap = {k_: v_ for k_, v_ in sys.modules.items() if k_.split('.')[0] in ROS_PRE}   # 同 world_d2_node：專案模組匯入後還原 ROS 模組
@@ -51,7 +51,7 @@ HDL_NEAR = os.environ.get('STUB_HDL_NEAR', '0') == '1'
 BASECAM_STUB = os.environ.get('STUB_BASECAM', '0') == '1'            # 機身相機也量圓柱（同 Isaac：車頭前緣、朝前；2.5 Hz）
 T_BC = np.array([[0.0, 0.0, 1.0, 0.2606], [-1.0, 0.0, 0.0, 0.0325], [0.0, -1.0, 0.0, 0.3625], [0.0, 0.0, 0.0, 1.0]])   # 機身相機光學座標（底盤地面座標；自 Isaac 紀錄反推）
 rng = np.random.default_rng(20261117)
-_SC = json.load(open(os.path.join(os.path.dirname(os.path.dirname('/home/howardchen/masterthesis/evaluation/motm_dry/stub_isaac_d2.py')), 'experiments', os.environ.get('M8_SCENE_REG', '20261112_m8_house_scene.json'))))
+_SC = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'experiments', os.environ.get('M8_SCENE_REG', '20261112_m8_house_scene.json'))))
 _TAB = next(f_ for f_ in _SC['furniture'] if f_['name'] == os.environ.get('CYL_FURN', 'coffee_table'))   # 12/16 後續研究 B：CYL_FURN＝放圓柱的家具（同 cyl_reach_map）；未設＝茶几
 CYL_R, CYL_H, CYL_MARGIN = 0.015, 0.20, 0.05                          # 瓶子代理物規格（bottle_s0.yaml）；離桌邊 ≥0.05 m
 CYL_SEED = int(os.environ.get('CYL_SEED', '0'))
@@ -67,13 +67,13 @@ else:                                                                 # 桌面�
 CYL_Z0 = (float(_TAB['c'][2]) + float(_TAB['s'][2]) / 2 if os.environ.get('CYL_FURN') else float(_TAB['s'][2])) + CYL_H / 2   # 家具頂面（落地家具 c_z＝h/2 ⇒ 同原式）
 WALKERS = os.environ.get('D2_WALKERS', '0') == '1'
 _STATIC_ALWAYS = os.environ.get('D2_STUB_STATIC', '0') == '1'      # 11/28 W1（無行人）：Isaac 不論行人開關都放未知靜物 ⇒ 替身也載入（只放靜物、不放行人）；未設＝原行為
-_OB = json.load(open(os.path.join(os.path.dirname(os.path.dirname('/home/howardchen/masterthesis/evaluation/motm_dry/stub_isaac_d2.py')), '..', _SC['obstacles']['path']))) if (WALKERS or _STATIC_ALWAYS) else {'walkers': []}
+_OB = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '..', _SC['obstacles']['path']))) if (WALKERS or _STATIC_ALWAYS) else {'walkers': []}
 if _STATIC_ALWAYS and not WALKERS:
     _OB = dict(_OB, walkers=[])
 F_CONTACT = 0.0040                                                    # 替身：夾住圓柱時的手指開度（假設值；Isaac 由物理決定）
 DRAWER = os.environ.get('D2_DRAWER', '0') == '1'                       # 抽屜任務（Howard 11/18）：把手夾持＋拉動＋筆合成觀測／夾持
 if DRAWER:
-    sys.path.insert(0, os.path.dirname(os.path.dirname('/home/howardchen/masterthesis/evaluation/motm_dry/stub_isaac_d2.py')))
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import drawer_scene as DRS
     PUSH_STUB = os.environ.get("DR_PUSH_CLOSE", "0") == "1"           # 12/26 晚：夾著筆推抽屜的接觸（預設關）
     MK0 = np.array(_SC['marker']['center_world'], float); MK_YAW = math.radians(float(_SC['marker']['axis_yaw_deg']))
@@ -87,7 +87,7 @@ if DRAWER:
 CHAIN = DRAWER and os.environ.get('D2_CHAIN', '0') == '1'             # Howard 11/19：同趟 茶几圓柱 → 車尾收納盒 → 抽屜筆 → 收納盒 → 返回
 BIN = os.environ.get('D2_BIN', '0') == '1'
 if BIN:
-    sys.path.insert(0, os.path.dirname(os.path.dirname('/home/howardchen/masterthesis/evaluation/motm_dry/stub_isaac_d2.py')))
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import rear_bin as RBIN
 LEAF = (0.0, 0.95, 0.0, 0.04)
 
@@ -432,19 +432,27 @@ class Stub(Node):
             return
         self.t_next_hdl = self.t + 0.2; self.hdl_seq += 1
         Ti = np.linalg.inv(K.fk(self.q, W0.OPT)); ok = self.dr_q < 0.01 and self.dr_att is None
-        b = DRS.SPEC['drawer']['handle']['bar']
-        for dl in (0.0, -b['length'] / 2 + 0.01, b['length'] / 2 - 0.01):
+        b = DRS.SPEC['drawer']['handle']['bar']; seen_, mid_ = float(b['length']), 0.0
+        if HDL_NEAR:                                                  # 近距：看得到半根以上就算；桿心＝看得到那一截的中間（同實際偵測 ⇒ 沿桿方向會偏）
+            dls_ = np.linspace(-b['length'] / 2, b['length'] / 2, 41); vis_ = []
+            for dl in dls_:
+                pc = (Ti @ np.r_[DRS.to_world(np.array(b['center'], float) + np.array([dl, 0.0, 0.0])), 1.0])[:3]
+                if 0.10 <= pc[2] <= 2.5:
+                    u, v = (Kc @ (pc / pc[2]))[:2]
+                    if 5 < u < 635 and 5 < v < 475:
+                        vis_.append(dl)
+            seen_ = (max(vis_) - min(vis_)) if vis_ else 0.0; mid_ = 0.5 * (max(vis_) + min(vis_)) if vis_ else 0.0; ok = ok and seen_ >= 0.5 * b['length']
+        for dl in (() if HDL_NEAR else (0.0, -b['length'] / 2 + 0.01, b['length'] / 2 - 0.01)):
             pc = (Ti @ np.r_[DRS.to_world(np.array(b['center'], float) + np.array([dl, 0.0, 0.0])), 1.0])[:3]
-            if HDL_NEAR and dl != 0.0:
-                continue                                              # 近距：看得到桿中心就算（Isaac 實測看得到合爪前 0.22 s）
-            if pc[2] < (0.12 if HDL_NEAR else 0.4) or pc[2] > 2.5:
+            if pc[2] < 0.4 or pc[2] > 2.5:
                 ok = False; break
             u, v = (Kc @ (pc / pc[2]))[:2]
             if not (5 < u < 635 and 5 < v < 475):
                 ok = False; break
         data = [float(self.hdl_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.bo()]]
         Td_ = self.T_ow() @ T3([float(DRS.POSE[0]), float(DRS.POSE[1]), DRS.YAW])       # 抽屜位姿換到里程座標（沒開里程誤差＝原值）
-        data += ([float(Td_[0, 3]) + rng.normal(0, 0.002), float(Td_[1, 3]) + rng.normal(0, 0.002), math.atan2(Td_[1, 0], Td_[0, 0]) + rng.normal(0, math.radians(0.3))] if ok else [float('nan')] * 3)
+        y_ = math.atan2(Td_[1, 0], Td_[0, 0])
+        data += ([float(Td_[0, 3]) + mid_ * math.cos(y_) + rng.normal(0, 0.002), float(Td_[1, 3]) + mid_ * math.sin(y_) + rng.normal(0, 0.002), y_ + rng.normal(0, math.radians(0.3))] if ok else [float('nan')] * 3) + [seen_]
         self.p_hdl.publish(Float64MultiArray(data=data))
 
     def leaf_obs(self):

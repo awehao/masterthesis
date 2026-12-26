@@ -13,9 +13,10 @@ f=F(M+'motm_b/b_d2_node.py','b_d2_node.py')
 a="APP_REL = os.environ.get('D2_APP_REL', '0') == '1'"; assert f.s.count(a)==1; i=f.s.index(a)
 f.s=f.s[:i]+'''PICK_UPD = os.environ.get('D2_PICK_UPD', '0') == '1'                  # 12/27 邊走邊更新抓取點（預設關）：原本圓柱、抽屜把手都只在選位時量一次，之後 9–14 s 靠里程走過去（實機會偏 1.5–4 cm）；開 ⇒ 伸手途中兩台相機繼續量，抓取點和底盤停位一起平移到合爪
 PICK_UPD_KINDS = os.environ.get('D2_PICK_UPD_KINDS', 'cyl,drawer').split(',')   #   哪幾種目標要更新：cyl 圓柱、drawer 抽屜把手
-PICK_UPD_GATE = float(os.environ.get('D2_PICK_UPD_GATE', '0.04'))     #   離目前估計多遠以內才採用（m；機身相機偶爾認到別的東西）；沒量到的時間每多 1 s 放寬 5 mm
-PICK_UPD_WIN = float(os.environ.get('D2_PICK_UPD_WIN', '1.0'))        #   取最近多久的量測中位數（s）
-PICK_UPD_N = int(os.environ.get('D2_PICK_UPD_N', '3'))                #   至少幾筆
+PICK_UPD_GATE = float(os.environ.get('D2_PICK_UPD_GATE', '0.04'))     #   離目前估計多遠以內才採用（m；機身相機偶爾認到別的東西）；沒量到的時間每多 1 s 放寬 1 cm
+PICK_UPD_GATE2 = float(os.environ.get('D2_PICK_UPD_GATE2', '0.012'))  #   收過 3 筆以後的界線（m；每多 1 s 沒量到放寬 1 cm；連續 3 筆都被擋 ⇒ 退回第一種界線，免得鎖在錯的地方）
+PICK_UPD_A = float(os.environ.get('D2_PICK_UPD_A', '0.7'))            #   新量測的權重（41 趟真的相機紀錄＋里程誤差模型比過 10 種濾法：0.7 最穩，最近 1 s 中位數落後 0.5 s）
+PICK_UPD_LEN = float(os.environ.get('D2_PICK_UPD_LEN', '0.17'))       #   抽屜把手看到的桿長短於這個（m；整根 0.20）⇒ 沿桿方向的中心不可信（會偏 4 cm），只用垂直桿的方向
 PICK_UPD_Z = float(os.environ.get('D2_PICK_UPD_Z', '0.20'))           #   手腕相機離圓柱多近以內不採用（m；實機深度相機太近量不到）
 '''+f.s[i:]
 f.rep('''            self.cyl_obs.append((float(d[9]), p_od))
@@ -33,7 +34,10 @@ f.rep('''            self.hdl_obs.append((float(d[1]), d[6:9].copy()))
             u_ = (self.dr or {}).get('upd0') if PICK_UPD else None      # 邊走邊更新：把手桿中心（原點＋偏航 ⇒ 桿心；偏航的抖動不放大）
             if u_ is not None and self.dr.get('stage') == 'wait_release':
                 c_, s_ = math.cos(float(d[8])), math.sin(float(d[8])); b_ = u_['bar']
-                self._pick_upd_in('drawer', u_['h0'], u_['t'], float(d[1]), np.array([d[6] + c_ * b_[0] - s_ * b_[1], d[7] + s_ * b_[0] + c_ * b_[1]]), -1)
+                p_ = np.array([d[6] + c_ * b_[0] - s_ * b_[1], d[7] + s_ * b_[0] + c_ * b_[1]])
+                if len(d) >= 10 and np.isfinite(d[9]) and d[9] < PICK_UPD_LEN:   # 太近、只看到半截桿 ⇒ 沿桿方向維持現在的估計
+                    q_ = u_['h0'] + (getattr(self, '_pu', {}).get('drawer') or dict(d=np.zeros(2)))['d']; p_ = p_ + np.array([c_, s_]) * float((q_ - p_) @ np.array([c_, s_]))
+                self._pick_upd_in('drawer', u_['h0'], u_['t'], float(d[1]), p_, -1)
 ''')
 f.rep('''                    dr['stage'] = 'wait_release'
                     self.event('dr_flow_sent', dist=round(dd_, 3), rd=round(rd_, 3))
@@ -75,23 +79,20 @@ f.rep("""            elif st == 'obs_sel' and dr['box']['done']:
 """)
 a="        def _cyl_fuse(self, t):\n"; assert f.s.count(a)==1
 f.s=f.s.replace(a,'''        def _pick_upd_in(self, kind, e0, t0, to_, p_, src):
-            """伸手途中的一筆量測（擷取時刻 to_、里程座標 p_、相機 src）⇒ 夠近現在的估計才收；最近幾筆的中位數＝新的位置；相對送出時的估計 e0 的總平移送給控制器。合爪以後控制器自己不收。"""
-            U_ = self.__dict__.setdefault('_pu', {}).setdefault(kind, dict(d=np.zeros(2), q=[], t=None, n=0, rej=0, ev=-9.0, end=None))
+            """伸手途中的一筆量測（擷取時刻 to_、里程座標 p_、相機 src）⇒ 夠近現在的估計才收、平滑後＝新的位置；相對送出時的估計 e0 的總平移送給控制器。合爪以後控制器自己不收。"""
+            U_ = self.__dict__.setdefault('_pu', {}).setdefault(kind, dict(d=np.zeros(2), t=None, n=0, ok=0, rr=0, rej=0, ev=-9.0, end=None))
             if U_['end'] is not None:                                  # 已經合爪
                 return
-            e0_ = np.asarray(e0, float)[:2]; g_ = PICK_UPD_GATE + 0.005 * max(to_ - (U_['t'] or t0), 0.0)
-            if float(np.hypot(*(np.asarray(p_, float)[:2] - e0_ - U_['d']))) > g_:
-                U_['rej'] += 1; return
-            U_['q'] = [r_ for r_ in U_['q'] if to_ - r_[0] <= PICK_UPD_WIN] + [(to_, np.asarray(p_, float)[:2].copy())]; U_['t'] = to_
-            if len(U_['q']) < PICK_UPD_N:
-                return
-            dn_ = np.median(np.array([r_[1] for r_ in U_['q']]), 0) - e0_
+            e_ = np.asarray(p_, float)[:2] - np.asarray(e0, float)[:2] - U_['d']; g_ = (PICK_UPD_GATE if U_['ok'] < 3 or U_['rr'] >= 3 else PICK_UPD_GATE2) + 0.01 * max(to_ - (U_['t'] or t0), 0.0)
+            if float(np.hypot(*e_)) > g_:
+                U_['rej'] += 1; U_['rr'] += 1; return
+            U_['ok'] += 1; U_['rr'] = 0; U_['t'] = to_; dn_ = U_['d'] + (1.0 if U_['ok'] == 1 else PICK_UPD_A) * e_
             if float(np.hypot(*(dn_ - U_['d']))) < 3e-4:
                 return
             U_['d'] = dn_; U_['n'] += 1
             self.p_ho.publish(String(data=json.dumps(dict(what='pick_upd', upd=dict(kind=kind, d=[float(dn_[0]), float(dn_[1])], t_obs=to_)))))
             if U_['n'] == 1 or to_ - U_['ev'] >= 1.0:
-                U_['ev'] = to_; self.event('pick_upd', kind=kind, d_mm=[round(float(x_) * 1e3, 1) for x_ in dn_], n=len(U_['q']), src=int(src), rej=U_['rej'])
+                U_['ev'] = to_; self.event('pick_upd', kind=kind, d_mm=[round(float(x_) * 1e3, 1) for x_ in dn_], n=U_['ok'], src=int(src), rej=U_['rej'])
 
 '''+a); f.save()
 # ---- 世界節點
