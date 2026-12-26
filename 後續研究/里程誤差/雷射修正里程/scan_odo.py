@@ -15,11 +15,12 @@ class ScanOdo:
     KF_D, KF_N, KF_R = 0.30, 4, 1.6          # 每走多遠加一張關鍵影格、比對用幾張、只用多近以內的
     GATE0, GATE1 = 0.15, 0.05                # 對應點距離門檻：第一次、之後（m）
     S_R, S_ROB = 0.015, 0.02                 # 一道雷射的誤差、壓掉不合點的尺度（m）
-    S_XY, S_XY0, S_TH, S_TH0 = 0.03, 0.002, 0.02, 0.0005   # 里程弱約束：每走 1 m／每轉 1 rad 的標準差＋底數
+    S_XY, S_XY0, S_TH, S_TH0 = 0.03, 0.004, 0.02, 0.001   # 里程弱約束：每走 1 m／每轉 1 rad 的標準差＋底數
     R_MAX, IT = 8.0, 10
 
-    def __init__(self, amin, inc, n=360, corr=0.25):
+    def __init__(self, amin, inc, n=360, corr=0.25, skip=()):
         a = amin + inc * np.arange(n); self.c, self.s = np.cos(a), np.sin(a); self.corr = corr
+        self.skip = [tuple(map(float, x)) for x in skip]                                      # 不拿來比對的圓（里程座標 x,y,半徑）：門扇掃過的範圍，會動、又大又直，會被當成牆
         self.kf, self.q, self.qo, self.sel, self.tree = [], None, None, None, None; self.stat = {}
 
     def pts(self, r):
@@ -51,7 +52,10 @@ class ScanOdo:
         if self.q is None:
             self.q, self.qo = qo.copy(), qo.copy(); self.add_kf(P, ok); return self.q.copy()
         c, s = math.cos(self.qo[2]), math.sin(self.qo[2]); d = qo - self.qo; m = np.array([c * d[0] + s * d[1], -s * d[0] + c * d[1], _w(d[2])]); self.qo = qo.copy()
-        c, s = math.cos(self.q[2]), math.sin(self.q[2]); q0 = self.q + np.array([c * m[0] - s * m[1], s * m[0] + c * m[1], m[2]]); q = q0.copy()
+        c, s = math.cos(self.q[2] + m[2]), math.sin(self.q[2] + m[2]); P = np.where(ok[:, None], P, np.nan)   # 目前車頭（只給排除範圍用）
+        c0, s0 = math.cos(self.q[2]), math.sin(self.q[2]); q0 = self.q + np.array([c0 * m[0] - s0 * m[1], s0 * m[0] + c0 * m[1], m[2]]); q = q0.copy()
+        for x_, y_, r_ in self.skip:
+            ok = ok & ~(np.hypot(q0[0] + c * P[:, 0] - s * P[:, 1] - x_, q0[1] + s * P[:, 0] + c * P[:, 1] - y_) < r_)
         dmin = self.refs(); B = P[ok]; L = math.hypot(m[0], m[1])
         W0 = np.diag([1 / (self.S_XY * L + self.S_XY0) ** 2] * 2 + [1 / (self.S_TH * abs(m[2]) + self.S_TH0) ** 2]); nin = 0
         if len(B) > 30:

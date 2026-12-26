@@ -30,4 +30,9 @@ rep("*([float(v) for v in prel_] if prel_ is not None else [float('nan')] * 3), 
 rep("*([float(h_['origin'][0]), float(h_['origin'][1]), float(h_['yaw'])] if h_.get('origin') is not None else [float('nan')] * 3)]))",
     "*([float(h_['origin'][0]), float(h_['origin'][1]), float(h_['yaw'])] if h_.get('origin') is not None else [float('nan')] * 3), float((h_.get('info') or {}).get('seen_len') or float('nan'))]))   # 第 10 欄：看到多長的桿（m）")
 rep("    np.savez_compressed(os.path.join(a.out, 'log.npz'), L=R, cols=np.array(cols))\n","    np.savez_compressed(os.path.join(a.out, 'log.npz'), L=R, cols=np.array(cols))\n    if ODO is not None:\n        json.dump(ODO.dump(), open(os.path.join(a.out, 'odo.json'), 'w'))   # 里程誤差：每 5 步的真值與控制端位置\n")
+# 12/27 雷射修正里程（D2_LASER_ODO=1，預設關）：每張掃描算一次真的走到哪，修正量平順地補進控制端看到的底盤位置
+rep("                scans.append(np.r_[t, q[:3], r])","                scans.append(np.r_[t, q[:3], r])\n                if hasattr(ODO, 'scan'):\n                    ODO.scan(r, t)")
+a="    try:\n        for k in range(n_steps):\n"; assert s.count(a)==1
+s=s.replace(a,"    global ODO\n    ODO = ODO if _ODL is None else _ODL.wrap(ODO, SCAN_MIN, SCAN_INC)\n"+a)
+rep("import odo_err as _ODE                                               #","_ODL = __import__('odo_laser') if os.environ.get('D2_LASER_ODO', '0') == '1' else None   # 12/27 雷射修正里程（D2_LASER_ODO；空＝關）\nimport odo_err as _ODE                                               #")
 compile(s,f,'exec'); open(f,'w',encoding='utf-8').write(s); print('isaac ok')

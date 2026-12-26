@@ -46,6 +46,7 @@ Kc = np.array([[465.6028747558594, 0.0, 320.0], [0.0, 465.60284423828125, 240.0]
 #   再以時間常數慢慢拉回真值（＝地圖定位在修正；0＝不拉回）。相機看到的東西相對車身是真的 ⇒ 換到里程座標就跟著偏。開始時機：unbind＝開門放手之後（預設）、start＝一開始。空＝關＝原行為
 _odo = [x_ for x_ in os.environ.get('STUB_ODO', '').split(',') if x_]
 ODO = None if len(_odo) < 5 else dict(sx=float(_odo[0]), sy=float(_odo[1]), sg=float(_odo[2]), tau=float(_odo[3]), seed=int(_odo[4]), at=_odo[5] if len(_odo) > 5 else 'unbind')
+LASER = None                                                          # 12/27 雷射修正里程（D2_LASER_ODO=1 且有里程誤差；預設關）：控制端看到的底盤位置改成雷射修正過的
 CYL_NEAR = os.environ.get('STUB_CYL_NEAR', '0') == '1'              # 手腕相機靠近時（深度 <0.4 m）圓柱中段在畫面裡就算看得到，最近 0.075 m（Isaac 38 趟：到合爪前約 0.5 s 都還量得到、偏差約 1 mm）；0＝原行為（上下緣都要在畫面裡、最近 0.12 m）
 HDL_NEAR = os.environ.get('STUB_HDL_NEAR', '0') == '1'
 BASECAM_STUB = os.environ.get('STUB_BASECAM', '0') == '1'            # 機身相機也量圓柱（同 Isaac：車頭前緣、朝前；2.5 Hz）
@@ -149,6 +150,10 @@ class Stub(Node):
         self.phi, self.t, self.n = (phi0 if PHI_START is None else PHI_START), 0.0, 0
         self.qo, self.odo_on, self.odo_log = self.q[:3].copy(), bool(ODO and ODO['at'] == 'start'), []
         if ODO:
+            if os.environ.get('D2_LASER_ODO', '0') == '1':
+                global LASER
+                import odo_laser as _ODL
+                LASER = _ODL.LaserOdo(None, WN.SCAN_MIN, WN.SCAN_INC, seed=ODO['seed']); self.ql = self.qo.copy()
             self.odo_rng = np.random.default_rng(1000 + ODO['seed']); self.odo_e = self.odo_rng.normal(0, 1, 3) * np.array([ODO['sx'], ODO['sy'], ODO['sg']])
         self.cmd, self.cmd_t, self.acmd, self.acmd_t = np.zeros(3), -1.0, np.zeros(6), -1.0
         self.out, self.n0, self.bind, self.end, self.abort = {}, None, None, False, None
@@ -281,7 +286,7 @@ class Stub(Node):
 
     def bo(self):
         """控制端看到的底盤位置（沒開里程誤差＝真值）。"""
-        return self.qo if ODO else self.q[:3]
+        return self.ql if LASER is not None else self.qo if ODO else self.q[:3]
 
     def odo_step(self, tw):
         """里程誤差：真的車身速度 tw 乘上比例誤差、加隨機走動後積分；慢慢拉回真值。"""
@@ -577,8 +582,10 @@ class Stub(Node):
             self.q[:3] += PHYS * np.array([cs * tw[0] - sn * tw[1], sn * tw[0] + cs * tw[1], tw[2]])
             if ODO:
                 self.odo_step(tw)
+                if LASER is not None:
+                    self.ql = LASER.step(self.qo, PHYS)
                 if self.n % 5 == 0:
-                    self.odo_log.append([round(self.t, 3), *[round(float(x_), 5) for x_ in self.q[:3]], *[round(float(x_), 5) for x_ in self.qo]])
+                    self.odo_log.append([round(self.t, 3), *[round(float(x_), 5) for x_ in self.q[:3]], *[round(float(x_), 5) for x_ in self.bo()]])
             xb_ = XBIAS * min(max((self.t - XBIAS_T0) / XBIAS_RAMP, 0.0), 1.0) if XBIAS is not None else 0.0   # 外生偏差（替身核對用：模擬 Isaac 重力下垂比模型大；接近開始前後緩升）
             self.q[3:] = self.q[3:] + al * dead(tgt - self.q[3:] + dq(self.q) + xb_)
             if isinstance(self.bind, dict):
@@ -640,6 +647,8 @@ class Stub(Node):
                 m.angle_min, m.angle_max, m.angle_increment = WN.SCAN_MIN, WN.SCAN_MAX, WN.SCAN_INC
                 m.range_min, m.range_max = WN.RANGE_MIN, WN.RANGE_MAX
                 m.ranges = [float(x) for x in r]; self.p_scan.publish(m)
+                if LASER is not None:
+                    LASER.scan(r)
             self.rows.append([self.t, *self.q, self.phi, *tw, float(post), float(isinstance(self.bind, dict)), float(self.fing), *[float(x) for x in self.cyl_p], float(self.cyl_att is not None), float(self.dr_q) if DRAWER else 0.0])
             now = time.perf_counter()
             if now < tgt_w:

@@ -1,0 +1,55 @@
+"""把雷射修正接進模擬世界（12/27；D2_LASER_ODO=1，預設關）：控制端拿到的底盤位置＝輪子里程（可含 D2_ODO_ERR 的誤差）再乘上一個慢慢更新的修正量。
+輪子里程每一步都有、很平順；雷射每 0.1 秒算一次「真正在哪」⇒ 兩者的差當修正量，用 TAU 秒平順地補進去，控制器不會看到位置跳一下。
+用法同 odo_err.OdoErr：qc = o.step(真的底盤位置, 步長, 開始了沒, t)；每張掃描 o.scan(距離陣列, t)。"""
+import math
+import os
+
+import numpy as np
+
+from scan_odo import ScanOdo
+
+
+def _T(p):
+    c, s = math.cos(p[2]), math.sin(p[2])
+    return np.array([[c, -s, p[0]], [s, c, p[1]], [0.0, 0.0, 1.0]])
+
+
+def _q(T):
+    return np.array([T[0, 2], T[1, 2], math.atan2(T[1, 0], T[0, 0])])
+
+
+class LaserOdo:
+    TAU, SIGMA = 0.20, 0.015                                              # 補進去要多久（s）；每道雷射加的雜訊（m，一倍標準差）
+
+    def __init__(self, base, amin, inc, seed=0, skip=((0.0, 0.0, 1.05),)):
+        """base＝odo_err.OdoErr 或 None（輪子里程完美）；skip＝不拿來比對的圓（門扇掃過的範圍）。"""
+        self.base, self.so, self.rng = base, ScanOdo(amin, inc, skip=skip), np.random.default_rng(7000 + seed)
+        self.C, self.Ct, self.qw, self.n, self.log, self.ms = np.eye(3), np.eye(3), None, 0, [], []       # C：輪子里程座標 → 修正後座標（現在用的）；Ct：最新一張掃描算出來的
+
+    def step(self, q, dt, begin=False, t=None):
+        qw = np.asarray(q, float)[:3].copy() if self.base is None else self.base.step(q, dt, begin, t)
+        # 往最新修正量靠一小步。以車子所在位置為中心換算，免得一點點角度差在離原點 10 m 的地方變成一大段平移
+        self.qw = qw; W = _T(qw); now = self.C @ W; d = _q(np.linalg.inv(now) @ (self.Ct @ W)) * min(dt / self.TAU, 1.0); now = now @ _T(d); self.C = now @ np.linalg.inv(W); qc = _q(now)
+        qc[2] = qw[2] + (qc[2] - qw[2] + math.pi) % (2 * math.pi) - math.pi; self.n += 1
+        if t is not None and self.n % 5 == 0:
+            self.log.append([round(float(t), 3), *[round(float(x), 5) for x in np.asarray(q, float)[:3]], *[round(float(x), 5) for x in qc]])
+        return qc
+
+    def scan(self, r, t=None):
+        import time
+        if self.qw is None:
+            return
+        w = time.perf_counter(); r = np.array([x if math.isfinite(x) else np.inf for x in r], float); r = r + self.rng.normal(0, self.SIGMA, len(r))
+        qL = self.so.step(self.qw, r)
+        self.Ct = _T(qL) @ np.linalg.inv(_T(self.qw))
+        self.ms.append((time.perf_counter() - w) * 1e3)
+
+    def dump(self):
+        return dict(cfg=dict(laser=dict(TAU=self.TAU, SIGMA=self.SIGMA), wheel=None if self.base is None else self.base.cfg), log=self.log, ms=dict(p50=float(np.median(self.ms)) if self.ms else None, p99=float(np.percentile(self.ms, 99)) if self.ms else None), n_kf=len(self.so.kf))
+
+
+def wrap(base, amin, inc):
+    """D2_LASER_ODO=1 ⇒ 把輪子里程（base，可為 None）包上雷射修正；沒設 ⇒ 原樣回傳 base。"""
+    if os.environ.get('D2_LASER_ODO', '0') != '1':
+        return base
+    return LaserOdo(base, amin, inc, seed=0 if base is None else base.cfg['seed'])
