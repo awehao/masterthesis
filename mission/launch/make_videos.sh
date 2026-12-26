@@ -9,6 +9,7 @@ RUN=m8house_d2_unified_$N; RD=$WS/evaluation/runs/$RUN; OUT=$MISSION/logs/replay
 [ -d "$RD" ] || { echo "找不到 $RD"; exit 1; }
 rm -rf "$OUT"
 load_env task.env
+[ -n "$REPLAY_REG" ] && export M8_SCENE_REG="$REPLAY_REG"          # 12/26 格局 B 的趟次要給場景檔（預設＝task.env 的格局 A）
 cd "$WS"
 bash "$MISSION/tools/clean_carb_shm.sh" > /dev/null 2>&1
 REPLAY_VIEWS=top,follow ~/venvs/isaacsim-6.0.1/bin/python -u evaluation/isaac_m8_house_d2_replay.py --run $RUN --out "$OUT" > "$MISSION/logs/replay_$N.log" 2>&1 || { echo "重播失敗，看 mission/logs/replay_$N.log"; exit 1; }
