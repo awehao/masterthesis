@@ -112,13 +112,14 @@ def sim(Y, CR, cx, cd, ped=None):
     """用正式控制器開一次。回 dict(end, T_all, t_close, t_bm, ...)。ped＝dict(p, r, t0, t1)：站在那裡的人（t0～t1，相對模擬開始）。"""
     C, A = Y.C, Y.A; PK, P, XO, K = C.PK, C.P, C.XO, C.K; PHYS, NPH, DT, DS = P.PHYS, P.NPH, P.DT, P.D_STEPS
     b0 = np.array(cd['base'], float); e = np.array(cd['e'], float); s_ = np.r_[0.0, 0.0]
-    raw = [cx['start']] + cd['via'] + [cd['bs'][:2], b0[:2].tolist(), (b0[:2] + (float(np.hypot(*(np.array(cd['be']) - b0[:2]))) + 0.15) * e).tolist()] + cd['vn'] + [cx['goal']]
-    pth = smooth(raw); sl = np.r_[0.0, np.cumsum(np.hypot(*np.diff(pth, axis=0).T))]; at = lambda d: np.array([np.interp(d, sl, pth[:, k]) for k in (0, 1)])   # noqa: E731
+    raw = cd.get('raw') or [cx['start']] + cd['via'] + [cd['bs'][:2], b0[:2].tolist(), (b0[:2] + (float(np.hypot(*(np.array(cd['be']) - b0[:2]))) + 0.15) * e).tolist()] + cd['vn'] + [cx['goal']]
+    pth = smooth(raw) if cd.get('pth') is None else np.asarray(cd['pth'], float); sl = np.r_[0.0, np.cumsum(np.hypot(*np.diff(pth, axis=0).T))]; at = lambda d: np.array([np.interp(d, sl, pth[:, k]) for k in (0, 1)])   # noqa: E731
     i0 = int(np.argmin(np.hypot(*(pth - b0[:2]).T))); a0 = max(sl[i0] - L_PRE, 0.0); p0 = at(a0); tg = at(a0 + 0.15) - p0
     q = np.r_[p0, math.atan2(tg[1], tg[0]), cx['qa']]; yaw_h = float(q[2]); s0 = q[3:].copy(); u0 = np.r_[0.24, np.zeros(8)]
+    lim = float(cd.get('s_stop', 1e9))                               # 停車夾：抬起前導航目標＝b0（路徑不往下走）
     b0y = b0.copy(); b0y[2] = q[2] + (b0[2] - q[2] + math.pi) % (2 * math.pi) - math.pi
     Tg = np.asarray(CR.grasp_T(np.array(cx['cyl']), np.array(cd['a']), cd['flip']), float); Tg[2, 3] = 0.5386; dist = float(np.hypot(*(p0 - b0[:2]))); Ta = max(4.0, dist / 0.12 + 2.0)
-    app = dict(T_grasp=Tg.tolist(), base_goal=[float(x) for x in b0y], T=Ta, T_b=max(1.5, Ta - 1.5), t_l0=max(0.5, Ta - 2.5), flow=dict(b0=[float(x) for x in b0y], v_cap=float(os.environ.get('PICK_FLOW_V_RUN', '0.10')), r_turn=1.3, r_in=0.4, q_grasp=cd['q']))
+    app = dict(T_grasp=Tg.tolist(), base_goal=[float(x) for x in b0y], T=Ta, T_b=max(1.5, Ta - 1.5), t_l0=max(0.5, Ta - 2.5), flow={**dict(b0=[float(x) for x in b0y], v_cap=float(os.environ.get('PICK_FLOW_V_RUN', '0.10')), r_turn=1.3, r_in=0.4, q_grasp=cd['q']), **cd.get('flow', {})})
     v3 = np.array([0.2775, 0.2775, 1.1327]); fl = {f.name for f in XO.dataclasses.fields(XO.GR.GMPCConfig)}
     kw = dict(N=20, dt=0.05, u_min=-v3, u_max=v3.copy(), a_max=np.array([6.25, 6.25, 25.51]), Q=np.diag([15., 15., 2.]), R=np.diag([2., 2., 1.]), S=np.diag([15., 15., 8.]), Qf=np.diag([75., 75., 10.]), wheel_coupling=True,
               cbf_alpha=3.0, cbf_safe_margin=0.38, cbf_slack_weight=500.0, cbf_eps0_scale=30.0, cbf_danger_thresh=0.4, cbf_Q_min_scale=0.2, cbf_slack_max_scale=20.0, cbf_near_steps=6, cbf_far_stride=1)
@@ -132,10 +133,10 @@ def sim(Y, CR, cx, cd, ped=None):
     def plant(q_, s1, sn, bt):
         return SP.plant_phys_step(q_, np.asarray(s1, float), np.r_[np.asarray(bt, float), (np.asarray(sn, float) - np.asarray(s1, float)) / PHYS], c.cfg, 1)[0]
     for n in range(int(float(os.environ.get('TSIM', '40')) / PHYS) // NPH):
-        tt = n * NPH * PHYS; tn = tt + NPH * PHYS; w = (sl >= d_arc - 0.05) & (sl <= d_arc + 0.30); ii = np.where(w)[0]; d_arc = max(d_arc, float(sl[ii[np.argmin(np.hypot(*(pth[ii] - q[:2]).T))]]))
+        tt = n * NPH * PHYS; tn = tt + NPH * PHYS; w = (sl >= d_arc - 0.05) & (sl <= d_arc + 0.30); ii = np.where(w)[0]; d_arc = max(d_arc, float(sl[ii[np.argmin(np.hypot(*(pth[ii] - q[:2]).T))]])); cap = lim if c.phase in ('APPROACH', 'CLOSE', 'CONFIRM') else 1e9; d_arc = min(d_arc, cap)
         c0, s0_ = math.cos(q[2]), math.sin(q[2]); r = []
         for k in range(XO.N + 1):
-            d = at(d_arc + V_NAV * k * DT) - q[:2]; r.append([c0 * d[0] + s0_ * d[1], -s0_ * d[0] + c0 * d[1], (yaw_h - q[2] + math.pi) % (2 * math.pi) - math.pi])
+            d = at(min(d_arc + V_NAV * k * DT, cap)) - q[:2]; r.append([c0 * d[0] + s0_ * d[1], -s0_ * d[0] + c0 * d[1], (yaw_h - q[2] + math.pi) % (2 * math.pi) - math.pi])
         r = np.array(r); xi = []
         for k in range(XO.N + 1):
             a, b = r[min(k, XO.N - 1)], r[min(k, XO.N - 1) + 1]; dd = (b[:2] - a[:2]) / DT; ca, sa = math.cos(a[2]), math.sin(a[2]); xi += [ca * dd[0] + sa * dd[1], -sa * dd[0] + ca * dd[1], 0.0]
