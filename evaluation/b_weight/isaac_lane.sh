@@ -11,6 +11,8 @@ for kv in "$@"; do
 done
 export LANE=$L
 for TRY in 1 2; do
+  exec 6> "${XDG_RUNTIME_DIR:-/tmp}/masterthesis-isaac-$(id -u).lane$L.lock"; flock -w 60 6; exec 6>&-   # 上一趟的子程序還握著 Isaac 鎖一兩秒；等放開再起跑（12/26 第 632–634、636 趟 0 秒被拒）
+  for i in $(seq 40); do [ "$(cat /sys/class/hwmon/hwmon2/temp1_input)" -lt ${START_MAX_MC:-60000} ] && break; sleep 1; done   # 載入場景那幾秒會衝到約 91 °C（92 就中止）⇒ 先降到 60 °C 以下再起跑，最多等 40 s
   exec 7> "${XDG_RUNTIME_DIR:-/tmp}/isaac_number.lock"; flock 7       # 趟號一次一個車道拿
   N=$(( $(ls -d evaluation/runs/m8house_d2_unified_* evaluation/experiments/20261119_m8_house_d2_unified*_registration.json | grep -oE 'unified_?[0-9]+' | tr -dc '0-9\n' | sort -n | tail -1) + 1 ))
   bash mission/launch/register_isaac.sh $N "${REG_TAG:-c19B_s2}" "加速版 $K 格局 $LAY 種子 $SD" "CYL_SEED=$SD ${ARGS[*]} $*" > /dev/null 2>&1 < /dev/null || { echo "$(date +%T) $N 登錄失敗"; exit 1; }
