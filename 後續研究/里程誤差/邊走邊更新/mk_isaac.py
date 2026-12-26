@@ -20,7 +20,7 @@ rep("""            q, jp = q9()
             cam_need_ =""","""            q, jp = q9()
             if ODO is not None:
                 ODO.hold = bool((bound and not released) or dr_bound)   # 手抓著門把／抽屜把手：光達修正先不補
-            qc = q if ODO is None else np.r_[ODO.step(q[:3], DT, released, t), q[3:]]   # 控制端拿到的底盤位置（里程誤差關著＝真值）
+            qc = q if ODO is None else np.r_[ODO.step(q[:3], DT, released, t, **({'hand': K.fk(np.r_[0.0, 0.0, 0.0, q[3:9]], 'link_tcp')[:2, 3] if (bound and not released and not dr_bound) else None} if hasattr(ODO, 'scan') else {})), q[3:]]   # 控制端拿到的底盤位置（里程誤差關著＝真值）；手抓著門把 ⇒ 給手在車子座標的位置（用門把定位）
             cam_need_ =""")
 rep("hist[int(round(t_sim / DT))] = dict(t_sim=t_sim, q=q.copy(), T_render=","hist[int(round(t_sim / DT))] = dict(t_sim=t_sim, q=qc.copy(), qt=q.copy() if ODO is not None else None, T_render=")
 rep("node.p_d2.publish(Float64MultiArray(data=[float(n_now), float(t), *[float(x) for x in q], float(phi_now),","node.p_d2.publish(Float64MultiArray(data=[float(n_now), float(t), *[float(x) for x in qc], float(phi_now),")

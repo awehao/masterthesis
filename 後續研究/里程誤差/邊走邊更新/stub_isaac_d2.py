@@ -46,6 +46,7 @@ Kc = np.array([[465.6028747558594, 0.0, 320.0], [0.0, 465.60284423828125, 240.0]
 #   再以時間常數慢慢拉回真值（＝地圖定位在修正；0＝不拉回）。相機看到的東西相對車身是真的 ⇒ 換到里程座標就跟著偏。開始時機：unbind＝開門放手之後（預設）、start＝一開始。空＝關＝原行為
 _odo = [x_ for x_ in os.environ.get('STUB_ODO', '').split(',') if x_]
 ODO = None if len(_odo) < 5 else dict(sx=float(_odo[0]), sy=float(_odo[1]), sg=float(_odo[2]), tau=float(_odo[3]), seed=int(_odo[4]), at=_odo[5] if len(_odo) > 5 else 'unbind')
+ARC_PHYS = os.environ.get('STUB_ARC', '1') == '1'
 LASER = None                                                          # 12/27 雷射修正里程（D2_LASER_ODO=1 且有里程誤差；預設關）：控制端看到的底盤位置改成雷射修正過的
 CYL_NEAR = os.environ.get('STUB_CYL_NEAR', '0') == '1'              # 手腕相機靠近時（深度 <0.4 m）圓柱中段在畫面裡就算看得到，最近 0.075 m（Isaac 38 趟：到合爪前約 0.5 s 都還量得到、偏差約 1 mm）；0＝原行為（上下緣都要在畫面裡、最近 0.12 m）
 HDL_NEAR = os.environ.get('STUB_HDL_NEAR', '0') == '1'
@@ -582,8 +583,11 @@ class Stub(Node):
             self.q[:3] += PHYS * np.array([cs * tw[0] - sn * tw[1], sn * tw[0] + cs * tw[1], tw[2]])
             if ODO:
                 self.odo_step(tw)
+                if ARC_PHYS and isinstance(self.bind, dict):          # 12/27：門把是硬的，手離門軸的真實距離不會變 ⇒ 把真的底盤推回去（替身原本沒有這個限制，里程有誤差時會看不出問題）；里程計也量得到這一小段
+                    p_ = K.fk(self.q, 'link_tcp')[:2, 3]; r_ = float(np.hypot(*p_)); r0_ = self.bind.setdefault('r_true', r_); dv_ = p_ * (r0_ / r_ - 1.0); self.arc_push = max(getattr(self, 'arc_push', 0.0), abs(r0_ - r_)); self.arc_sum = getattr(self, 'arc_sum', 0.0) + abs(r0_ - r_)
+                    self.q[:2] += dv_; c1, s1 = math.cos(self.qo[2] - self.q[2]), math.sin(self.qo[2] - self.q[2]); self.qo[:2] += np.array([c1 * dv_[0] - s1 * dv_[1], s1 * dv_[0] + c1 * dv_[1]])
                 if LASER is not None:
-                    LASER.hold = isinstance(self.bind, dict) or self.dr_att is not None; self.ql = LASER.step(self.qo, PHYS)
+                    LASER.hold = isinstance(self.bind, dict) or self.dr_att is not None; self.ql = LASER.step(self.qo, PHYS, hand=K.fk(np.r_[0.0, 0.0, 0.0, self.q[3:9]], 'link_tcp')[:2, 3] if isinstance(self.bind, dict) else None)
                 if self.n % 5 == 0:
                     self.odo_log.append([round(self.t, 3), *[round(float(x_), 5) for x_ in self.q[:3]], *[round(float(x_), 5) for x_ in self.bo()]])
             xb_ = XBIAS * min(max((self.t - XBIAS_T0) / XBIAS_RAMP, 0.0), 1.0) if XBIAS is not None else 0.0   # 外生偏差（替身核對用：模擬 Isaac 重力下垂比模型大；接近開始前後緩升）
@@ -654,7 +658,7 @@ class Stub(Node):
             if now < tgt_w:
                 time.sleep(tgt_w - now)
             self.w_prev = max(now, tgt_w)
-        json.dump(dict(odo=dict(cfg=ODO, e=[float(x_) for x_ in self.odo_e], log=self.odo_log) if ODO else None, bin_objs=self.bin_objs, stage=self.stage, cyl=dict(xy0=CYL_XY.tolist(), seed=CYL_SEED, z0=CYL_Z0, end=self.cyl_p.tolist(), attached=self.cyl_att is not None),
+        json.dump(dict(odo=dict(cfg=ODO, e=[float(x_) for x_ in self.odo_e], arc_push=getattr(self, 'arc_push', None), arc_sum=getattr(self, 'arc_sum', None), log=self.odo_log) if ODO else None, bin_objs=self.bin_objs, stage=self.stage, cyl=dict(xy0=CYL_XY.tolist(), seed=CYL_SEED, z0=CYL_Z0, end=self.cyl_p.tolist(), attached=self.cyl_att is not None),
                        drawer=dict(q_end=self.dr_q, marker0=MK0.tolist(), marker_end=self.cyl_p.tolist(), marker_attached=self.cyl_att is not None) if DRAWER else None, tail_log=self.tail_log, stat=self.stat, wait_ctrl=self.sync.report(), wall_s=round(time.perf_counter() - self.w_all0, 1), n0=self.n0, abort=self.abort, end=self.end, phi_end_deg=math.degrees(self.phi)), open(OUT + '_stub.json', 'w'), indent=1)
         np.savez_compressed(OUT + '_stub.npz', rows=np.array(self.rows, float))
 
