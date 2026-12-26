@@ -64,6 +64,9 @@ def load(fs):
             if len(fs) > 1:
                 r['seed'] = '%s%02d' % ('ABCD'[i], r['seed'])
             R.append(r)
+    if len(fs) == 1 and len({r.get('lay') for r in R}) > 1:            # 一個檔裡有兩個格局（12/26 定案批次）：種子寫成 A01、B01
+        for r in R:
+            r['seed'] = '%s%02d' % (r.get('lay') or 'A', r['seed'])
     G, SYS = {}, {}
     for r in R:
         if any(x in str(r.get('verdict', '')) for x in ('no_data', 'not_ready', '分析失敗')):
