@@ -9,9 +9,11 @@
 import json
 import math
 import os
+import re
 import sys
 import time
 import types
+import xml.etree.ElementTree as ET
 
 import numpy as np
 
@@ -24,6 +26,21 @@ def gap(a, b):
     """兩個方盒（俯視）的間隙；重疊 ⇒ 負值。"""
     dx = abs(a['c'][0] - b['c'][0]) - (a['s'][0] + b['s'][0]) / 2; dy = abs(a['c'][1] - b['c'][1]) - (a['s'][1] + b['s'][1]) / 2
     return math.hypot(max(dx, 0), max(dy, 0)) if (dx > 0 or dy > 0) else max(dx, dy)
+
+
+def write_world(S, f):
+    """控制器的淨空核對讀的是世界檔（SDF），不是登錄裡的 furniture ⇒ 家具搬了要一起改，否則會拿原本的茶几位置在擋（12/26 踩過：起步 0.05 秒就被「茶几」停掉）。"""
+    raw = re.sub(r'<!--.*?-->', '', open(os.path.join(os.path.dirname(EV), S['world']['path']), encoding='utf-8').read(), flags=re.S); T = ET.ElementTree(ET.fromstring(raw)); w = T.getroot().find('world'); F_ = {x['name']: x for x in S['furniture']}
+    for m in list(w.findall('model')):
+        if m.find('.//collision/geometry/box') is not None and m.get('name') not in F_ and not m.get('name').startswith(('wall', 'partition')):
+            w.remove(m)                                               # 這種格局拿掉的家具
+    have = {m.get('name'): m for m in w.findall('model')}
+    for n, x in F_.items():
+        m = have.get(n)
+        if m is None:
+            m = ET.SubElement(w, 'model', name=n); ET.SubElement(m, 'pose'); g = ET.SubElement(ET.SubElement(ET.SubElement(ET.SubElement(m, 'link', name='l'), 'collision', name='c'), 'geometry'), 'box'); ET.SubElement(g, 'size')
+        m.find('pose').text = '%.4f %.4f %.4f 0 0 0' % tuple(x['c']); m.find('.//collision/geometry/box/size').text = '%.4f %.4f %.4f' % tuple(x['s'])
+    T.write(f, encoding='utf-8'); S['world'] = dict(path=f)
 
 
 def make_scene(i):
@@ -50,7 +67,7 @@ def make_scene(i):
     cyl = [(tab['c'][0] - sz[0] / 2 + e_, tab['c'][1] + u * (sz[1] / 2 - 0.08)), (tab['c'][0] + sz[0] / 2 - e_, tab['c'][1] + u * (sz[1] / 2 - 0.08)), (tab['c'][0] + u * (sz[0] / 2 - 0.08), tab['c'][1] - sz[1] / 2 + e_), (tab['c'][0] + u * (sz[0] / 2 - 0.08), tab['c'][1] + sz[1] / 2 - e_)][sd]
     pts = dict(door=(0.5, 0.95), open=(0.0, 7.35), west=(-3.6, 3.0), east=(3.6, 6.2), se=(3.7, 1.6), nw=(-3.6, 7.2)); names = list(pts)
     a, b = r.permutation(len(names))[:2]
-    os.makedirs(TMP, exist_ok=True); f = '%s/scene_%03d.json' % (TMP, i); json.dump(S, open(f, 'w'), ensure_ascii=False)
+    os.makedirs(TMP, exist_ok=True); f = '%s/scene_%03d.json' % (TMP, i); write_world(S, '%s/world_%03d.sdf' % (TMP, i)); json.dump(S, open(f, 'w'), ensure_ascii=False)
     return f, dict(i=i, cyl=[float(x) for x in cyl], start=pts[names[a]], goal=pts[names[b]], start_n=names[a], goal_n=names[b], n_chair=len(ch), tab=tab['c'][:2] + sz, chairs=[c['c'][:2] for c in ch])
 
 
@@ -100,12 +117,28 @@ def cands(CR, c, b_now, goal, v_g):
     return out
 
 
+BX = None                                                             # 這種格局的方盒（load 填）；平滑會把轉角切進家具旁邊 ⇒ 推回離方盒 ≥0.42 m（導航的膨脹層本來就會擋住）
+
+
+def push_out(p, d0=0.42):
+    p = p.copy()
+    for _ in range(6):
+        mv = 0.0
+        for c, s in BX:
+            v = np.maximum(np.abs(p - c[:2]) - np.asarray(s[:2]) / 2, 0.0); d = np.hypot(v[:, 0], v[:, 1]); k = (d < d0) & (d > 1e-6); k[0] = k[-1] = False
+            if k.any():
+                n = v[k] / d[k, None] * np.sign(p[k] - c[:2]); p[k] += (d0 - d[k])[:, None] * n; mv = max(mv, float((d0 - d[k]).max()))
+        if mv < 0.003:
+            break
+    q = p.copy(); q[1:-1] = (p[:-2] + 2 * p[1:-1] + p[2:]) / 4; return q
+
+
 def smooth(P, win=0.36, ds=0.02):
     p = np.asarray(P, float); l = np.r_[0.0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; k = np.r_[True, np.diff(l) > 1e-9]; p, l = p[k], l[k]
     u = np.arange(0.0, l[-1] + 1e-9, ds); r = np.c_[np.interp(u, l, p[:, 0]), np.interp(u, l, p[:, 1])]; h = int(win / ds / 2); o = r.copy()
     for i in range(len(r)):
         w = min(h, i, len(r) - 1 - i); o[i] = r[i - w:i + w + 1].mean(0)
-    return o
+    return o if BX is None else push_out(o)
 
 
 def sim(Y, CR, cx, cd, ped=None):
@@ -165,6 +198,8 @@ def sim(Y, CR, cx, cd, ped=None):
     Z = np.array(rows); SS = C.SS; o = dict(end=end, t_close=t_cl, t_bm=t_bm, L_pre=round(float(a0), 3), clr=None if clr > 8 else round(clr, 3), wall_min=None)
     qd = SS._ma(np.diff(Z[:, 7:13], axis=0) / PHYS, SS.SMOOTH_K); Ja = np.sqrt(((np.diff(qd, n=2, axis=0) / PHYS ** 2) ** 2).sum(1)); vb = SS._ma(Z[:, 13:16], SS.SMOOTH_K); Jb = np.sqrt(((np.diff(vb, n=2, axis=0) / PHYS ** 2) ** 2)[:, :2].sum(1))
     o.update(ja=round(float(np.sqrt((Ja ** 2).mean())), 2), jb=round(float(np.sqrt((Jb ** 2).mean())), 2))
+    if os.environ.get('DIV_DUMP'):
+        np.savez_compressed(os.environ['DIV_DUMP'], Z=Z, b0=b0, pth=pth, ev=json.dumps([x for x in c.events] if hasattr(c, 'events') else [], default=str))
     if t_cl is not None:
         m = (Z[:, 0] <= t_cl) & (Z[:, 1] < 30.0) & (Z[:, 0] >= t_cl - 2.0); o['lat_in'] = round(float(np.abs(Z[m, 2]).max()), 1) if m.any() else None
         m = (Z[:, 0] >= t_cl + 0.45) & (Z[:, 0] <= t_cl + 0.9)
@@ -172,8 +207,16 @@ def sim(Y, CR, cx, cd, ped=None):
             o.update(short=round(float(Z[m, 1].max()), 1), lat_mm=round(float(np.abs(Z[m, 2]).max()), 1))
     if t_bm is not None:
         Fg = CR.route_field(np.asarray(cx['goal'], float), np.array(cx['cyl'])); L1 = float(CR.route_len(Fg, q[:2])); L1 = L1 if np.isfinite(L1) else float(sl[-1] - d_arc)
-        o.update(L_post=round(L1, 3), T_all=round(a0 / V_NAV + t_bm + L1 / V_NAV, 2)); o['held'] = bool(o.get('short', 99) <= 5.5 and (o.get('lat_in') or 0.0) <= 5.0)   # 圓柱中心要在指尖後 ≥1.5 mm（目標 7 mm）；手指滑進去時左右偏 ≤5 mm（每側空隙約 5 mm）
+        o.update(L_post=round(L1, 3), T_all=round(a0 / V_NAV + t_bm + L1 / V_NAV, 2)); o['held'] = held(o)
     return o
+
+
+LAT_OK = float(os.environ.get('DIV_LAT_OK', '10'))                  # 滑進去時左右偏上限（圓柱前 30 mm 內最大值）。Isaac 236 趟：≤8.1 mm 的 96 趟沒有推動圓柱；13 mm 上下的 24 趟有 4 趟推動、1 趟碰倒 ⇒ 取 10
+
+
+def held(o):
+    """夾得住：圓柱中心在指尖後 ≥1.5 mm（目標 7 mm）、滑進去時左右偏 ≤LAT_OK。"""
+    return bool(o.get('t_bm') is not None and o.get('short', 99) <= 5.5 and (o.get('lat_in') or 0.0) <= LAT_OK)
 
 
 def load(i):
@@ -183,6 +226,11 @@ def load(i):
     if 'DC' not in vars(Y.C):
         Y.C._load()
     import cyl_reach_map as CR
+    globals()['BX'] = CR.BOXES
+    kn = {n[6:]: (np.round(c_, 3).tolist(), np.round(2 * h_, 3).tolist()) for n, c_, _, h_ in CR.CF.W.PG.static_shapes() if n.startswith('scene:')} if hasattr(CR.CF, 'W') else {n[6:]: (np.round(c_, 3).tolist(), np.round(2 * h_, 3).tolist()) for n, c_, _, h_ in sys.modules['door_wbopt'].PG.static_shapes() if n.startswith('scene:')}
+    fu = {x['name']: (np.round(x['c'], 3).tolist(), np.round(x['s'], 3).tolist()) for x in json.load(open(f))['furniture']}
+    bad = [n for n in fu if n not in kn or np.abs(np.array(kn[n][0]) - fu[n][0]).max() > 0.002 or np.abs(np.array(kn[n][1]) - fu[n][1]).max() > 0.002] + [n for n in kn if n not in fu and not n.startswith(('wall', 'partition'))]
+    assert not bad, '控制器淨空世界與格局不一致：%s' % bad
     L = np.load(EV + '/runs/m8house_d2_unified_602/log.npz')['L']; ev = json.load(open(EV + '/runs/m8house_d2_unified_602/d2_d2w.json'))['events']; t_ = next(x['t'] for x in ev if x['what'] == 'pick_start')
     cx['qa'] = L[int(np.searchsorted(L[:, 0], t_)), 4:10].copy()
     return Y, CR, cx
@@ -227,7 +275,7 @@ def report(f, ped=0):
     R = [json.loads(x) for x in open(f)]; sk = [r for r in R if r.get('skip')]; R = [r for r in R if not r.get('skip') and bool(r.get('ped')) == bool(ped)]; G = {}
     for r in R:
         G.setdefault(r['i'], []).append(r)
-    ok = lambda r: r['end'] == 'ok' and r.get('held')               # noqa: E731
+    ok = lambda r: r['end'] == 'ok' and held(r)                     # noqa: E731
     n = len(G); print('格局 %d 種（另 %d 種不能用：%s）' % (n, len(sk), '、'.join('%d %s' % (r['i'], r['skip']) for r in sk[:8])))
     rule = {i: min(g, key=lambda r: r['rank']) for i, g in G.items()}; best = {i: min([r for r in g if ok(r)], key=lambda r: r['T_all'], default=None) for i, g in G.items()}
     print('現行規則挑的成功 %d/%d；至少有一個站位成功 %d/%d' % (sum(ok(r) for r in rule.values()), n, sum(b is not None for b in best.values()), n))

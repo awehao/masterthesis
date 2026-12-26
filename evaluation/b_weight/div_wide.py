@@ -100,7 +100,7 @@ def run(out, i):
 
 
 def report(f, f0):
-    ok = lambda r: r.get('end') == 'ok' and r.get('held')            # noqa: E731
+    ok = lambda r: r.get('end') == 'ok' and D.held(r)                # noqa: E731
     W, M, B = {}, {}, {}
     for x in open(f):
         r = json.loads(x)
