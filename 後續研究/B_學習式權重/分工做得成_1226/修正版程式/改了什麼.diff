@@ -1,0 +1,53 @@
+197a198,213
+> REACH_CLEAR = float(os.environ.get('PICK_REACH_CLEAR', '0'))          # 12/26 晚：車到抓取站位的直線離家具、牆 ≥ 此值（m）才開始伸手、才把路徑往站位拉；0＝關（原行為：直線距離 1.2 m 內就伸、2.5 m 內就拉）
+> _LINE_BOX = None                                                      # 隨機格局沿桌邊 25 次失敗有 23 次是這個：隔著桌角或椅子就伸手／拉路徑 ⇒ 車被往家具拉、繞不過去、逾時
+> 
+> 
+> def _line_clear(p, b):
+>     """車中心沿直線 p→b 離家具、牆的餘裕：每個方盒「最近距離 − min(REACH_CLEAR, 站位離它的距離 − 2 cm)」取最小；≥0＝通了。
+>     站位本來就貼著的那件家具（桌子）門檻跟著放低，其他（椅子、牆角）照 REACH_CLEAR。回 (餘裕, 最近距離)。"""
+>     global _LINE_BOX
+>     if _LINE_BOX is None:
+>         _LINE_BOX = [(np.asarray(c, float), np.asarray(R, float), np.asarray(hs, float)) for name, c, R, hs in P.W._static()[0] if str(name).startswith('scene:') and 'door' not in str(name) and P.W.base_level(c, R, hs)]
+>     n_ = max(int(float(np.hypot(*(b - p))) / 0.04), 1) + 1; Q_ = p + np.linspace(0.0, 1.0, n_)[:, None] * (b - p); m_, dm_ = 9.0, 9.0
+>     for c, R, hs in _LINE_BOX:
+>         v_ = np.maximum(np.abs((np.c_[Q_, np.full(n_, c[2])] - c) @ R)[:, :2] - hs[:2], 0.0); h_ = np.hypot(v_[:, 0], v_[:, 1]); d_ = float(h_.min()); dm_ = min(dm_, d_); m_ = min(m_, d_ - min(REACH_CLEAR, float(h_[-1]) - 0.02))
+>     return m_, dm_
+> 
+> 
+345a362,382
+>     def _reach_gate(self, p):
+>         """直線通了沒：車到抓取站位的直線離家具、牆都夠遠（_line_clear）。通了一次就不再擋。關閉時恆為 True。"""
+>         if REACH_CLEAR <= 0 or getattr(self, '_reach_ok', False):
+>             return True
+>         p_, b_ = np.asarray(p, float)[:2], np.asarray(self._bg, float)[:2]; d_ = float(np.hypot(*(p_ - b_)))
+>         if d_ > max(FLOW_D0, FLOW_PULL_DOUT):
+>             return False
+>         m_, c_ = _line_clear(p_, b_)
+>         if m_ >= 0.0:
+>             self._reach_ok = True
+>             self._ev('pick_reach_clear', d=round(d_, 3), clr=round(c_, 3), held_s=round(self.t - getattr(self, '_reach_t0', self.t), 2))
+>             return True
+>         if getattr(self, '_reach_t0', None) is None:
+>             self._reach_t0 = float(self.t)
+>             self._ev('pick_reach_hold', d=round(d_, 3), clr=round(c_, 3))
+>         return False
+> 
+>     def _d0_flow(self):
+>         """照導航：離抓取站位多近開始伸手。直線還被擋著 ⇒ 到站半徑（等於先不伸）。"""
+>         return FLOW_D0 if (REACH_CLEAR <= 0 or getattr(self, '_reach_ok', False)) else self._d1() + 1e-3
+> 
+360c397
+<             d0_ = FLOW_D0 if getattr(self, 'flow', None) else APP_GATE_D0   # 照導航：提早伸手（經過時手臂已到位）
+---
+>             d0_ = self._d0_flow() if getattr(self, 'flow', None) else APP_GATE_D0   # 照導航：提早伸手（經過時手臂已到位）
+600c637,639
+<                 d0g_ = FLOW_D0 if self.flow else APP_GATE_D0
+---
+>                 if self.flow:
+>                     self._reach_gate(q)
+>                 d0g_ = self._d0_flow() if self.flow else APP_GATE_D0
+826c865
+<             if getattr(self, '_pull_t0', None) is None:
+---
+>             if getattr(self, '_pull_t0', None) is None or (self.phase == 'APPROACH' and not self._reach_gate(qp)):   # 直線還被擋著 ⇒ 先照導航路徑繞，不拉；通了才開始
