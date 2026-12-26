@@ -31,6 +31,7 @@ EARLY_V = float(os.environ.get('PICK_EARLY_V', '0.01'))               # 手的�
 GRASP_DEPTH = float(os.environ.get('PICK_GRASP_DEPTH', '0.004'))     # 瓶子線 bottle_s0_ctrl.GRASP_DEPTH
 T_CLOSE, EVID_S, EVID_TO_S = 0.6, 0.3, 3.0
 CONTACT_N = float(os.environ.get('PICK_CONTACT_N', '0.5'))
+LOST_N = int(os.environ.get('PICK_LOST_N', '1'))                      # 12/26 連續幾拍（0.05 s）沒有夾住的證據才算掉；1＝原行為。夾力常有 0.01 s 的瞬間變小（圓柱已固定在夾爪上、沒有真的掉），第 602 趟因此整趟停
 FINGER_EMPTY = float(os.environ.get('PICK_FINGER_EMPTY', '0.0015'))   # 手指開度低於此 ⇒ 判定夾空（全閉）
 LIFT_M, T_LIFT = float(os.environ.get('PICK_LIFT_M', '0.05')), 1.2
 T_CARRY = 3.0
@@ -512,6 +513,11 @@ class TablePickCtrl(P.DoorPassCtrl):
         T[:3, :3] = A[:3, :3]
         return T
 
+    def _lost(self):
+        """連續 LOST_N 拍沒有夾住的證據才算掉（1＝原行為）。"""
+        self._lost_n = 0 if self._held() else getattr(self, '_lost_n', 0) + 1
+        return self._lost_n >= LOST_N
+
     def _held(self):
         f, fm = self.finger_force, self.finger_meas
         return f is not None and fm is not None and min(f) >= CONTACT_N and min(fm) >= FINGER_EMPTY
@@ -691,13 +697,13 @@ class TablePickCtrl(P.DoorPassCtrl):
                 self._goto('RETURN', carry_err_mm=round(ep * 1e3, 2))
             elif el > T_CARRY + PH_TO_S:
                 self._stop('carry_not_reached', carry_err_mm=round(ep * 1e3, 2))
-            if not self._held():
+            if self._lost():
                 self._stop('lost_during_carry')
         elif self.phase in ('BIN_MOVE', 'BIN_REL', 'BIN_OPEN', 'BIN_DROP', 'BIN_STOW'):
             self._advance_bin(q, el)
         elif self.phase == 'RETURN':
             self._park_hold_base = self._park_wait_arm(q, 'return')   # 嚴格停車：收臂後手臂停穩才開車（預設關 ⇒ False）
-            if not self.binned and not self._held():
+            if not self.binned and self._lost():
                 self._stop('lost_during_return')
 
     # ---- 車尾收納盒（D2_BIN）
@@ -718,7 +724,7 @@ class TablePickCtrl(P.DoorPassCtrl):
         fm = self.finger_meas
         if self.phase in ('BIN_MOVE', 'BIN_STOW'):
             err = float(np.abs(np.asarray(q[3:], float) - self.bin_target).max())
-            if self.phase == 'BIN_MOVE' and not self._held():
+            if self.phase == 'BIN_MOVE' and self._lost():
                 self._stop('lost_during_bin_move', finger=None if fm is None else [round(float(x), 5) for x in fm])
             elif el >= self.T_bm and err <= 0.03:
                 if self.phase == 'BIN_MOVE':

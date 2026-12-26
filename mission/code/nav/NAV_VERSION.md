@@ -61,6 +61,8 @@ CBF／規劃的 6 個參數（`PLANNER_SCAN`、`CBF_ALPHA`、`CBF_SAFE_MARGIN`�
 | `PATH_SMOOTH=0.40 PATH_SMOOTH_START=1` | 路徑先磨平再交給 GMPC（規劃器在 5 cm 格子上找路，路徑是折線） | `evaluation/path_smooth.py` |
 | `PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50`（要先開 `PATH_SMOOTH`、`PLAN_PEDS`） | 磨平時，離行人「車子走到那裡時會在的位置」不到 0.5 m 的地方不准再靠近（原本只查眼前的障礙物） | `evaluation/path_smooth.py`、`gmpc_task_node.py` |
 | `PATH_WIDE=1`（要先開 `PATH_SMOOTH`） | 磨平後，在左右 40 cm 內找最快的走法，自動往空處靠。**試過，不採用**：離牆限速改成看方向之後，它反而讓每條路線慢 1.4 秒 | `evaluation/path_smooth.py` |
+| `PATH_RAW_DOOR=1.5`（12/26） | 車在臥室側、目標在門邊 1.5 m 內時，用原本的路徑（不把行人往前推、不磨平）。原因：往前推會讓路線往左繞 2 m、看不到把手；磨平會切過打開的門扇尾端 | `gmpc_task_node.py` |
+| `NAV_VYMAX=0.001`（12/26，只在 Gazebo 對照用） | 不准側移的對照組；不設＝原本的側向速度上限 | `omni_bot_dynamic.launch.py` |
 | `HALT_OBS=1` | 車已經停在目標上時，障礙物資料照樣送給全身控制器（原本會中斷） | 節點內 |
 | `D2_CLEAR_COSTMAP=1`（寫在 `mission/config/task.env`，原本和新版都開） | 送出起點位置後清一次全域代價圖。導航開機先當自己在地圖原點，那段時間的掃描會標錯地方、之後清不掉，門口像被堵住（第 446、547、552 趟起步不動的原因） | 啟動腳本 |
 | `NAV_PLANNER=theta`（**只供測試**） | 全域規劃器換成 Theta*。Gazebo 20 條沒有比較好，不採用 | 啟動檔 |
@@ -78,7 +80,7 @@ PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0 PATH
 ```
 2a1e2148b0d4bc22  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc.py
 887bbdd591b40ed1  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_node.py
-6655e568373dba58  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_task_node.py
+57a4e347aef7954a  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_task_node.py
 e6c8e82a668f28b9  src/ammr_wholebody_mpc/ammr_wholebody_mpc/gmpc_wb.py
 e6db2380a74f041c  src/ammr_wholebody_mpc/ammr_wholebody_mpc/scan_obstacle_tracker.py
 075746e562acf529  src/ammr_wholebody_mpc/ammr_wholebody_mpc/scan_safety_shield.py
@@ -89,7 +91,7 @@ cca453a26e3bd2fb  evaluation/path_smooth.py
 ea81a26fafce8bc0  evaluation/plan_scan.py
 54d82bbfbe877ce8  evaluation/scan_peds.py
 fb83a36b32480626  evaluation/yield_topo.py
-e3b5b3bd48e75cf2  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
+260b7d4ddd8383ec  src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
 3900dae17c82cfed  src/ammr_wholebody_mpc/config/gmpc_params.yaml
 898dce238b9e237a  src/my_omnibot_description/config/nav2_localization.yaml
 ```

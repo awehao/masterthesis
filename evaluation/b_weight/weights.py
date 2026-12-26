@@ -4,6 +4,7 @@ B_W＝'kq,kb,ka,kw'（正數；1,1,1,1＝原權重）：
   kq：底盤追蹤 Q、Qf（越大底盤越貼導航參考）
   kb：底盤命令 R、平順 S（越大底盤越不愛動）
   ka：手臂命令 w_a、平順 w_s（越大手臂越不愛動 ⇒ 伸展多交給底盤）
+  ks：（可選，第五個數字）只放大平順 w_s；給了就不再跟著 ka（12/26：平順但不變懶）
   kw：姿態引導 w_q（只在呼叫端有給 q_post 時有作用）
 只改目標函數權重，限制（速度／加速度／輪級／CBF／淨空）全部不動 ⇒ QP 仍凸、可行域相同。
 求解器每次呼叫都重讀 cfg.Q／Qf／R／S（gmpc_wb_ramp.GMPC.solve），所以每次呼叫前換、呼叫後還原即可。
@@ -25,9 +26,12 @@ LO, HI = 0.1, float(os.environ.get('B_W_HI', '10.0'))               # 倍率夾�
 
 def parse(s):
     v = [float(x) for x in str(s).split(',')]
-    if len(v) != len(KEYS):
-        raise ValueError('B_W 要 %d 個倍率（%s）：%r' % (len(KEYS), ','.join(KEYS), s))
-    return {k: float(np.clip(x, LO, HI)) for k, x in zip(KEYS, v)}
+    if len(v) not in (len(KEYS), len(KEYS) + 1):
+        raise ValueError('B_W 要 %d 個倍率（%s），可再加第五個 ks：%r' % (len(KEYS), ','.join(KEYS), s))
+    m = {k: float(np.clip(x, LO, HI)) for k, x in zip(KEYS, v)}
+    if len(v) > len(KEYS):                                            # 12/26 第五個 ks：手臂「動作變化」w_s 另設（沒給＝同 ka，原行為）。ka 同時放大速度 w_a 與變化 w_s ⇒ 要平順就變懶、合爪時車子走不動
+        m['ks'] = float(np.clip(v[len(KEYS)], LO, HI))
+    return m
 
 
 MULT = parse(os.environ['B_W']) if os.environ.get('B_W') else None
@@ -105,6 +109,8 @@ class _Sched:
             self.k += 1
             a = min(1.0, self.k / max(RAMP_CALLS, 1))
             self.cur = {k: float(np.exp((1 - a) * np.log(self.frm[k]) + a * np.log(tg[k]))) for k in KEYS}
+            if 'ks' in self.frm or 'ks' in tg:
+                self.cur['ks'] = float(np.exp((1 - a) * np.log(self.frm.get('ks', self.frm['ka'])) + a * np.log(tg.get('ks', tg['ka']))))
             if a >= 1.0:
                 self.frm = None
         else:
@@ -118,7 +124,7 @@ def scaled_arm(arm, m):
     a = dict(arm)
     for k_ in ('w_a', 'w_s'):
         if k_ in a:
-            a[k_] = float(a[k_]) * m['ka']
+            a[k_] = float(a[k_]) * (m['ka'] if k_ == 'w_a' else m.get('ks', m['ka']))
     if a.get('q_post') is not None and float(a.get('w_q', 0.0)) > 0.0:
         a['w_q'] = float(a['w_q']) * m['kw']
         STATS['wq'] += 1

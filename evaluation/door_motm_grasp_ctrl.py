@@ -119,6 +119,8 @@ def _T3_(p):
     T = np.eye(4); T[:2, :2] = [[c_, -s_], [s_, c_]]; T[:2, 3] = p[:2]
     return T
 
+GRASP_FB = os.environ.get('GRASP_FB_TICKS', '0') not in ('', '0')      # 12/26 抓門把段也容許「底盤後處理改動」連續幾拍照備援命令走（拍數同 WG_FB_TICKS，預設 3）；預設關＝原行為（一拍就停）
+
 
 class MovingGraspCtrl:
     def __init__(self, ident, est_fn, d_world, v_pass, window_s, s, pipe, u_last, u_prev, off_static, finger_open=0.0089, joint_kp=600.0, sweep_stride=3, sched=None, pool=0, fastkin=False, deadline_ms=None, fric_ff=None, lock_budget_fn=None):
@@ -595,7 +597,13 @@ class MovingGraspCtrl:
         if hold_:
             return np.asarray(r.u_opt, float), np.zeros(6), 0.0, None   # 導航期（或嚴格停車等待）：手臂保持（同一求解，arm hold）
         if ck.get('fallback') or ck.get('failed') or not ck.get('seq_consistent', False) or r.u_arm_seq is None or r.status != 'solved':
+            if GRASP_FB:                                              # 12/26 第 619 趟：一拍「底盤後處理改動」就整趟停；其他段（穿門、取物、開門）早就容許連續幾拍（wg_result，Isaac 93）⇒ 同一條規則；命令照樣經過後面的限制與停止核對
+                import door_pass_ctrl as _PASS
+                u_, _s = _PASS.wg_result(self, r, src)
+                if u_ is not None:
+                    return u_[:3], u_[3:], 0.0, None
             return np.asarray(r.u_opt, float), None, 'wgmpc:%s/%s/%s' % (r.status, ck.get('fallback'), ck.get('failed')), None
+        self._fb_run = 0
         return np.asarray(r.u_opt, float), np.asarray(r.u_arm_seq[0], float), 0.0, None
 
     def _track_wgmpc(self, q, tr):

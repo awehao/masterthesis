@@ -604,7 +604,7 @@ class DrawerCtrl(PK.TablePickCtrl):
         if self.task == 'marker' and self.phase == 'CARRY':          # 持筆收臂：完成判定用本段時長（兩段式剖面）
             T_now = np.linalg.inv(_T3(q[:3])) @ K.fk(q, 'link_tcp')
             ep = float(np.linalg.norm(T_now[:3, 3] - self._carry_target(self.t_ph0 + T_CARRY_DR)[:3, 3]))
-            if not self._held():
+            if self._lost():
                 self._stop('lost_during_carry')
             elif el >= T_CARRY_DR and ep <= 0.010:
                 self._ev('pick_dr_carried', carry_err_mm=round(ep * 1e3, 2))   # 監督據此送返回目標（伺服器轉發只帶事件名）

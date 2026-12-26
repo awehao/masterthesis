@@ -149,7 +149,8 @@ class GMPCTaskNode(GMPCNode):
             if self._t_ps_pub is not None:
                 try:
                     self._t_sp.step(ts_, np.array(ps_[:2]))
-                    m.ranges = [float(x_) for x_ in self._t_ps.plan_scan(ps_, rg_, float(m.angle_min), float(m.angle_increment), self._t_sp.G, blind=self._t_sp.blind)]
+                    if not self._t_raw(ps_[1]):
+                        m.ranges = [float(x_) for x_ in self._t_ps.plan_scan(ps_, rg_, float(m.angle_min), float(m.angle_increment), self._t_sp.G, blind=self._t_sp.blind)]
                 except Exception as e_:                               # noqa: BLE001
                     self.get_logger().warn(f'PLAN_PEDS 例外（這筆照原掃描）：{e_!r}')
                 self._t_ps_pub.publish(m)
@@ -196,6 +197,8 @@ class GMPCTaskNode(GMPCNode):
         #   磨平後離地圖障礙與看得到的東西不能比原本近，做不到的那一小段退回原路徑。PATH_SMOOTH_START=1：路徑從車子現在的位置開始（原：從所在格子的中心）。
         # 12/25 晚 PATH_WIDE=1（預設關；要跟 PATH_SMOOTH 一起用）：磨平後再把線往空的地方靠——任務裡離牆、家具太近會限速，在原路線左右 40 cm 內找照這個限速走起來最快的線（離最近的東西不到 0.8 m 處不准更近）。
         self._t_psm, self._t_hits, self._t_psm_n = float(os.environ.get('PATH_SMOOTH', '0') or 0), None, 0
+        # 12/26 PATH_RAW_DOOR=R（m；預設 0＝不用）：見 _t_raw。
+        self._t_raw_r, self._t_goal_xy = float(os.environ.get('PATH_RAW_DOOR', '0') or 0), None
         # 12/25 晚 PATH_SMOOTH_AHEAD=1（預設關）：磨平時連行人「車子走到那裡時會在的位置」也不准更靠近（原：只查地圖與眼前看得到的；120 條住宅路線有 3 條因此離人 <0.2 m）。PATH_WIDE=1 時本來就會查。
         self._t_pw, self._t_walk = os.environ.get('PATH_WIDE', '0') == '1', None
         self._t_psa = os.environ.get('PATH_SMOOTH_AHEAD', '0') == '1'
@@ -497,6 +500,13 @@ class GMPCTaskNode(GMPCNode):
     # ---- 區域模式
     L_CONV = 0.15
 
+    def _t_raw(self, y):
+        """PATH_RAW_DOOR=R：車在門外側（臥室，y < −0.3）而且目標在門軸（地圖原點）R 公尺內——開往門把、回程繞過打開的門去關門——
+        ⇒ 這一段用原本的路徑：不把行人往前推、不磨平。原因（12/26 整晚 Isaac）：往前推讓路線往左甩 2 m 多，相機看不到門把（581、615）；
+        磨平會切過打開的門扇尾端（門扇尾端在光達盲區，磨平不知道它在那裡），車離門扇從 28 cm 變成 10 cm（578、610）。"""
+        g_ = self._t_goal_xy
+        return self._t_raw_r > 0.0 and y < -0.3 and (g_ is None or math.hypot(g_[0], g_[1]) < self._t_raw_r)
+
     def _t_smooth(self, msg):
         """PATH_SMOOTH：回新的 Path（同一個 header；方向沿用最近的原路徑點，終點原樣）。"""
         P = np.array([[p_.pose.position.x, p_.pose.position.y] for p_ in msg.poses], float)
@@ -528,7 +538,15 @@ class GMPCTaskNode(GMPCNode):
         return out
 
     def _plan_cb(self, msg):
-        if self._t_psm > 0.0 and not self._t_internal and len(msg.poses) >= 3:
+        raw_ = False
+        if self._t_raw_r > 0.0 and not self._t_internal and len(msg.poses):
+            self._t_goal_xy = (msg.poses[-1].pose.position.x, msg.poses[-1].pose.position.y)
+            b_ = self._lookup_robot_pose()
+            raw_ = b_ is not None and self._t_raw(float(b_[1]))
+            if raw_ != getattr(self, '_t_raw_was', None):
+                self._t_raw_was = raw_
+                self.get_logger().info(f'PATH_RAW_DOOR：{"門外側、目標在門邊 ⇒ 用原本的路徑" if raw_ else "照新的路徑（往前推＋磨平）"}')
+        if self._t_psm > 0.0 and not raw_ and not self._t_internal and len(msg.poses) >= 3:
             try:
                 msg = self._t_smooth(msg)
             except Exception as e_:                                   # noqa: BLE001
