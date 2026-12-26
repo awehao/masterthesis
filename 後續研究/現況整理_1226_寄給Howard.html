@@ -1,0 +1,73 @@
+<div style="font-family:'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif;font-size:15px;line-height:1.7;color:#222;max-width:700px">
+<p>下面只用兩個名字：「原本」是你的版本，「新版」是我這兩天改的。</p>
+<h3>先講結論</h3>
+<ul>
+<li><b>你原本的版本還在，預設跑的就是它。</b>GMPC 核心、CBF、Shield、Smac 2D 規劃器和論文都沒有動。原本只加了兩個小修正：開機定位好之後清掉地圖上的殘影（不然有時找不到路、車不動），還有修掉一個會讓程式當掉的錯。</li>
+<li>其他改動都是開關，要特別打開才會變成新版。</li>
+<li><b>新版比較快、比較順，但是比較容易失敗。</b>26 趟成功 14 趟，原本成功 24 趟，所以現在不能換成新版。</li>
+</ul>
+<p>昨晚我說「新版每一項都比較好」，那時只跑了 3 組，說得太早，是我的錯。</p>
+<h3>一、成績</h3>
+<p>Isaac 完整任務，有行人。兩種房子格局，同樣的 26 種情況兩版各跑一趟。</p>
+<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border-color:#bbb;font-size:14px">
+<tr style="background:#f0f3f6"><th align="left"></th><th>原本</th><th>新版</th></tr>
+<tr><td><b>整趟成功</b></td><td align="center"><b>24／26</b></td><td align="center"><b>14／26</b></td></tr>
+<tr><td>　格局 A</td><td align="center">15／16</td><td align="center">10／16</td></tr>
+<tr><td>　格局 B</td><td align="center">9／10</td><td align="center">4／10</td></tr>
+<tr><td>整趟時間</td><td align="center">357 秒</td><td align="center">290 秒</td></tr>
+<tr><td>左右來回</td><td align="center">53 次</td><td align="center">35 次</td></tr>
+<tr><td>車頭來回</td><td align="center">77 次</td><td align="center">22 次</td></tr>
+<tr><td>手臂急動（愈小愈順）</td><td align="center">4.25</td><td align="center">2.55</td></tr>
+<tr><td>底盤急動（愈小愈順）</td><td align="center">1.90</td><td align="center">1.41</td></tr>
+<tr><td>離行人最近</td><td align="center">0.21 m</td><td align="center">0.36 m</td></tr>
+</table>
+<p>時間以下只比兩版都成功的 13 組。離行人的距離差還不算確定，其他幾項差距都很明確。</p>
+<h3>二、新版改了什麼、壞在哪裡</h3>
+<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border-color:#bbb;font-size:14px">
+<tr style="background:#f0f3f6"><th align="left">任務段</th><th align="left">新版改了什麼</th><th>秒數<br>原本→新版</th><th align="left">新版失敗，和我打算怎麼做</th></tr>
+<tr><td>整趟開車</td><td>避開行人時，先比「左邊過、右邊過、等一下」再選；路徑先磨平，並避開行人等一下會走到的地方；車頭慢慢轉</td><td align="center">—</td><td>保留</td></tr>
+<tr><td>起點到門前</td><td>同上</td><td align="center">19→22</td><td><b>2 趟</b>：往左繞太遠，相機沒看到門把，就一直等在門前。這一段改回原本的路徑</td></tr>
+<tr><td>開門、穿門、拿茶几圓柱</td><td>開門時差一點點會重算，不直接停；門口開快一點；拿東西改用學習式權重那邊找到的一組固定權重</td><td align="center">82→64</td><td><b>8 趟</b>：6 趟手停在圓柱前約 1 公分（都在格局 B），權重改回原本；抓門把時算不出解 1 趟、圓柱放進盒子途中判定掉落 1 趟，還在查</td></tr>
+<tr><td>開抽屜拿筆</td><td>車還遠時手先不硬伸；手到位就夾；放進盒子加快</td><td align="center">86→67</td><td>沒有失敗，保留</td></tr>
+<tr><td>關抽屜</td><td>放好筆直接去關，不先把手收起來</td><td align="center">21→16</td><td>沒有失敗，保留</td></tr>
+<tr><td>回程關門</td><td>邊走邊收手臂；往牆開才減速；先轉正再伸手</td><td align="center">122→96</td><td><b>2 趟</b>：繞過打開的門時離門扇不到 10 公分，碰到停車門檻。改成離門扇遠一點</td></tr>
+<tr><td>回到起點</td><td>同「整趟開車」</td><td align="center">28→25</td><td>沒有失敗，保留</td></tr>
+</table>
+<p>圓柱那 6 趟的原因：那組權重把手臂拉回原來姿勢的力量太大，車子停得稍遠時手就伸不到。我用同樣的卡住狀態離線重算，新權重 4 次都到不了，換回原本的權重 4 次都在 1 秒內到位。Isaac 還要再跑一次確認。這組權重以前只在格局 A 測過，所以沒有早點發現。</p>
+<p>原本也失敗 2 趟：抓門把 1 趟、回程關門 1 趟。</p>
+<h3>三、現在預設用的是什麼</h3>
+<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border-color:#bbb;font-size:14px">
+<tr><td>導航和全身控制</td><td>你的 GMPC、W-GMPC，沒有動</td></tr>
+<tr><td>全域規劃</td><td>Smac 2D，沒有換</td></tr>
+<tr><td>避障</td><td>你原本的會車層＋CBF＋Shield</td></tr>
+<tr><td>定位</td><td>光達對地圖，加上模擬器給的準確里程計。<b>沒有用到 IMU</b></td></tr>
+<tr><td>模擬速度</td><td><b>不是即時</b>，大約 0.6 倍速</td></tr>
+</table>
+<h3>四、用「原本」跑出來、可以放進論文的結果</h3>
+<p><b>手臂模型的每一部分都不能少</b>（論文 3.2、3.7.2）。Isaac 完整任務，每種 3 趟：</p>
+<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border-color:#bbb;font-size:14px">
+<tr style="background:#f0f3f6"><th align="left">拿掉什麼</th><th>成功</th><th align="left">在哪裡失敗</th></tr>
+<tr><td>都不拿掉</td><td align="center">3／3</td><td></td></tr>
+<tr><td>手臂下垂的補償</td><td align="center">0／3</td><td>抓門把</td></tr>
+<tr><td>手臂反應延遲</td><td align="center">0／3</td><td>抓抽屜把手</td></tr>
+<tr><td>手部位置積分</td><td align="center">0／3</td><td>放圓柱 1 趟、抽屜段 2 趟</td></tr>
+<tr><td>下垂和延遲都拿掉</td><td align="center">0／3</td><td>夾圓柱 1 趟、抽屜段 2 趟</td></tr>
+</table>
+<p><b>CBF 和側移都有用。</b>論文的 60 條動態路線，Gazebo：</p>
+<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border-color:#bbb;font-size:14px">
+<tr style="background:#f0f3f6"><th align="left"></th><th>原本</th><th>拿掉 CBF</th><th>不准側移</th></tr>
+<tr><td>到達</td><td align="center">53／60</td><td align="center">54／60</td><td align="center">47／59</td></tr>
+<tr><td>碰到行人</td><td align="center">4 趟</td><td align="center">10 趟</td><td align="center">9 趟</td></tr>
+<tr><td>到達時間</td><td align="center">—</td><td align="center">差不多</td><td align="center">慢 13 秒</td></tr>
+</table>
+<p>碰到行人的差距還沒到統計上的顯著（CBF p＝0.07、側移 p＝0.18），寫進論文時要照實寫。</p>
+<h3>五、接下來</h3>
+<ol>
+<li>不再加新功能。只處理上面那幾種失敗，能改回原本的就改回原本。</li>
+<li>修好後兩種格局各跑 10 趟以上。成功率追上原本，我才會建議你換；追不上就維持原本。</li>
+<li>用原本的版本，加上輪子里程計和 IMU 的誤差，跑一次完整任務，回答你問的定位問題。</li>
+</ol>
+<h3>六、要你決定的一件事</h3>
+<p>論文有三句和程式不一樣（3.7.2、4.1 參數說明、4.2.3）。論文寫「開門放手後會重新量一次手臂下垂」，但任務程式沒有這一步，抓門把時量到的值是一路用到底。我建議把這三句改成和程式一樣，你說可以我才會改。</p>
+<p>附件影片：左邊原本、右邊新版，同一種情況，4 倍速，兩邊都成功。</p>
+</div>

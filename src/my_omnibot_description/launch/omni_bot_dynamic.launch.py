@@ -118,6 +118,8 @@ def generate_launch_description():
     # NAV_VMAX：GMPC 的逐軸上限與名目速度也壓到同值（與 MPPI／DWB／RPP 相同上限）；未設時為空字典＝原行為
     _vmax_over = ({'vx_max': float(os.environ['NAV_VMAX']), 'vy_max': float(os.environ['NAV_VMAX']),
                    'v_nominal': min(0.26, float(os.environ['NAV_VMAX']))} if os.environ.get('NAV_VMAX') else {})
+    if os.environ.get('NAV_VYMAX'):                                    # 12/26 側移必要性對照：只壓 GMPC 的側移上限（0.001＝不能側移，只能前進＋轉向）；未設＝原行為
+        _vmax_over = {**_vmax_over, 'vy_max': float(os.environ['NAV_VYMAX'])}
     # Scenario selection. Every scenario is just a trajectories YAML -- the world
     # provides four dynamic model slots and four unknown static cylinders, so a
     # new encounter geometry costs a file, not a world edit.
