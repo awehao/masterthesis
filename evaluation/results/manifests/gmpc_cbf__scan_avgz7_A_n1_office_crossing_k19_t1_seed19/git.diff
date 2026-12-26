@@ -1,0 +1,636 @@
+diff --git a/evaluation/b_weight/cyl_side.sh b/evaluation/b_weight/cyl_side.sh
+index e2f86bfff..41daf5f2c 100644
+--- a/evaluation/b_weight/cyl_side.sh
++++ b/evaluation/b_weight/cyl_side.sh
+@@ -1,4 +1,4 @@
+ #!/usr/bin/env bash
+ # 用法見 cyl_side.py 開頭。
+ M=/home/howardchen/masterthesis; cd $M; set -a; . mission/config/task.env; set +a
+-exec env -u VIRTUAL_ENV PATH=/usr/bin:/bin OMP_NUM_THREADS=1 PYTHONPATH=$M/src/ammr_wholebody_mpc ${CPU:+taskset -c $CPU} nice -n ${NICE:-10} /usr/bin/python3 -W ignore evaluation/b_weight/cyl_side.py "$@"
++exec env -u VIRTUAL_ENV PATH=/usr/bin:/bin OMP_NUM_THREADS=1 PYTHONPATH=$M/src/ammr_wholebody_mpc ${CPU:+taskset -c $CPU} nice -n ${NICE:-10} /usr/bin/python3 -W ignore evaluation/b_weight/${PROG:-cyl_side.py} "$@"
+diff --git a/evaluation/b_weight/mission_one.sh b/evaluation/b_weight/mission_one.sh
+index e036677c0..5e0cc8992 100644
+--- a/evaluation/b_weight/mission_one.sh
++++ b/evaluation/b_weight/mission_one.sh
+@@ -55,7 +55,7 @@ case $k in
+   C15V) ARGS=(PRESET=candidate_b_weight2 DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0 D2_APP_YIELD=1 D2_LEAF_KEEP=0.16 DC_LEAF_N2=25 DR_JBLEND=1 PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PICK_EARLY=1 D2_APP_JB=1 HALT_OBS=1 PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 OPEN_KEEP_SLK=2,4 DR_PRE_TIERS=0.08,0.12,0.16,0.20 PASS_TAIL_RETRY=40 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 DR_BIN_DIRECT=1 DR_STOW_MOVE=1 DC_TURN_FIRST=0.60 PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0);;
+   # 12/26：C16＝C15＋門把接近的車速紀錄從接手就開始記（B_APP_SYNC_HIST）：晚認到把手時車速被當成 0.05，伸手排成 9–10 s 而停（替身 2 趟）
+   C16) ARGS=(PRESET=candidate_b_weight2 DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0 D2_APP_YIELD=1 D2_LEAF_KEEP=0.16 DC_LEAF_N2=25 DR_JBLEND=1 PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PICK_EARLY=1 D2_APP_JB=1 HALT_OBS=1 PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 OPEN_KEEP_SLK=2,4 DR_PRE_TIERS=0.08,0.12,0.16,0.20 PASS_TAIL_RETRY=40 PASS_NEAR_DIR=1 PASS_DOOR_V=0.26 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 DR_BIN_DIRECT=1 DR_STOW_MOVE=1 DC_TURN_FIRST=0.60 PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0 B_APP_SYNC_HIST=1);;
+-  C17) ARGS=(PRESET=candidate_b_weight2 DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0 D2_APP_YIELD=1 D2_LEAF_KEEP=0.16 DC_LEAF_N2=25 DR_JBLEND=1 PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PICK_EARLY=1 D2_APP_JB=1 HALT_OBS=1 PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 OPEN_KEEP_SLK=2,4 DR_PRE_TIERS=0.08,0.12,0.16,0.20 PASS_TAIL_RETRY=40 PASS_NEAR_DIR=1 PASS_DOOR_V=0.26 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 DR_BIN_DIRECT=1 DR_STOW_MOVE=1 DC_TURN_FIRST=0.60 PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0 B_APP_SYNC_HIST=1 ARM_GRAV_BIAS=1 DC_UNF_QD=1.0 PICK_LAT_GATE=0.055,0.008,0.012);;   # 12/26 C16＋下垂估計隨手臂姿勢更新＋回程關門展開手臂 0.6→1.0 rad/s（抽屜那邊本來就是 1.0–1.2）＋夾圓柱時左右還沒對準就先別往前滑（Isaac 380 推倒圓柱）
++  C17) ARGS=(PRESET=candidate_b_weight2 DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0 D2_APP_YIELD=1 D2_LEAF_KEEP=0.16 DC_LEAF_N2=25 DR_JBLEND=1 PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PICK_EARLY=1 D2_APP_JB=1 HALT_OBS=1 PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 OPEN_KEEP_SLK=2,4 DR_PRE_TIERS=0.08,0.12,0.16,0.20 PASS_TAIL_RETRY=40 PASS_NEAR_DIR=1 PASS_DOOR_V=0.26 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 DR_BIN_DIRECT=1 DR_STOW_MOVE=1 DC_TURN_FIRST=0.60 PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0 B_APP_SYNC_HIST=1 ARM_GRAV_BIAS=1 DC_UNF_QD=1.0 PICK_LAT_GATE=0.055,0.008,0.012 DR_REGRASP_DEEP=0.002);;   # 12/26 C16＋下垂估計隨手臂姿勢更新＋回程關門展開手臂 0.6→1.0 rad/s（抽屜那邊本來就是 1.0–1.2）＋夾圓柱時左右還沒對準就先別往前滑（Isaac 380 推倒圓柱）＋關抽屜重抓時少故意伸深 2 mm（手變準後原本的 4 mm 會太深，替身 gb_C17_s1 夾空）
+   C16Z) ARGS=(PRESET=candidate_b_weight2 DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0 D2_APP_YIELD=1 D2_LEAF_KEEP=0.16 DC_LEAF_N2=25 DR_JBLEND=1 PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PICK_EARLY=1 D2_APP_JB=1 HALT_OBS=1 PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 OPEN_KEEP_SLK=2,4 DR_PRE_TIERS=0.08,0.12,0.16,0.20 PASS_TAIL_RETRY=40 PASS_NEAR_DIR=1 PASS_DOOR_V=0.26 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 DR_BIN_DIRECT=1 DR_STOW_MOVE=1 DC_TURN_FIRST=0.60 NAV_ZERO_OBS_VEL=1 PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0 B_APP_SYNC_HIST=1);;
+   C16D) ARGS=(PRESET=candidate_b_weight2 DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0 D2_APP_YIELD=1 D2_LEAF_KEEP=0.16 DC_LEAF_N2=25 DR_JBLEND=1 PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PICK_EARLY=1 D2_APP_JB=1 HALT_OBS=1 PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 OPEN_KEEP_SLK=2,4 DR_PRE_TIERS=0.08,0.12,0.16,0.20 PASS_TAIL_RETRY=40 PASS_NEAR_DIR=1 PASS_DOOR_V=0.26 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 DR_BIN_DIRECT=1 DR_STOW_MOVE=1 DC_TURN_FIRST=0.60 W2_DIRECT=1 PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0 B_APP_SYNC_HIST=1);;
+   C16F) ARGS=(PRESET=candidate_b_weight2 DR_AIM_KEEP=1 DR_CLOSE_VIS_MAX=0.06 D2_YREF_WN=4 D2_YREF_DB=0.08 PICK_SOFT_T=1.0 YS_METHOD=topo YT_BACK=0.2 YT_PAD=0.12 YS_PEDS=scan SHIELD_ALPHA=6.0 SHIELD_D0=0.0 D2_APP_YIELD=1 D2_LEAF_KEEP=0.16 DC_LEAF_N2=25 DR_JBLEND=1 PLAN_PEDS=1 PLANNER_SCAN=/scan_plan PICK_EARLY=1 D2_APP_JB=1 HALT_OBS=1 PATH_SMOOTH=0.40 PATH_SMOOTH_START=1 OPEN_KEEP_SLK=2,4 DR_PRE_TIERS=0.08,0.12,0.16,0.20 PASS_TAIL_RETRY=40 PASS_NEAR_DIR=1 PASS_DOOR_V=0.26 PATH_SMOOTH_AHEAD=1 PATH_SMOOTH_AHEAD_D=0.50 DR_BIN_DIRECT=1 DR_STOW_MOVE=1 DC_TURN_FIRST=0.60 WB_OBS_ROWS=0 PLAN_PEDS_TMAX=12.0 PLAN_PEDS_FRONT=3.0 B_APP_SYNC_HIST=1);;
+diff --git a/evaluation/runs/m8house_d2_unified_559/guard.log b/evaluation/runs/m8house_d2_unified_559/guard.log
+index 193638fc5..7a5855d38 100644
+--- a/evaluation/runs/m8house_d2_unified_559/guard.log
++++ b/evaluation/runs/m8house_d2_unified_559/guard.log
+@@ -2,3 +2,4 @@
+ [01:45:23] 熱中止啟用：上限 92 °C，目前 47 °C（來源 hwmon:k10temp），取樣器 PID=1176737，讀值逾 5 s 未更新即中止
+ [01:45:23] 運行器 PID=1176792（evaluation/run_d2_isaac.sh）
+ [01:45:26] 模擬器 PID=1176894 已交給取樣器
++[01:49:56] 運行器離開碼 70；CPU 峰值 78 °C；熱中止 0 次；守護離開碼 0
+diff --git a/evaluation/runs/m8house_d2_unified_559/run.log b/evaluation/runs/m8house_d2_unified_559/run.log
+index 2a62ac51f..3a5fb4c80 100644
+--- a/evaluation/runs/m8house_d2_unified_559/run.log
++++ b/evaluation/runs/m8house_d2_unified_559/run.log
+@@ -1,3 +1,82 @@
+ [01:45:24] === D2 共同核心開門：RUN_ID=m8house_d2_unified_559 START=1.5,-4.5,1.5708 SIM_LIMIT=700 RTF=0.7 domain=99；凍結 evaluation/experiments/20261119_m8_house_d2_unified559_freeze.sha256 全部相符；機器 msi／AMD Ryzen 7 9800X3D 8-Core Processor／NVIDIA GeForce RTX 5070；電源 balanced
+ [01:45:24] 平台 desktop 排程：Isaac 0,8,1,9；導航 2,10,7,15；監督 3,11（池 2）；規劃 3,11；控制伺服器 4,12,5,13,6,14（池 6）；展示期限 120／190 ms（非即時）
+ [01:45:25]   起 sim PID=1176894
++[01:45:39]   /clock 前進中；啟動導航鏈
++[01:46:24]   控制伺服器與監督節點已啟動
++[01:49:51] 模擬器結束 行程碼=70 執行器離開碼=70（0 正常；70 模擬工程中止／保護鎖存；71 例外 partial；72 無離開碼）
++[fc] 影格 250 t_obs=50.59 valid=False detect:no_candidate 距離 0.155 m 偵測 33 ms
++[fc] t=52.57 finger_hold_latched {'finger1': 0.007273, 'finger2': 0.007278}
++[fc] t=52.57 bind_fixed_joint {'door_deg': 0.1494, 'rel_pos': [0.80134, -0.11627, 0.84559], 'note': '理想抓持假設（FixedJoint）'}
++[fc] 影格 275 t_obs=55.59 valid=False detect:depth_missing 距離 0.091 m 偵測 20 ms
++[fc] 影格 300 t_obs=60.59 valid=False detect:depth_missing 距離 0.092 m 偵測 19 ms
++[fc] t=62.02 unbind_fixed_joint {'door_deg': 85.051, 'n': 6202}
++[fc] 影格 325 t_obs=65.79 valid=False detect:depth_missing 距離 0.358 m 偵測 19 ms
++[fc] 影格 350 t_obs=70.79 valid=False base_cam_no_handle_track 距離 0.831 m 偵測 18 ms
++[fc] 影格 375 t_obs=75.79 valid=False detect:depth_missing 距離 0.628 m 偵測 48 ms
++[fc] 影格 400 t_obs=80.79 valid=False base_cam_no_handle_track 距離 1.251 m 偵測 33 ms
++[fc] 影格 425 t_obs=85.79 valid=False detect:depth_missing 距離 2.297 m 偵測 32 ms
++[fc] 影格 450 t_obs=90.79 valid=False base_cam_no_handle_track 距離 3.681 m 偵測 31 ms
++[fc] 影格 475 t_obs=95.79 valid=False detect:depth_missing 距離 4.654 m 偵測 24 ms
++[fc] 影格 500 t_obs=100.79 valid=False base_cam_no_handle_track 距離 5.213 m 偵測 24 ms
++[fc] t=102.31 cyl_attach_fixed_joint {'obj': '/World/cyl', 'rel_pos': [-0.08298, -0.01494, -0.01616], 'cyl_z': 0.5501, 'note': '理想抓持假設（FixedJoint）：夾住證據成立後'}
++[fc] 影格 525 t_obs=105.79 valid=False detect:depth_missing 距離 5.192 m 偵測 50 ms
++[fc] t=107.41 obj_detach_fixed_joint {'obj': '/World/cyl', 'n': 10741, 'readback': 'False'}
++[fc] 影格 550 t_obs=110.79 valid=False detect:depth_missing 距離 6.018 m 偵測 22 ms
++[fc] 影格 575 t_obs=115.79 valid=False detect:depth_missing 距離 7.06 m 偵測 19 ms
++[fc] 影格 600 t_obs=120.79 valid=False detect:depth_missing 距離 8.252 m 偵測 27 ms
++[fc] 影格 625 t_obs=125.79 valid=False detect:depth_missing 距離 9.377 m 偵測 19 ms
++[fc] 影格 650 t_obs=130.79 valid=False detect:depth_missing 距離 10.334 m 偵測 20 ms
++[fc] t=134.97 drawer_pose_vision_applied {'pose': [-4.8117, 10.3356, 1.6061], 'pose_true': [np.float64(-4.8100000000000005), np.float64(10.34), 92.0]}
++[fc] 影格 675 t_obs=135.79 valid=False detect:depth_missing 距離 10.99 m 偵測 39 ms
++[fc] 影格 700 t_obs=140.79 valid=False base_cam_no_handle_track 距離 11.618 m 偵測 39 ms
++[fc] t=143.34 latched_sim_engineering_abort {'t_detail': 143.34, 'why': 'gripper_force_over', 'kind': '模擬工程中止（保留現場資料、不再步進物理；不是受控停止）', 'force_n': 120.212, 'who': 'uflite_finger1', 'limit_n': 40.0}
++[fc] 整機停穩驗收 {'rule': 'STOP_STILL：arm <0.002 rad/s、base 平移 <0.003 m/s、偏航 <0.003 rad/s；命令歸零＋管線排清後連續 0.3 s；期限 4 s', 'valid': False, 'why': '工程中止或例外：物理未繼續步進，沒有停穩可驗'}
++[fc] 結束 sim 143.34 s wall 255.0 s 影格 取用 712 有效 26 失敗 {'detect:depth_missing': 522, 'detect:no_candidate': 36, 'estimate:normal_unobservable': 2, 'base_cam_no_handle_track': 126} 鎖存 {'t': 143.34, 'why': 'gripper_force_over', 'kind': '模擬工程中止（保留現場資料、不再步進物理；不是受控停止）', 'force_n': 120.212, 'who': 'uflite_finger1', 'limit_n': 40.0}
++[fc] exit_code 70（0 正常；70 模擬工程中止／保護鎖存；71 例外 partial）
++[fc] 結果與離開碼已落盤 ⇒ 結束偵測子程序後直接結束行程（不呼叫會卡住的 sim_app.close）
++[d2w] {"t": 107.5, "n": 10750, "what": "obj_detach_ack", "n_applied": 10741, "req": 10741, "obj": "/World/cyl"}
++[d2w] {"t": 107.56, "n": 10756, "what": "obj_release_cleared"}
++[d2w] {"t": 107.56, "n": 10756, "what": "pick_phase", "ctrl_t": 74.05, "phase": "BIN_OPEN"}
++[d2w] {"t": 107.91, "n": 10791, "what": "pick_phase", "ctrl_t": 74.4, "phase": "BIN_DROP", "finger": [0.00858, 0.00858]}
++[d2w] {"t": 108.56, "n": 10856, "what": "pick_binned", "ctrl_t": 75.05}
++[d2w] {"t": 108.56, "n": 10856, "what": "pick_phase", "ctrl_t": 75.05, "phase": "BIN_STOW", "T": 4.74, "q_target": [-0.003, -1.202, 0.721, 0.006, 0.527, -0.006]}
++[d2w] {"t": 113.31, "n": 11331, "what": "pick_stowed", "ctrl_t": 79.8, "err": 0.0186, "base": [0.6327, 5.4976, 1.9612]}
++[d2w] {"t": 113.31, "n": 11331, "what": "pick_phase", "ctrl_t": 79.8, "phase": "RETURN", "err": 0.0186}
++[d2w] {"t": 124.71, "n": 12471, "what": "ref_still", "ctrl_t": 91.2, "src": "hold", "phase": "RETURN", "mv": 0.0, "halted": "arrived", "stale": null, "n_obs": 5, "q": [-0.408, 8.221, 2.179]}
++[d2w] {"t": 134.96, "n": 13496, "what": "pick_app", "app": {"kind": "drawer", "base_goal": [-3.9964276632737272, 10.264351449644638, -3.1062891050701045], "T": 16.499979559479726, "T_b": 14.999979559479726, "t_l0": 13.999979559479726, "q_grasp": [-0.28299208994820724, 1.0549448111321595, 1.545660004467905, -0.31845942335607624, -1.101220103551253, -1.4227082547174261], "pull": [0.9993768944518009,
++[d2w] {"t": 135.06, "n": 13506, "what": "pick_start", "ctrl_t": 101.55, "T_grasp": [-4.6036, 10.343, 0.5125], "base_goal": [-3.9964, 10.2644, -3.1063], "T": 16.5}
++[d2w] {"t": 135.06, "n": 13506, "what": "pick_dr_pose_vision", "ctrl_t": 101.55, "pose": [-4.8117, 10.3356, 1.6061]}
++[d2w] {"t": 135.06, "n": 13506, "what": "pick_phase", "ctrl_t": 101.55, "phase": "UNFOLD"}
++[d2w] {"t": 135.06, "n": 13506, "what": "pick_dr_start", "ctrl_t": 101.55, "T_grasp": [-4.5996, 10.3431, 0.5125], "pull": [0.9994, 0.0353], "open_m": 0.2}
++[d2w] {"t": 136.76, "n": 13676, "what": "pick_yaw_lock", "ctrl_t": 103.25, "yaw": 2.837, "at": "unfold"}
++[d2w] {"t": 138.91, "n": 13891, "what": "pace", "rtf": 0.6, "mode": "pick", "phase": "APPROACH"}
++[d2w] {"t": 138.91, "n": 13891, "what": "pick_phase", "ctrl_t": 105.4, "phase": "APPROACH", "unfold_s": 3.85}
++[d2w] {"t": 138.91, "n": 13891, "what": "pick_hj_start", "ctrl_t": 105.4, "d0": 0.778, "t_base": 3.07, "T": 3.07, "dq_max": 1.46}
++[d2w] {"t": 140.91, "n": 14091, "what": "pick_base_arrived", "ctrl_t": 107.4, "el": 2.0}
++[d2w] {"t": 142.16, "n": 14216, "what": "pick_line_start", "ctrl_t": 108.65, "el": 3.25}
++[bcap2] {"t": 32.46, "what": "region_adopted", "plan_ver": 1, "src": "prior"}
++[bcap2] {"t": 32.46, "what": "goal_grasp_pose", "goal": [0.7, -0.51], "yaw": 1.5708, "a_w": -0.1, "sb_c": 0.47, "plan_ver": 1}
++[bcap2] {"t": 33.5, "what": "owner_grasp"}
++[bcap2] {"t": 43.03, "what": "estimate_set", "seqs": [210, 211, 212], "assoc": {"dxy_m": 0.0579, "dz_m": 0.0003, "dang_deg": 0.471}, "spread_mm": 3.33, "t_obs": 42.990000022798775}
++[bcap2] {"t": 43.51, "what": "region_plan_result", "t_req": 43.06, "t_done": 43.51, "wall_s": 0.68, "src": "estimate", "ok": true, "why": null, "region": {"sb_c": 0.47, "half_width": 0.04, "sb_feasible": [0.43, 0.51], "aw_feasible": -0.1, "a_start": 0.6, "a_end": -0.35, "a_enter_by": 0.3, "enter_by": 0.3, "line": [[1.35895803107794, -0.5590122770332464], [0.40898751985028153, -0.551527105167425]],
++[bcap2] {"t": 43.51, "what": "mode", "mode": "APPROACH", "plan_ver": 2}
++[bcap2] {"t": 43.51, "what": "goal_grasp_pose", "goal": [0.659, -0.5535], "yaw": 1.5629, "a_w": -0.1, "sb_c": 0.47, "plan_ver": 2}
++[bcap2] {"t": 46.66, "what": "app_sync", "v0": 0.26, "t_arr": 4.69, "T": 4.99, "dist": 0.995}
++[bcap2] {"t": 46.66, "what": "approach_started", "t_app": 46.66, "dist": 0.9952, "app": {"T": 4.994550839655893, "T_b": 4.194550839655893, "t_l0": 3.194550839655893, "d_line": 0.15, "t_settle": 0.3, "s_final": 0.004, "base_goal": [0.7098404391327764, -0.5132617322023402, 1.5640297502704135], "door": {"hinge": [0.050245259391961505, 0.03950162283181125], "dir": [0.9999993810456833, 0.00111261325284
++[bcap2] {"t": 62.01, "what": "pass_goal", "goal": [0.5, 0.8, 1.5708]}
++[bcap2] {"t": 62.01, "what": "pass_costmap_clear_called"}
++[bcap2] {"t": 87.46, "what": "pick_scan_unknown_pts", "n": 69}
++[bcap2] {"t": 87.46, "what": "pick_estimate", "c_map": [1.927, 4.0434, 0.5405], "n_obs": 10}
++[bcap2] {"t": 88.16, "what": "pick_goal", "base": [1.44, 3.9805, 0.7854], "side": "west", "flip": true, "sigma_min": 0.1045, "ms": 1148.5, "v_g": 0.1, "v_auto": null, "route_len": 1.852, "via": [[1.4400000000000002, 4.73047781798037]]}
++[bcap2] {"t": 90.81, "what": "pick_app_sent", "dist": 1.642, "T": 15.679}
++[bcap2] {"t": 103.86, "what": "chain_to_drawer"}
++[bcap2] {"t": 124.41, "what": "next_via_reached", "at": [-0.6, 8.38], "left": 0}
++[bcap2] {"t": 134.26, "what": "dr_handle_vision", "pose": [-4.8117, 10.3356, 92.023], "reg": [-4.83, 10.3, 90.0], "n_obs": 5}
++[bcap2] {"t": 134.31, "what": "dr_handle_select_start"}
++[bcap2] {"t": 134.91, "what": "dr_handle_goal", "base": [-3.9964, 10.2644, -3.1063], "start": [-3.9964, 10.2644, -3.1063], "flip": false, "sigma_min": 0.1025, "env": 0.0447, "motm": false, "ms": 0}
++[bcap2] {"t": 134.96, "what": "dr_app_sent", "kind": "drawer", "dist": 1.74, "T": 16.5, "base": [-3.9964, 10.2644, -3.1063]}
++[bcap2] {"t": 134.96, "what": "dr_flow_sent", "dist": 1.74, "rd": 2.938}
++[bcap2] {"t": 135.01, "what": "dr_observe_precompute_start"}
++[bcap2] {"t": 143.33, "what": "executor_state", "state": "latched:gripper_force_over"}
++[bcap2] saved
++[01:49:55] 收尾完成；殘留導航節點 0
+diff --git a/evaluation/runs/m8house_d2_unified_559/sim.log b/evaluation/runs/m8house_d2_unified_559/sim.log
+index c3ea3ee2a..efdb1b382 100644
+--- a/evaluation/runs/m8house_d2_unified_559/sim.log
++++ b/evaluation/runs/m8house_d2_unified_559/sim.log
+@@ -324,3 +324,109 @@ Warp 1.13.0 initialized:
+ [4.436s] [ext: omni.graph.ui_nodes-2.11.1] startup
+ [4.452s] [ext: omni.hydra.scene_api-0.1.3] startup
+ [4.455s] [ext: omni.kit.manipulator.camera-110.0.0] startup
++[4.458s] [ext: omni.kit.manipulator.selector-1.1.4] startup
++[4.459s] [ext: omni.kit.manipulator.transform-107.0.0] startup
++[4.461s] [ext: omni.kit.widget.toolbar-2.1.0] startup
++[4.465s] [ext: omni.kit.manipulator.tool.snap-1.5.14] startup
++[4.468s] [ext: omni.kit.viewport.manipulator.transform-107.0.4] startup
++[4.469s] [ext: omni.kit.manipulator.prim.core-108.0.2] startup
++[4.473s] [ext: omni.kit.manipulator.prim.usd-107.0.3] startup
++[4.474s] [ext: omni.kit.manipulator.prim-108.0.0] startup
++[4.474s] [ext: omni.kit.manipulator.selection-109.0.1] startup
++[4.475s] [ext: omni.kit.menu.create-2.0.2] startup
++[4.476s] [ext: omni.kit.property.audio-1.0.16] startup
++[4.478s] [ext: omni.kit.property.camera-1.0.14] startup
++[4.479s] [ext: omni.kit.property.geometry-2.1.2] startup
++[4.482s] [ext: omni.kit.property.light-1.0.14] startup
++2026-12-25T17:45:28Z [4,479ms] [Warning] [omni.usd] Encountered USD Warnings but USD Diagnostics are currently muted. To view USD Warnings, please set the '/persistent/app/usd/muteUsdDiagnostics' setting to false in Preferences page.
++[4.511s] [ext: omni.kit.property.material-1.14.6] startup
++[4.514s] [ext: omni.kit.property.render-1.2.2] startup
++[4.516s] [ext: omni.kit.property.transform-1.6.9] startup
++[4.518s] [ext: omni.kit.property.bundle-1.5.1] startup
++[4.519s] [ext: omni.kit.usdz_export-1.1.0] startup
++[4.520s] [ext: omni.kit.tool.asset_importer-6.0.1] startup
++[4.524s] [ext: omni.kit.ui.actions-1.0.5] startup
++[4.525s] [ext: omni.kit.viewport.menubar.camera-107.0.10] startup
++[4.528s] [ext: omni.kit.viewport.menubar.lighting-107.3.2] startup
++[4.530s] [ext: omni.kit.viewport.menubar.render-110.0.0] startup
++[4.531s] [ext: omni.kit.viewport.menubar.settings-110.0.1] startup
++[4.533s] [ext: omni.kit.window.console-1.1.9] startup
++[4.536s] [ext: omni.kit.window.status_bar-0.1.11] startup
++[4.538s] [ext: omni.kit.window.toolbar-3.0.3] startup
++[4.540s] [ext: omni.ocio-0.1.1] startup
++[4.541s] [ext: omni.physx.commands-110.1.13] startup
++[4.543s] [ext: omni.replicator.replicator_yaml-2.0.12] startup
++[4.549s] [ext: omni.rtx.window.settings-0.8.0] startup
++[4.552s] [ext: omni.rtx.settings.core-0.7.1] startup
++[4.554s] [ext: omni.usd.metrics.assembler.ui-110.1.1] startup
++[4.558s] [ext: semantics.schema.editor-2.0.2] startup
++[4.560s] [ext: semantics.schema.property-2.0.2] startup
++[4.561s] [ext: omni.kit.menu.common-2.0.2] startup
++[4.562s] [ext: isaacsim.exp.base-6.0.1] startup
++[4.562s] [ext: isaacsim.exp.base.zero_delay-6.0.1] startup
++[4.563s] Simulation App Starting
++[5.848s] Simulation App Startup Complete
++[5.855s] app ready
++#EARLY r2 {'A_LIN': 0.4, 'ALPHA': 1.0, 'margin': 0.97}
++#EARLY r3 {'T_LOOK': 0.5, 'EDGE': 40.0, 'D_RNG': (0.25, 1.2), 'RAY_CLR': 0.02}
++#EARLY r4 scene m8_house_r2w3 known 24
++2026-12-25T17:45:32Z [7,683ms] [Warning] [isaacsim.asset.importer.utils.impl.urdf_to_mjc_physx_conversion_utils] Stiffness and damping not available joint /omni_bot/Physics/finger_joint1, actuator will be created without gain parameters
++2026-12-25T17:45:32Z [7,684ms] [Warning] [isaacsim.asset.importer.utils.impl.urdf_to_mjc_physx_conversion_utils] Stiffness and damping not available joint /omni_bot/Physics/finger_joint2, actuator will be created without gain parameters
++  URDF → USD：/home/howardchen/masterthesis/evaluation/models/isaac_usd/omni_bot_manip_67/omni_bot_manip.usda
++  Physics 變體：可選 ['mujoco', 'none', 'physics', 'physx']，沿用匯入器的選擇 'physx'
++[fc] 行人批次視圖 啟用：['/World/walkers/walker_b1', '/World/walkers/walker_l1', '/World/walkers/walker_l2', '/World/walkers/walker_r1']
++2026-12-25T17:45:33Z [8,911ms] [Warning] [isaacsim.sensors.camera.camera] 'verticalAperture' (1.5290800094604493) and 'horizontalAperture' (2.0954999923706055) are inconsistent with the pixel resolution aspect ratio (1.3333333333333333). Setting 'verticalAperture' to 1.571624994277954 to ensure square pixels.
++2026-12-25T17:45:33Z [8,938ms] [Warning] [isaacsim.sensors.camera.camera] 'verticalAperture' (1.5716249465942382) and 'horizontalAperture' (0.020000000298023225) are inconsistent with the pixel resolution aspect ratio (1.3333333333333333). Setting 'verticalAperture' to 0.01500000022351742 to ensure square pixels.
++2026-12-25T17:45:33Z [8,945ms] [Warning] [isaacsim.sensors.camera.camera] 'verticalAperture' (1.5290800094604493) and 'horizontalAperture' (2.0954999923706055) are inconsistent with the pixel resolution aspect ratio (1.3333333333333333). Setting 'verticalAperture' to 1.571624994277954 to ensure square pixels.
++2026-12-25T17:45:33Z [8,963ms] [Warning] [isaacsim.sensors.camera.camera] 'verticalAperture' (1.5716249465942382) and 'horizontalAperture' (0.020000000298023225) are inconsistent with the pixel resolution aspect ratio (1.3333333333333333). Setting 'verticalAperture' to 0.01500000022351742 to ensure square pixels.
++[fc] 機身相機 base_cam：光學原點（底盤地面座標）[0.2606, 0.0325, 0.3625]
++[fc] viewport 解析度 → (640, 360)
++[fc] 讀回 {'gains_api_readback': {'arm_kp': [600.0, 600.0, 600.0, 600.0, 600.0, 600.0], 'arm_kd': [60.0, 60.0, 60.0, 60.0, 60.0, 60.0], 'finger_kp': 10000.0, 'finger_kd': 1000.0, 'source': 'ArticulationController.get_gains()'}, 'gains_requested': {'kp': 600.0, 'kd': 60.0, 'finger_kp': 10000.0, 'finger_kd': 1000.0}, 'physics_dt': 0.01, 'ext_forces_every_iter': True, 'kp': 600.0, 'kd': 60.0, 'start_base': [1.5, -4.5, 1.5708], 'start_q': [-0.0128, -0.0519, 0.086, 0.0116, -1.6249, -0.0018], 'finger_open': 0.0089, 'static_s': 0.0, 'cam_hz': 5.0, 'd_steps': 8}
++2026-12-25T17:45:33Z [9,006ms] [Warning] [omni.rtx] DLSS increasing input dimensions: Render resolution of (320, 240) is below minimal input resolution of 300.
++2026-12-25T17:45:33Z [9,127ms] [Warning] [omni.syntheticdata.plugin] OgnSdPostRenderVarToHost : rendervar copy from texture directly to host buffer is counter-performant. Please use copy from texture to device buffer first.
++[fc] 起點讀回 底盤 [1.5, -4.4999, 1.5708] 手臂靜態偏移 [-0.0002, 0.0073, -0.0069, 0.0002, 0.0009, -0.0] 門角 0.0000° 掃描最近 (1.8019384145736694, '/World/bed')
++[WARN] [1798220735.344178899] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
++[WARN] [1798220735.344188429] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
++[fc] gc.freeze：凍結 638592 個物件
++[fc] 影格 1 t_obs=0.19 valid=False detect:depth_missing 距離 4.23 m 偵測 361 ms
++[fc] 影格 2 t_obs=0.59 valid=False detect:depth_missing 距離 4.23 m 偵測 25 ms
++[fc] 影格 3 t_obs=0.79 valid=False detect:depth_missing 距離 4.23 m 偵測 27 ms
++[fc] 影格 25 t_obs=5.19 valid=False detect:depth_missing 距離 4.229 m 偵測 21 ms
++[fc] 影格 50 t_obs=10.19 valid=False detect:depth_missing 距離 4.229 m 偵測 21 ms
++[fc] 影格 75 t_obs=15.19 valid=False detect:depth_missing 距離 4.228 m 偵測 18 ms
++[fc] 影格 100 t_obs=20.19 valid=False detect:depth_missing 距離 4.228 m 偵測 21 ms
++[fc] 影格 125 t_obs=25.19 valid=False detect:depth_missing 距離 4.227 m 偵測 21 ms
++[fc] 影格 150 t_obs=30.19 valid=False detect:depth_missing 距離 4.227 m 偵測 20 ms
++[fc] 影格 175 t_obs=35.59 valid=False detect:depth_missing 距離 3.818 m 偵測 21 ms
++[fc] 影格 200 t_obs=40.59 valid=False detect:no_candidate 距離 2.74 m 偵測 25 ms
++[fc] 影格 225 t_obs=45.59 valid=True  距離 1.485 m 偵測 33 ms
++[fc] 影格 250 t_obs=50.59 valid=False detect:no_candidate 距離 0.155 m 偵測 33 ms
++[fc] t=52.57 finger_hold_latched {'finger1': 0.007273, 'finger2': 0.007278}
++[fc] t=52.57 bind_fixed_joint {'door_deg': 0.1494, 'rel_pos': [0.80134, -0.11627, 0.84559], 'note': '理想抓持假設（FixedJoint）'}
++[fc] 影格 275 t_obs=55.59 valid=False detect:depth_missing 距離 0.091 m 偵測 20 ms
++[fc] 影格 300 t_obs=60.59 valid=False detect:depth_missing 距離 0.092 m 偵測 19 ms
++[fc] t=62.02 unbind_fixed_joint {'door_deg': 85.051, 'n': 6202}
++[fc] 影格 325 t_obs=65.79 valid=False detect:depth_missing 距離 0.358 m 偵測 19 ms
++[fc] 影格 350 t_obs=70.79 valid=False base_cam_no_handle_track 距離 0.831 m 偵測 18 ms
++[fc] 影格 375 t_obs=75.79 valid=False detect:depth_missing 距離 0.628 m 偵測 48 ms
++[fc] 影格 400 t_obs=80.79 valid=False base_cam_no_handle_track 距離 1.251 m 偵測 33 ms
++[fc] 影格 425 t_obs=85.79 valid=False detect:depth_missing 距離 2.297 m 偵測 32 ms
++[fc] 影格 450 t_obs=90.79 valid=False base_cam_no_handle_track 距離 3.681 m 偵測 31 ms
++[fc] 影格 475 t_obs=95.79 valid=False detect:depth_missing 距離 4.654 m 偵測 24 ms
++[fc] 影格 500 t_obs=100.79 valid=False base_cam_no_handle_track 距離 5.213 m 偵測 24 ms
++[fc] t=102.31 cyl_attach_fixed_joint {'obj': '/World/cyl', 'rel_pos': [-0.08298, -0.01494, -0.01616], 'cyl_z': 0.5501, 'note': '理想抓持假設（FixedJoint）：夾住證據成立後'}
++[fc] 影格 525 t_obs=105.79 valid=False detect:depth_missing 距離 5.192 m 偵測 50 ms
++[fc] t=107.41 obj_detach_fixed_joint {'obj': '/World/cyl', 'n': 10741, 'readback': 'False'}
++[fc] 影格 550 t_obs=110.79 valid=False detect:depth_missing 距離 6.018 m 偵測 22 ms
++[fc] 影格 575 t_obs=115.79 valid=False detect:depth_missing 距離 7.06 m 偵測 19 ms
++[fc] 影格 600 t_obs=120.79 valid=False detect:depth_missing 距離 8.252 m 偵測 27 ms
++[fc] 影格 625 t_obs=125.79 valid=False detect:depth_missing 距離 9.377 m 偵測 19 ms
++[fc] 影格 650 t_obs=130.79 valid=False detect:depth_missing 距離 10.334 m 偵測 20 ms
++[fc] t=134.97 drawer_pose_vision_applied {'pose': [-4.8117, 10.3356, 1.6061], 'pose_true': [np.float64(-4.8100000000000005), np.float64(10.34), 92.0]}
++[fc] 影格 675 t_obs=135.79 valid=False detect:depth_missing 距離 10.99 m 偵測 39 ms
++[fc] 影格 700 t_obs=140.79 valid=False base_cam_no_handle_track 距離 11.618 m 偵測 39 ms
++[fc] t=143.34 latched_sim_engineering_abort {'t_detail': 143.34, 'why': 'gripper_force_over', 'kind': '模擬工程中止（保留現場資料、不再步進物理；不是受控停止）', 'force_n': 120.212, 'who': 'uflite_finger1', 'limit_n': 40.0}
++[fc] 整機停穩驗收 {'rule': 'STOP_STILL：arm <0.002 rad/s、base 平移 <0.003 m/s、偏航 <0.003 rad/s；命令歸零＋管線排清後連續 0.3 s；期限 4 s', 'valid': False, 'why': '工程中止或例外：物理未繼續步進，沒有停穩可驗'}
++[fc] 結束 sim 143.34 s wall 255.0 s 影格 取用 712 有效 26 失敗 {'detect:depth_missing': 522, 'detect:no_candidate': 36, 'estimate:normal_unobservable': 2, 'base_cam_no_handle_track': 126} 鎖存 {'t': 143.34, 'why': 'gripper_force_over', 'kind': '模擬工程中止（保留現場資料、不再步進物理；不是受控停止）', 'force_n': 120.212, 'who': 'uflite_finger1', 'limit_n': 40.0}
++[fc] exit_code 70（0 正常；70 模擬工程中止／保護鎖存；71 例外 partial）
++[fc] 結果與離開碼已落盤 ⇒ 結束偵測子程序後直接結束行程（不呼叫會卡住的 sim_app.close）
+diff --git a/evaluation/runs/m8house_d2_unified_559/thermal.csv b/evaluation/runs/m8house_d2_unified_559/thermal.csv
+index 5c7e94030..40c968b3e 100644
+--- a/evaluation/runs/m8house_d2_unified_559/thermal.csv
++++ b/evaluation/runs/m8house_d2_unified_559/thermal.csv
+@@ -6,3 +6,263 @@ wall_s,iso,cpu_c,load1,gpu_util,gpu_c,cpu_src
+ 5,01:45:26,56,3.24,1,39,hwmon:k10temp
+ 6,01:45:27,56,3.24,0,41,hwmon:k10temp
+ 7,01:45:28,56,3.24,0,41,hwmon:k10temp
++8,01:45:29,57,3.24,0,40,hwmon:k10temp
++9,01:45:30,57,3.24,0,40,hwmon:k10temp
++10,01:45:31,58,3.06,4,40,hwmon:k10temp
++11,01:45:32,58,3.06,4,40,hwmon:k10temp
++12,01:45:33,58,3.06,0,40,hwmon:k10temp
++13,01:45:34,57,3.06,0,40,hwmon:k10temp
++14,01:45:35,58,3.06,22,44,hwmon:k10temp
++15,01:45:36,58,4.49,22,44,hwmon:k10temp
++16,01:45:37,57,4.49,17,41,hwmon:k10temp
++17,01:45:38,57,4.49,17,41,hwmon:k10temp
++18,01:45:39,57,4.49,0,40,hwmon:k10temp
++19,01:45:40,61,4.49,0,40,hwmon:k10temp
++20,01:45:41,59,4.21,16,41,hwmon:k10temp
++21,01:45:42,58,4.21,16,41,hwmon:k10temp
++22,01:45:43,58,4.21,28,41,hwmon:k10temp
++23,01:45:44,57,4.21,28,41,hwmon:k10temp
++24,01:45:45,57,4.21,0,40,hwmon:k10temp
++25,01:45:46,57,4.20,0,40,hwmon:k10temp
++26,01:45:47,57,4.20,28,41,hwmon:k10temp
++27,01:45:48,59,4.20,0,40,hwmon:k10temp
++28,01:45:49,56,4.20,0,40,hwmon:k10temp
++29,01:45:50,63,4.20,18,41,hwmon:k10temp
++30,01:45:51,61,4.10,18,41,hwmon:k10temp
++31,01:45:52,59,4.10,0,40,hwmon:k10temp
++32,01:45:53,58,4.10,0,40,hwmon:k10temp
++33,01:45:54,56,4.10,8,41,hwmon:k10temp
++34,01:45:55,56,4.10,8,41,hwmon:k10temp
++35,01:45:56,55,3.85,8,41,hwmon:k10temp
++36,01:45:57,54,3.85,13,41,hwmon:k10temp
++37,01:45:58,54,3.85,0,42,hwmon:k10temp
++38,01:45:59,53,3.85,0,42,hwmon:k10temp
++39,01:46:00,53,3.85,0,43,hwmon:k10temp
++40,01:46:01,52,3.62,0,43,hwmon:k10temp
++41,01:46:02,53,3.62,8,42,hwmon:k10temp
++42,01:46:03,52,3.62,8,42,hwmon:k10temp
++43,01:46:04,53,3.62,13,41,hwmon:k10temp
++44,01:46:05,53,3.62,13,41,hwmon:k10temp
++45,01:46:06,53,3.97,28,41,hwmon:k10temp
++46,01:46:07,53,3.97,28,41,hwmon:k10temp
++47,01:46:08,54,3.97,0,42,hwmon:k10temp
++48,01:46:09,54,3.97,0,42,hwmon:k10temp
++49,01:46:10,54,3.97,8,42,hwmon:k10temp
++50,01:46:11,53,3.66,8,42,hwmon:k10temp
++51,01:46:12,54,3.66,13,41,hwmon:k10temp
++52,01:46:13,54,3.66,13,41,hwmon:k10temp
++53,01:46:14,53,3.66,7,42,hwmon:k10temp
++54,01:46:15,54,3.66,7,42,hwmon:k10temp
++55,01:46:16,54,4.80,0,41,hwmon:k10temp
++56,01:46:17,54,4.80,0,41,hwmon:k10temp
++57,01:46:18,53,4.80,28,41,hwmon:k10temp
++58,01:46:19,78,4.80,28,41,hwmon:k10temp
++59,01:46:20,76,4.80,0,41,hwmon:k10temp
++60,01:46:21,74,4.66,0,41,hwmon:k10temp
++61,01:46:22,71,4.66,20,41,hwmon:k10temp
++62,01:46:23,69,4.66,20,41,hwmon:k10temp
++63,01:46:24,67,4.66,0,46,hwmon:k10temp
++64,01:46:25,67,4.61,0,46,hwmon:k10temp
++65,01:46:26,65,4.61,0,41,hwmon:k10temp
++66,01:46:27,64,4.61,0,41,hwmon:k10temp
++67,01:46:28,62,4.61,15,41,hwmon:k10temp
++68,01:46:29,60,4.61,15,41,hwmon:k10temp
++69,01:46:30,59,4.72,0,41,hwmon:k10temp
++70,01:46:31,57,4.72,0,41,hwmon:k10temp
++71,01:46:32,59,4.72,5,42,hwmon:k10temp
++72,01:46:33,57,4.72,5,42,hwmon:k10temp
++73,01:46:34,58,4.72,0,41,hwmon:k10temp
++74,01:46:35,57,5.54,0,41,hwmon:k10temp
++75,01:46:36,56,5.54,16,41,hwmon:k10temp
++76,01:46:37,56,5.54,16,41,hwmon:k10temp
++77,01:46:38,55,5.54,11,41,hwmon:k10temp
++78,01:46:39,54,5.54,11,41,hwmon:k10temp
++79,01:46:40,54,5.58,4,42,hwmon:k10temp
++80,01:46:41,54,5.58,4,42,hwmon:k10temp
++81,01:46:42,53,5.58,0,41,hwmon:k10temp
++82,01:46:43,58,5.58,0,41,hwmon:k10temp
++83,01:46:44,57,5.58,17,41,hwmon:k10temp
++84,01:46:45,56,5.21,17,41,hwmon:k10temp
++85,01:46:46,55,5.21,11,41,hwmon:k10temp
++86,01:46:47,54,5.21,11,41,hwmon:k10temp
++88,01:46:49,54,5.21,0,41,hwmon:k10temp
++89,01:46:50,54,5.21,0,41,hwmon:k10temp
++90,01:46:51,54,6.64,30,41,hwmon:k10temp
++91,01:46:52,54,6.64,30,41,hwmon:k10temp
++92,01:46:53,54,6.64,0,41,hwmon:k10temp
++93,01:46:54,54,6.64,0,41,hwmon:k10temp
++94,01:46:55,59,6.64,29,41,hwmon:k10temp
++95,01:46:56,60,6.27,29,41,hwmon:k10temp
++96,01:46:57,58,6.27,0,41,hwmon:k10temp
++97,01:46:58,57,6.27,0,41,hwmon:k10temp
++98,01:46:59,56,6.27,9,42,hwmon:k10temp
++99,01:47:00,55,6.27,9,42,hwmon:k10temp
++100,01:47:01,54,5.76,0,40,hwmon:k10temp
++101,01:47:02,57,5.76,0,40,hwmon:k10temp
++102,01:47:03,56,5.76,0,41,hwmon:k10temp
++103,01:47:04,56,5.76,0,41,hwmon:k10temp
++104,01:47:05,56,5.76,0,40,hwmon:k10temp
++105,01:47:06,55,5.30,0,40,hwmon:k10temp
++106,01:47:07,55,5.30,0,41,hwmon:k10temp
++107,01:47:08,55,5.30,0,41,hwmon:k10temp
++108,01:47:09,55,5.30,0,41,hwmon:k10temp
++109,01:47:10,55,5.30,0,41,hwmon:k10temp
++110,01:47:11,55,5.04,0,40,hwmon:k10temp
++111,01:47:12,55,5.04,0,40,hwmon:k10temp
++112,01:47:13,55,5.04,0,40,hwmon:k10temp
++113,01:47:14,56,5.04,0,40,hwmon:k10temp
++114,01:47:15,55,5.04,0,40,hwmon:k10temp
++115,01:47:16,55,4.71,0,40,hwmon:k10temp
++116,01:47:17,55,4.71,0,40,hwmon:k10temp
++117,01:47:18,56,4.71,0,40,hwmon:k10temp
++118,01:47:19,56,4.71,0,40,hwmon:k10temp
++119,01:47:20,55,4.71,0,40,hwmon:k10temp
++120,01:47:21,54,4.34,0,40,hwmon:k10temp
++121,01:47:22,53,4.34,0,40,hwmon:k10temp
++122,01:47:23,53,4.34,0,40,hwmon:k10temp
++123,01:47:24,52,4.34,0,40,hwmon:k10temp
++124,01:47:25,52,4.34,0,41,hwmon:k10temp
++125,01:47:26,52,3.99,0,41,hwmon:k10temp
++126,01:47:27,52,3.99,0,40,hwmon:k10temp
++127,01:47:28,52,3.99,0,40,hwmon:k10temp
++128,01:47:29,52,3.99,0,40,hwmon:k10temp
++129,01:47:30,52,3.99,0,40,hwmon:k10temp
++130,01:47:31,52,3.67,0,40,hwmon:k10temp
++131,01:47:32,52,3.67,0,40,hwmon:k10temp
++132,01:47:33,51,3.67,0,40,hwmon:k10temp
++133,01:47:34,51,3.67,0,40,hwmon:k10temp
++134,01:47:35,52,3.67,0,40,hwmon:k10temp
++135,01:47:36,51,3.37,0,40,hwmon:k10temp
++136,01:47:37,51,3.37,0,40,hwmon:k10temp
++137,01:47:38,50,3.37,0,40,hwmon:k10temp
++138,01:47:39,51,3.37,0,40,hwmon:k10temp
++139,01:47:40,51,3.37,0,40,hwmon:k10temp
++140,01:47:41,52,3.66,1,40,hwmon:k10temp
++141,01:47:42,51,3.66,1,40,hwmon:k10temp
++142,01:47:43,52,3.66,0,41,hwmon:k10temp
++143,01:47:44,53,3.66,0,41,hwmon:k10temp
++144,01:47:45,54,3.66,22,42,hwmon:k10temp
++145,01:47:46,54,4.97,22,42,hwmon:k10temp
++146,01:47:47,54,4.97,0,41,hwmon:k10temp
++147,01:47:48,53,4.97,0,41,hwmon:k10temp
++148,01:47:49,53,4.97,0,41,hwmon:k10temp
++149,01:47:50,55,4.97,0,41,hwmon:k10temp
++150,01:47:51,55,4.81,18,42,hwmon:k10temp
++151,01:47:52,56,4.81,18,42,hwmon:k10temp
++152,01:47:53,56,4.81,19,41,hwmon:k10temp
++153,01:47:54,57,4.81,19,41,hwmon:k10temp
++154,01:47:55,57,4.81,0,41,hwmon:k10temp
++155,01:47:56,56,4.75,0,41,hwmon:k10temp
++156,01:47:57,56,4.75,2,41,hwmon:k10temp
++157,01:47:58,55,4.75,2,41,hwmon:k10temp
++158,01:47:59,55,4.75,28,43,hwmon:k10temp
++159,01:48:00,56,4.75,28,43,hwmon:k10temp
++160,01:48:01,54,6.13,0,41,hwmon:k10temp
++161,01:48:02,54,6.13,0,41,hwmon:k10temp
++162,01:48:03,54,6.13,13,41,hwmon:k10temp
++163,01:48:04,54,6.13,13,41,hwmon:k10temp
++164,01:48:05,54,5.96,27,41,hwmon:k10temp
++165,01:48:06,54,5.96,27,41,hwmon:k10temp
++166,01:48:07,53,5.96,0,41,hwmon:k10temp
++167,01:48:08,53,5.96,0,41,hwmon:k10temp
++168,01:48:09,53,5.96,0,41,hwmon:k10temp
++169,01:48:10,53,6.12,0,41,hwmon:k10temp
++170,01:48:11,53,6.12,20,42,hwmon:k10temp
++171,01:48:12,53,6.12,20,42,hwmon:k10temp
++172,01:48:13,53,6.12,0,41,hwmon:k10temp
++173,01:48:14,53,6.12,0,41,hwmon:k10temp
++174,01:48:15,53,5.87,27,42,hwmon:k10temp
++175,01:48:16,53,5.87,27,42,hwmon:k10temp
++176,01:48:17,53,5.87,0,41,hwmon:k10temp
++177,01:48:18,53,5.87,0,41,hwmon:k10temp
++178,01:48:19,53,5.87,11,41,hwmon:k10temp
++179,01:48:20,56,5.64,11,41,hwmon:k10temp
++180,01:48:21,57,5.64,8,41,hwmon:k10temp
++181,01:48:22,56,5.64,8,41,hwmon:k10temp
++182,01:48:23,55,5.64,0,41,hwmon:k10temp
++183,01:48:24,55,5.64,0,41,hwmon:k10temp
++184,01:48:25,54,5.27,0,41,hwmon:k10temp
++185,01:48:26,54,5.27,0,41,hwmon:k10temp
++186,01:48:27,53,5.27,0,41,hwmon:k10temp
++187,01:48:28,55,5.27,0,41,hwmon:k10temp
++188,01:48:29,53,5.27,16,41,hwmon:k10temp
++189,01:48:30,53,5.09,16,41,hwmon:k10temp
++190,01:48:31,58,5.09,0,41,hwmon:k10temp
++191,01:48:32,55,5.09,0,41,hwmon:k10temp
++193,01:48:34,55,5.09,13,42,hwmon:k10temp
++194,01:48:35,56,5.09,13,42,hwmon:k10temp
++195,01:48:36,57,5.16,13,41,hwmon:k10temp
++196,01:48:37,59,5.16,13,41,hwmon:k10temp
++197,01:48:38,57,5.16,0,41,hwmon:k10temp
++198,01:48:39,56,5.16,0,41,hwmon:k10temp
++199,01:48:40,55,5.16,22,42,hwmon:k10temp
++200,01:48:41,55,5.47,22,42,hwmon:k10temp
++201,01:48:42,54,5.47,8,41,hwmon:k10temp
++202,01:48:43,54,5.47,8,41,hwmon:k10temp
++203,01:48:44,53,5.47,0,41,hwmon:k10temp
++204,01:48:45,54,5.47,0,41,hwmon:k10temp
++205,01:48:46,55,5.11,8,41,hwmon:k10temp
++206,01:48:47,54,5.11,8,41,hwmon:k10temp
++207,01:48:48,54,5.11,0,41,hwmon:k10temp
++208,01:48:49,54,5.11,0,41,hwmon:k10temp
++209,01:48:50,54,5.11,28,43,hwmon:k10temp
++210,01:48:51,54,4.86,28,43,hwmon:k10temp
++211,01:48:52,55,4.86,0,41,hwmon:k10temp
++212,01:48:53,55,4.86,0,41,hwmon:k10temp
++213,01:48:54,55,4.86,12,41,hwmon:k10temp
++214,01:48:55,55,4.86,12,41,hwmon:k10temp
++215,01:48:56,55,5.03,12,42,hwmon:k10temp
++216,01:48:57,55,5.03,12,42,hwmon:k10temp
++217,01:48:58,54,5.03,1,41,hwmon:k10temp
++218,01:48:59,54,5.03,1,41,hwmon:k10temp
++219,01:49:00,54,5.03,0,41,hwmon:k10temp
++220,01:49:01,54,5.03,0,41,hwmon:k10temp
++221,01:49:02,58,5.03,15,41,hwmon:k10temp
++222,01:49:03,54,5.03,15,41,hwmon:k10temp
++223,01:49:04,53,5.03,0,41,hwmon:k10temp
++224,01:49:05,53,5.03,0,41,hwmon:k10temp
++225,01:49:06,53,5.27,0,41,hwmon:k10temp
++226,01:49:07,54,5.27,0,41,hwmon:k10temp
++227,01:49:08,53,5.27,0,42,hwmon:k10temp
++228,01:49:09,53,5.27,0,42,hwmon:k10temp
++229,01:49:10,57,5.27,0,41,hwmon:k10temp
++230,01:49:11,55,5.01,0,41,hwmon:k10temp
++231,01:49:12,55,5.01,28,42,hwmon:k10temp
++232,01:49:13,56,5.01,28,42,hwmon:k10temp
++233,01:49:14,56,5.01,12,42,hwmon:k10temp
++234,01:49:15,57,5.01,12,42,hwmon:k10temp
++235,01:49:16,56,4.68,0,41,hwmon:k10temp
++236,01:49:17,55,4.68,0,41,hwmon:k10temp
++237,01:49:18,55,4.68,0,41,hwmon:k10temp
++238,01:49:19,54,4.68,0,41,hwmon:k10temp
++239,01:49:20,54,4.68,0,41,hwmon:k10temp
++240,01:49:21,54,4.63,0,41,hwmon:k10temp
++241,01:49:22,53,4.63,0,41,hwmon:k10temp
++242,01:49:23,53,4.63,0,41,hwmon:k10temp
++243,01:49:24,53,4.63,6,42,hwmon:k10temp
++244,01:49:25,53,4.63,6,42,hwmon:k10temp
++245,01:49:26,53,4.34,0,41,hwmon:k10temp
++246,01:49:27,53,4.34,0,41,hwmon:k10temp
++247,01:49:28,57,4.34,27,42,hwmon:k10temp
++248,01:49:29,53,4.34,27,42,hwmon:k10temp
++249,01:49:30,52,4.34,27,42,hwmon:k10temp
++250,01:49:31,56,3.99,0,42,hwmon:k10temp
++251,01:49:32,53,3.99,15,41,hwmon:k10temp
++252,01:49:33,53,3.99,15,41,hwmon:k10temp
++253,01:49:34,53,3.99,0,41,hwmon:k10temp
++254,01:49:35,56,3.99,0,41,hwmon:k10temp
++255,01:49:36,58,3.83,0,41,hwmon:k10temp
++256,01:49:37,59,3.83,0,41,hwmon:k10temp
++257,01:49:38,60,3.83,0,41,hwmon:k10temp
++258,01:49:39,60,3.83,14,42,hwmon:k10temp
++259,01:49:40,58,3.83,0,41,hwmon:k10temp
++260,01:49:41,57,4.17,0,41,hwmon:k10temp
++261,01:49:42,57,4.17,28,45,hwmon:k10temp
++262,01:49:43,56,4.17,28,45,hwmon:k10temp
++263,01:49:44,56,4.17,28,45,hwmon:k10temp
++264,01:49:45,55,4.17,8,41,hwmon:k10temp
++265,01:49:46,55,3.99,0,41,hwmon:k10temp
++266,01:49:47,54,3.99,0,41,hwmon:k10temp
++267,01:49:48,54,3.99,0,41,hwmon:k10temp
++268,01:49:49,54,3.99,0,41,hwmon:k10temp
++269,01:49:50,57,3.75,0,41,hwmon:k10temp
+diff --git a/evaluation/runs/m8house_d2_unified_559/thermal.csv.gpu b/evaluation/runs/m8house_d2_unified_559/thermal.csv.gpu
+index 29d153e3f..ae9682ac7 100644
+--- a/evaluation/runs/m8house_d2_unified_559/thermal.csv.gpu
++++ b/evaluation/runs/m8house_d2_unified_559/thermal.csv.gpu
+@@ -1 +1 @@
+-0,40
++0,41
+diff --git a/evaluation/runs/m8house_d2_unified_559/thermal.log b/evaluation/runs/m8house_d2_unified_559/thermal.log
+index e69de29bb..ad33469a8 100644
+--- a/evaluation/runs/m8house_d2_unified_559/thermal.log
++++ b/evaluation/runs/m8house_d2_unified_559/thermal.log
+@@ -0,0 +1 @@
++01:49:51 Isaac exited; temperature sampling stopped
+diff --git a/src/my_omnibot_description/launch/omni_bot_dynamic.launch.py b/src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
+index b6fed14dc..043c9a81e 100644
+--- a/src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
++++ b/src/my_omnibot_description/launch/omni_bot_dynamic.launch.py
+@@ -118,6 +118,8 @@ def generate_launch_description():
+     # NAV_VMAX：GMPC 的逐軸上限與名目速度也壓到同值（與 MPPI／DWB／RPP 相同上限）；未設時為空字典＝原行為
+     _vmax_over = ({'vx_max': float(os.environ['NAV_VMAX']), 'vy_max': float(os.environ['NAV_VMAX']),
+                    'v_nominal': min(0.26, float(os.environ['NAV_VMAX']))} if os.environ.get('NAV_VMAX') else {})
++    if os.environ.get('NAV_VYMAX'):                                    # 12/26 側移必要性對照：只壓 GMPC 的側移上限（0.001＝不能側移，只能前進＋轉向）；未設＝原行為
++        _vmax_over = {**_vmax_over, 'vy_max': float(os.environ['NAV_VYMAX'])}
+     # Scenario selection. Every scenario is just a trajectories YAML -- the world
+     # provides four dynamic model slots and four unknown static cylinders, so a
+     # new encounter geometry costs a file, not a world edit.
+diff --git a/後續研究/C_順暢與成功率/isaac_1225/batch.log b/後續研究/C_順暢與成功率/isaac_1225/batch.log
+index da465dbfc..b1492784e 100644
+--- a/後續研究/C_順暢與成功率/isaac_1225/batch.log
++++ b/後續研究/C_順暢與成功率/isaac_1225/batch.log
+@@ -31,3 +31,60 @@ C16 種子 2 已有，略過
+ 02:05 Isaac 第 562 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_562.out
+ 第 562 趟 O 種子 3：OK，任務 333.4 s，離行人最近（中心）0.782 m，左右／車頭來回 44／53
+ isaac_ab 完成 12-26 02:16:53
++03:34:38 第 567 趟 OS 格局 A 種子 1 開始
++03:34 Isaac 第 567 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_567.out
++第 567 趟 OS 種子 1：FAIL unknown，任務 None s，離行人最近（中心）0.859 m，左右／車頭來回 2／0
++03:37:17 第 568 趟 OD 格局 A 種子 1 開始
++03:37 Isaac 第 568 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_568.out
++第 568 趟 OD 種子 1：FAIL grasp_evidence_timeout，任務 None s，離行人最近（中心）0.659 m，左右／車頭來回 14／25
++03:42:26 第 569 趟 OA 格局 A 種子 1 開始
++03:42 Isaac 第 569 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_569.out
++第 569 趟 OA 種子 1：FAIL lost_during_bin_move，任務 None s，離行人最近（中心）0.709 m，左右／車頭來回 17／37
++03:47:45 第 570 趟 OD 格局 A 種子 2 開始
++03:47 Isaac 第 570 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_570.out
++第 570 趟 OD 種子 2：FAIL gripper_force_over，任務 None s，離行人最近（中心）0.635 m，左右／車頭來回 26／43
++03:54:23 第 571 趟 OA 格局 A 種子 2 開始
++03:54 Isaac 第 571 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_571.out
++第 571 趟 OA 種子 2：FAIL approach_not_reached，任務 None s，離行人最近（中心）0.706 m，左右／車頭來回 33／43
++04:02:22 第 572 趟 OS 格局 A 種子 2 開始
++04:02 Isaac 第 572 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_572.out
++第 572 趟 OS 種子 2：FAIL unknown，任務 None s，離行人最近（中心）1.444 m，左右／車頭來回 1／0
++04:04:51 第 573 趟 OA 格局 A 種子 3 開始
++04:04 Isaac 第 573 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_573.out
++第 573 趟 OA 種子 3：FAIL approach_not_reached，任務 None s，離行人最近（中心）0.728 m，左右／車頭來回 38／39
++04:12:50 第 574 趟 OS 格局 A 種子 3 開始
++04:12 Isaac 第 574 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_574.out
++第 574 趟 OS 種子 3：FAIL unknown，任務 None s，離行人最近（中心）1.483 m，左右／車頭來回 2／0
++04:15:19 第 575 趟 OD 格局 A 種子 3 開始
++04:15 Isaac 第 575 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_575.out
++第 575 趟 OD 種子 3：FAIL gripper_force_over，任務 None s，離行人最近（中心）0.669 m，左右／車頭來回 31／37
++isaac_ab 完成 12-26 04:21:57
++04:21:58 第 576 趟 O 格局 A 種子 4 開始
++04:22 Isaac 第 576 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_576.out
++第 576 趟 O 種子 4：OK，任務 345.5 s，離行人最近（中心）0.656 m，左右／車頭來回 63／61
++04:33:37 第 577 趟 C16 格局 A 種子 4 開始
++04:33 Isaac 第 577 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_577.out
++第 577 趟 C16 種子 4：OK，任務 292.5 s，離行人最近（中心）1.029 m，左右／車頭來回 40／24
++04:43:46 第 578 趟 C16 格局 A 種子 5 開始
++04:43 Isaac 第 578 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_578.out
++第 578 趟 C16 種子 5：FAIL unknown，任務 None s，離行人最近（中心）0.952 m，左右／車頭來回 21／18
++04:52:04 第 579 趟 O 格局 A 種子 5 開始
++04:52 Isaac 第 579 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_579.out
++第 579 趟 O 種子 5：OK，任務 351.4 s，離行人最近（中心）0.701 m，左右／車頭來回 63／60
++05:03:43 第 580 趟 O 格局 A 種子 6 開始
++05:03 Isaac 第 580 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_580.out
++第 580 趟 O 種子 6：OK，任務 347.5 s，離行人最近（中心）0.663 m，左右／車頭來回 50／84
++05:15:22 第 581 趟 C16 格局 A 種子 6 開始
++05:15 Isaac 第 581 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_581.out
++第 581 趟 C16 種子 6：FAIL unknown，任務 None s，離行人最近（中心）1.313 m，左右／車頭來回 1／0
++isaac_ab 完成 12-26 05:34:21
++05:34:21 第 582 趟 OL 格局 A 種子 1 開始
++05:34 Isaac 第 582 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_582.out
++第 582 趟 OL 種子 1：FAIL handle_grasp_evidence_timeout，任務 None s，離行人最近（中心）0.669 m，左右／車頭來回 32／39
++05:41:30 第 583 趟 OL 格局 A 種子 2 開始
++05:41 Isaac 第 583 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_583.out
++第 583 趟 OL 種子 2：FAIL handle_grasp_evidence_timeout，任務 None s，離行人最近（中心）0.65 m，左右／車頭來回 28／47
++05:48:49 第 584 趟 OL 格局 A 種子 3 開始
++05:48 Isaac 第 584 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_584.out
++第 584 趟 OL 種子 3：FAIL handle_grasp_evidence_timeout，任務 None s，離行人最近（中心）0.681 m，左右／車頭來回 34／41
++isaac_ab 完成 12-26 05:55:58
+diff --git a/後續研究/C_順暢與成功率/isaac_1225/isaac.jsonl b/後續研究/C_順暢與成功率/isaac_1225/isaac.jsonl
+index e89611cb6..739eb223a 100644
+--- a/後續研究/C_順暢與成功率/isaac_1225/isaac.jsonl
++++ b/後續研究/C_順暢與成功率/isaac_1225/isaac.jsonl
+@@ -8,3 +8,21 @@
+ {"group": "C16", "seed": 3, "run": 560, "mode": "M", "walk": 1, "verdict": "OK", "t_end": 313.8, "marks": {"takeover": 35.76, "app": 48.61, "bind": 54.51, "pass_start": 63.96, "cyl_binned": 109.16, "pen_binned": 175.16, "dr_closed": 190.86, "door_closed": 287.76, "end": 312.75}, "seg_s": {"門前": 18.8, "開門穿門到茶几放盒": 54.6, "抽屜取筆放盒": 66.0, "關抽屜": 15.7, "回程關門": 96.9, "回起點": 25.0}, "mission_s": 277.0, "still_s": 47.2, "still_arm_s": 27.0, "moving_arm_s": 53.7, "lat_flips": 37, "yaw_flips": 22, "reverse_s": 13.4, "rot_rad": 25.2, "acc_p95": 0.325, "jerk_p95": 3.61, "v_mean": 0.168, "all_lat_frac": 0.362, "walk_dmin": 0.968, "walk_near_s": 22.8, "walk_close_s": 0.0, "ys_n": 0, "ys_lat": 0, "ys_behind": 0, "ys_slow": 0, "near_lat_frac": 0.254, "near_side_s": 7.1}
+ {"group": "C16D", "seed": 3, "run": 561, "mode": "M", "walk": 1, "verdict": "FAIL gripper_force_over", "t_end": 145.2, "marks": {"takeover": 36.51, "app": 49.91, "bind": 55.81, "pass_start": 65.26, "cyl_binned": 110.06, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 145.16}, "seg_s": {"門前": 19.3, "開門穿門到茶几放盒": 54.2}, "still_s": 4.5, "still_arm_s": 1.6, "moving_arm_s": 39.7, "lat_flips": 15, "yaw_flips": 11, "reverse_s": 4.9, "rot_rad": 8.2, "acc_p95": 0.366, "jerk_p95": 3.32, "v_mean": 0.204, "all_lat_frac": 0.33, "walk_dmin": 1.565, "walk_near_s": 0.0, "walk_close_s": 0.0, "ys_n": 0, "ys_lat": 0, "ys_behind": 0, "ys_slow": 0}
+ {"group": "O", "seed": 3, "run": 562, "mode": "M", "walk": 1, "verdict": "OK", "t_end": 366.5, "marks": {"takeover": 32.01, "app": 44.06, "bind": 49.96, "pass_start": 59.41, "cyl_binned": 116.66, "pen_binned": 195.06, "dr_closed": 215.96, "door_closed": 340.06, "end": 365.45}, "seg_s": {"門前": 18.0, "開門穿門到茶几放盒": 66.7, "抽屜取筆放盒": 78.4, "關抽屜": 20.9, "回程關門": 124.1, "回起點": 25.4}, "mission_s": 333.4, "still_s": 57.7, "still_arm_s": 35.9, "moving_arm_s": 63.8, "lat_flips": 44, "yaw_flips": 53, "reverse_s": 18.9, "rot_rad": 30.0, "acc_p95": 0.377, "jerk_p95": 4.15, "v_mean": 0.152, "all_lat_frac": 0.422, "walk_dmin": 0.782, "walk_near_s": 38.2, "walk_close_s": 0.7, "ys_n": 27, "ys_lat": 17, "ys_behind": 5, "ys_slow": 5, "near_lat_frac": 0.535, "near_side_s": 24.1}
++{"group": "OS", "seed": 1, "run": 567, "mode": "M", "walk": 1, "verdict": "FAIL unknown", "t_end": 59.2, "marks": {"takeover": 37.86, "app": 50.01, "bind": null, "pass_start": null, "cyl_binned": null, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 58.16}, "seg_s": {}, "still_s": 4.5, "still_arm_s": 0.0, "moving_arm_s": 4.4, "lat_flips": 2, "yaw_flips": 0, "reverse_s": 0.0, "rot_rad": 0.1, "acc_p95": 0.405, "jerk_p95": 4.7, "v_mean": 0.197, "all_lat_frac": 0.226, "walk_dmin": 0.859, "walk_near_s": 7.9, "walk_close_s": 0.0, "ys_n": 0, "ys_lat": 0, "ys_behind": 0, "ys_slow": 0, "near_lat_frac": 0.1, "near_side_s": 1.6}
++{"group": "OD", "seed": 1, "run": 568, "mode": "M", "walk": 1, "verdict": "FAIL grasp_evidence_timeout", "t_end": 140.5, "marks": {"takeover": 37.36, "app": 49.41, "bind": 55.31, "pass_start": 64.76, "cyl_binned": null, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 139.5}, "seg_s": {"門前": 18.0}, "still_s": 6.2, "still_arm_s": 1.7, "moving_arm_s": 30.1, "lat_flips": 14, "yaw_flips": 25, "reverse_s": 10.8, "rot_rad": 9.0, "acc_p95": 0.507, "jerk_p95": 5.15, "v_mean": 0.168, "all_lat_frac": 0.47, "walk_dmin": 0.659, "walk_near_s": 29.4, "walk_close_s": 9.4, "ys_n": 14, "ys_lat": 10, "ys_behind": 0, "ys_slow": 4, "near_lat_frac": 0.439, "near_side_s": 20.0}
++{"group": "OA", "seed": 1, "run": 569, "mode": "M", "walk": 1, "verdict": "FAIL lost_during_bin_move", "t_end": 145.7, "marks": {"takeover": 32.15, "app": 44.41, "bind": 50.45, "pass_start": 59.85, "cyl_binned": null, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 144.72}, "seg_s": {"門前": 18.3}, "still_s": 6.5, "still_arm_s": 1.5, "moving_arm_s": 32.0, "lat_flips": 17, "yaw_flips": 37, "reverse_s": 12.8, "rot_rad": 12.8, "acc_p95": 0.652, "jerk_p95": 6.65, "v_mean": 0.172, "all_lat_frac": 0.545, "walk_dmin": 0.709, "walk_near_s": 24.8, "walk_close_s": 7.8, "ys_n": 16, "ys_lat": 13, "ys_behind": 0, "ys_slow": 3, "near_lat_frac": 0.758, "near_side_s": 21.7}
++{"group": "OD", "seed": 2, "run": 570, "mode": "M", "walk": 1, "verdict": "FAIL gripper_force_over", "t_end": 199.0, "marks": {"takeover": 38.25, "app": 50.31, "bind": 56.25, "pass_start": 65.7, "cyl_binned": 141.3, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 198.97}, "seg_s": {"門前": 18.0, "開門穿門到茶几放盒": 85.1}, "still_s": 3.8, "still_arm_s": 1.5, "moving_arm_s": 48.9, "lat_flips": 26, "yaw_flips": 43, "reverse_s": 15.3, "rot_rad": 17.2, "acc_p95": 0.592, "jerk_p95": 5.95, "v_mean": 0.184, "all_lat_frac": 0.44, "walk_dmin": 0.635, "walk_near_s": 47.5, "walk_close_s": 3.1, "ys_n": 35, "ys_lat": 22, "ys_behind": 7, "ys_slow": 6, "near_lat_frac": 0.507, "near_side_s": 33.3}
++{"group": "OA", "seed": 2, "run": 571, "mode": "M", "walk": 1, "verdict": "FAIL approach_not_reached", "t_end": 242.6, "marks": {"takeover": 36.46, "app": 48.61, "bind": 54.61, "pass_start": 64.06, "cyl_binned": 139.36, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 241.55}, "seg_s": {"門前": 18.1, "開門穿門到茶几放盒": 84.8}, "still_s": 37.9, "still_arm_s": 2.4, "moving_arm_s": 50.4, "lat_flips": 33, "yaw_flips": 43, "reverse_s": 17.1, "rot_rad": 17.7, "acc_p95": 0.538, "jerk_p95": 5.4, "v_mean": 0.15, "all_lat_frac": 0.458, "walk_dmin": 0.706, "walk_near_s": 55.2, "walk_close_s": 4.6, "ys_n": 30, "ys_lat": 22, "ys_behind": 4, "ys_slow": 4, "near_lat_frac": 0.547, "near_side_s": 40.8}
++{"group": "OS", "seed": 2, "run": 572, "mode": "M", "walk": 1, "verdict": "FAIL unknown", "t_end": 55.9, "marks": {"takeover": 34.56, "app": 46.66, "bind": null, "pass_start": null, "cyl_binned": null, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 54.86}, "seg_s": {}, "still_s": 4.5, "still_arm_s": 0.0, "moving_arm_s": 4.5, "lat_flips": 1, "yaw_flips": 0, "reverse_s": 0.0, "rot_rad": 0.1, "acc_p95": 0.425, "jerk_p95": 4.9, "v_mean": 0.197, "all_lat_frac": 0.22, "walk_dmin": 1.444, "walk_near_s": 2.4, "walk_close_s": 0.0, "ys_n": 0, "ys_lat": 0, "ys_behind": 0, "ys_slow": 0, "near_lat_frac": 0.162, "near_side_s": 1.1}
++{"group": "OA", "seed": 3, "run": 573, "mode": "M", "walk": 1, "verdict": "FAIL approach_not_reached", "t_end": 242.1, "marks": {"takeover": 34.96, "app": 47.06, "bind": 52.96, "pass_start": 62.41, "cyl_binned": 137.96, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 241.05}, "seg_s": {"門前": 18.0, "開門穿門到茶几放盒": 85.0}, "still_s": 38.9, "still_arm_s": 2.5, "moving_arm_s": 48.8, "lat_flips": 38, "yaw_flips": 39, "reverse_s": 16.9, "rot_rad": 18.6, "acc_p95": 0.478, "jerk_p95": 5.16, "v_mean": 0.147, "all_lat_frac": 0.438, "walk_dmin": 0.728, "walk_near_s": 52.0, "walk_close_s": 2.3, "ys_n": 25, "ys_lat": 20, "ys_behind": 2, "ys_slow": 3, "near_lat_frac": 0.541, "near_side_s": 37.2}
++{"group": "OS", "seed": 3, "run": 574, "mode": "M", "walk": 1, "verdict": "FAIL unknown", "t_end": 55.2, "marks": {"takeover": 33.86, "app": 46.01, "bind": null, "pass_start": null, "cyl_binned": null, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 54.21}, "seg_s": {}, "still_s": 4.5, "still_arm_s": 0.0, "moving_arm_s": 4.4, "lat_flips": 2, "yaw_flips": 0, "reverse_s": 0.0, "rot_rad": 0.1, "acc_p95": 0.467, "jerk_p95": 5.77, "v_mean": 0.198, "all_lat_frac": 0.225, "walk_dmin": 1.483, "walk_near_s": 0.7, "walk_close_s": 0.0, "ys_n": 0, "ys_lat": 0, "ys_behind": 0, "ys_slow": 0, "near_lat_frac": 0.167, "near_side_s": 0.3}
++{"group": "OD", "seed": 3, "run": 575, "mode": "M", "walk": 1, "verdict": "FAIL gripper_force_over", "t_end": 199.7, "marks": {"takeover": 38.45, "app": 50.51, "bind": 56.4, "pass_start": 65.8, "cyl_binned": 140.25, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 199.75}, "seg_s": {"門前": 17.9, "開門穿門到茶几放盒": 83.8}, "still_s": 4.0, "still_arm_s": 1.5, "moving_arm_s": 48.7, "lat_flips": 31, "yaw_flips": 37, "reverse_s": 16.8, "rot_rad": 18.3, "acc_p95": 0.681, "jerk_p95": 7.17, "v_mean": 0.184, "all_lat_frac": 0.456, "walk_dmin": 0.669, "walk_near_s": 49.3, "walk_close_s": 5.9, "ys_n": 32, "ys_lat": 22, "ys_behind": 7, "ys_slow": 3, "near_lat_frac": 0.519, "near_side_s": 36.8}
++{"group": "O", "seed": 4, "run": 576, "mode": "M", "walk": 1, "verdict": "OK", "t_end": 386.4, "marks": {"takeover": 39.81, "app": 52.06, "bind": 57.96, "pass_start": 67.41, "cyl_binned": 136.16, "pen_binned": 213.56, "dr_closed": 234.46, "door_closed": 345.76, "end": 385.35}, "seg_s": {"門前": 18.1, "開門穿門到茶几放盒": 78.2, "抽屜取筆放盒": 77.4, "關抽屜": 20.9, "回程關門": 111.3, "回起點": 39.6}, "mission_s": 345.5, "still_s": 58.6, "still_arm_s": 36.6, "moving_arm_s": 64.4, "lat_flips": 63, "yaw_flips": 61, "reverse_s": 22.6, "rot_rad": 32.7, "acc_p95": 0.447, "jerk_p95": 4.75, "v_mean": 0.152, "all_lat_frac": 0.422, "walk_dmin": 0.656, "walk_near_s": 49.7, "walk_close_s": 11.9, "ys_n": 20, "ys_lat": 12, "ys_behind": 7, "ys_slow": 1, "near_lat_frac": 0.478, "near_side_s": 31.4}
++{"group": "C16", "seed": 4, "run": 577, "mode": "M", "walk": 1, "verdict": "OK", "t_end": 331.8, "marks": {"takeover": 38.31, "app": 57.46, "bind": 63.51, "pass_start": 72.96, "cyl_binned": 131.06, "pen_binned": 196.46, "dr_closed": 212.16, "door_closed": 305.66, "end": 330.8}, "seg_s": {"門前": 25.2, "開門穿門到茶几放盒": 67.6, "抽屜取筆放盒": 65.4, "關抽屜": 15.7, "回程關門": 93.5, "回起點": 25.1}, "mission_s": 292.5, "still_s": 47.1, "still_arm_s": 27.4, "moving_arm_s": 55.3, "lat_flips": 40, "yaw_flips": 24, "reverse_s": 17.0, "rot_rad": 25.8, "acc_p95": 0.43, "jerk_p95": 4.11, "v_mean": 0.174, "all_lat_frac": 0.399, "walk_dmin": 1.029, "walk_near_s": 19.9, "walk_close_s": 0.0, "ys_n": 0, "ys_lat": 0, "ys_behind": 0, "ys_slow": 0, "near_lat_frac": 0.531, "near_side_s": 9.6}
++{"group": "C16", "seed": 5, "run": 578, "mode": "M", "walk": 1, "verdict": "FAIL unknown", "t_end": 257.2, "marks": {"takeover": 34.76, "app": 48.41, "bind": 54.31, "pass_start": 63.76, "cyl_binned": 110.66, "pen_binned": 175.86, "dr_closed": 191.56, "door_closed": null, "end": 257.2}, "seg_s": {"門前": 19.6, "開門穿門到茶几放盒": 56.3, "抽屜取筆放盒": 65.2, "關抽屜": 15.7}, "still_s": 34.0, "still_arm_s": 22.7, "moving_arm_s": 48.3, "lat_flips": 21, "yaw_flips": 18, "reverse_s": 10.1, "rot_rad": 16.0, "acc_p95": 0.301, "jerk_p95": 2.91, "v_mean": 0.176, "all_lat_frac": 0.292, "walk_dmin": 0.952, "walk_near_s": 15.0, "walk_close_s": 0.0, "ys_n": 0, "ys_lat": 0, "ys_behind": 0, "ys_slow": 0, "near_lat_frac": 0.259, "near_side_s": 5.2}
++{"group": "O", "seed": 5, "run": 579, "mode": "M", "walk": 1, "verdict": "OK", "t_end": 386.0, "marks": {"takeover": 33.56, "app": 45.61, "bind": 51.51, "pass_start": 60.96, "cyl_binned": 135.56, "pen_binned": 212.26, "dr_closed": 234.66, "door_closed": 345.16, "end": 384.95}, "seg_s": {"門前": 17.9, "開門穿門到茶几放盒": 84.1, "抽屜取筆放盒": 76.7, "關抽屜": 22.4, "回程關門": 110.5, "回起點": 39.8}, "mission_s": 351.4, "still_s": 58.7, "still_arm_s": 35.1, "moving_arm_s": 65.2, "lat_flips": 63, "yaw_flips": 60, "reverse_s": 25.5, "rot_rad": 31.7, "acc_p95": 0.448, "jerk_p95": 4.61, "v_mean": 0.149, "all_lat_frac": 0.418, "walk_dmin": 0.701, "walk_near_s": 38.7, "walk_close_s": 6.5, "ys_n": 27, "ys_lat": 22, "ys_behind": 5, "ys_slow": 0, "near_lat_frac": 0.576, "near_side_s": 23.3}
++{"group": "O", "seed": 6, "run": 580, "mode": "M", "walk": 1, "verdict": "OK", "t_end": 386.2, "marks": {"takeover": 37.71, "app": 49.81, "bind": 55.71, "pass_start": 65.16, "cyl_binned": 136.46, "pen_binned": 215.96, "dr_closed": 236.86, "door_closed": 346.76, "end": 385.2}, "seg_s": {"門前": 18.0, "開門穿門到茶几放盒": 80.8, "抽屜取筆放盒": 79.5, "關抽屜": 20.9, "回程關門": 109.9, "回起點": 38.4}, "mission_s": 347.5, "still_s": 58.6, "still_arm_s": 36.3, "moving_arm_s": 63.3, "lat_flips": 50, "yaw_flips": 84, "reverse_s": 25.4, "rot_rad": 33.1, "acc_p95": 0.419, "jerk_p95": 4.59, "v_mean": 0.155, "all_lat_frac": 0.436, "walk_dmin": 0.663, "walk_near_s": 51.7, "walk_close_s": 4.9, "ys_n": 23, "ys_lat": 17, "ys_behind": 4, "ys_slow": 2, "near_lat_frac": 0.47, "near_side_s": 36.5}
++{"group": "C16", "seed": 6, "run": 581, "mode": "M", "walk": 1, "verdict": "FAIL unknown", "t_end": 700.0, "marks": {"takeover": 40.56, "app": null, "bind": null, "pass_start": null, "cyl_binned": null, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 699.99}, "seg_s": {}, "still_s": 633.3, "still_arm_s": 0.0, "moving_arm_s": 0.0, "lat_flips": 1, "yaw_flips": 0, "reverse_s": 1.0, "rot_rad": 0.1, "acc_p95": 0.0, "jerk_p95": 0.0, "v_mean": 0.011, "all_lat_frac": 0.71, "walk_dmin": 1.313, "walk_near_s": 6.2, "walk_close_s": 0.0, "ys_n": 0, "ys_lat": 0, "ys_behind": 0, "ys_slow": 0, "near_lat_frac": 0.636, "near_side_s": 5.7}
++{"group": "OL", "seed": 1, "run": 582, "mode": "M", "walk": 1, "verdict": "FAIL handle_grasp_evidence_timeout", "t_end": 211.9, "marks": {"takeover": 38.86, "app": 51.01, "bind": 56.96, "pass_start": 66.41, "cyl_binned": 139.36, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 210.9}, "seg_s": {"門前": 18.1, "開門穿門到茶几放盒": 82.4}, "still_s": 10.8, "still_arm_s": 3.4, "moving_arm_s": 50.0, "lat_flips": 32, "yaw_flips": 39, "reverse_s": 16.2, "rot_rad": 16.0, "acc_p95": 0.548, "jerk_p95": 5.47, "v_mean": 0.166, "all_lat_frac": 0.446, "walk_dmin": 0.669, "walk_near_s": 51.8, "walk_close_s": 9.9, "ys_n": 20, "ys_lat": 20, "ys_behind": 0, "ys_slow": 0, "near_lat_frac": 0.48, "near_side_s": 31.4}
++{"group": "OL", "seed": 2, "run": 583, "mode": "M", "walk": 1, "verdict": "FAIL handle_grasp_evidence_timeout", "t_end": 221.0, "marks": {"takeover": 36.0, "app": 48.11, "bind": 54.0, "pass_start": 63.4, "cyl_binned": 139.5, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 219.98}, "seg_s": {"門前": 18.0, "開門穿門到茶几放盒": 85.5}, "still_s": 15.0, "still_arm_s": 5.1, "moving_arm_s": 48.7, "lat_flips": 28, "yaw_flips": 47, "reverse_s": 17.0, "rot_rad": 18.4, "acc_p95": 0.573, "jerk_p95": 5.38, "v_mean": 0.166, "all_lat_frac": 0.45, "walk_dmin": 0.65, "walk_near_s": 57.4, "walk_close_s": 7.7, "ys_n": 25, "ys_lat": 23, "ys_behind": 0, "ys_slow": 2, "near_lat_frac": 0.538, "near_side_s": 40.7}
++{"group": "OL", "seed": 3, "run": 584, "mode": "M", "walk": 1, "verdict": "FAIL handle_grasp_evidence_timeout", "t_end": 213.1, "marks": {"takeover": 34.11, "app": 46.26, "bind": 52.21, "pass_start": 61.66, "cyl_binned": 137.56, "pen_binned": null, "dr_closed": null, "door_closed": null, "end": 212.12}, "seg_s": {"門前": 18.1, "開門穿門到茶几放盒": 85.3}, "still_s": 14.3, "still_arm_s": 3.2, "moving_arm_s": 48.1, "lat_flips": 34, "yaw_flips": 41, "reverse_s": 18.3, "rot_rad": 17.8, "acc_p95": 0.599, "jerk_p95": 6.14, "v_mean": 0.168, "all_lat_frac": 0.457, "walk_dmin": 0.681, "walk_near_s": 46.4, "walk_close_s": 3.3, "ys_n": 31, "ys_lat": 28, "ys_behind": 3, "ys_slow": 0, "near_lat_frac": 0.598, "near_side_s": 31.9}
+diff --git a/後續研究/C_順暢與成功率/isaac_1226_格局B/batch.log b/後續研究/C_順暢與成功率/isaac_1226_格局B/batch.log
+index e69de29bb..f35e70311 100644
+--- a/後續研究/C_順暢與成功率/isaac_1226_格局B/batch.log
++++ b/後續研究/C_順暢與成功率/isaac_1226_格局B/batch.log
+@@ -0,0 +1,13 @@
++02:56:22 第 563 趟 O 格局 B 種子 1 開始
++02:56 Isaac 第 563 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_563.out
++第 563 趟 O 種子 1：FAIL not_ready，任務 None s，離行人最近（中心）0.891 m，左右／車頭來回 35／59
++03:06:31 第 564 趟 C16 格局 B 種子 1 開始
++03:06 Isaac 第 564 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_564.out
++第 564 趟 C16 種子 1：OK，任務 324.8 s，離行人最近（中心）0.875 m，左右／車頭來回 42／16
++03:17:40 第 565 趟 C16 格局 B 種子 2 開始
++03:17 Isaac 第 565 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_565.out
++第 565 趟 C16 種子 2：FAIL approach_not_reached，任務 None s，離行人最近（中心）1.052 m，左右／車頭來回 11／5
++03:22:59 第 566 趟 O 格局 B 種子 2 開始
++03:23 Isaac 第 566 趟已排入（等 CPU ≤55 °C）；看進度：tail -f mission/logs/isaac_566.out
++第 566 趟 O 種子 2：OK，任務 342.7 s，離行人最近（中心）0.615 m，左右／車頭來回 44／68
++isaac_ab 完成 12-26 03:34:38
