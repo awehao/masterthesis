@@ -18,6 +18,8 @@ rep("""        T_fk = T3(hp['q'][:3]) @ T_bcam
 rep("fk_vs_render_m=float(np.linalg.norm(T_fk[:3, 3] - hp['T_render_b'][:3, 3])),","fk_vs_render_m=float(np.linalg.norm(T_fw_[:3, 3] - hp['T_render_b'][:3, 3])),")
 rep("""            q, jp = q9()
             cam_need_ =""","""            q, jp = q9()
+            if ODO is not None:
+                ODO.hold = bool((bound and not released) or dr_bound)   # 手抓著門把／抽屜把手：光達修正先不補
             qc = q if ODO is None else np.r_[ODO.step(q[:3], DT, released, t), q[3:]]   # 控制端拿到的底盤位置（里程誤差關著＝真值）
             cam_need_ =""")
 rep("hist[int(round(t_sim / DT))] = dict(t_sim=t_sim, q=q.copy(), T_render=","hist[int(round(t_sim / DT))] = dict(t_sim=t_sim, q=qc.copy(), qt=q.copy() if ODO is not None else None, T_render=")

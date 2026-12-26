@@ -583,7 +583,7 @@ class Stub(Node):
             if ODO:
                 self.odo_step(tw)
                 if LASER is not None:
-                    self.ql = LASER.step(self.qo, PHYS)
+                    LASER.hold = isinstance(self.bind, dict) or self.dr_att is not None; self.ql = LASER.step(self.qo, PHYS)
                 if self.n % 5 == 0:
                     self.odo_log.append([round(self.t, 3), *[round(float(x_), 5) for x_ in self.q[:3]], *[round(float(x_), 5) for x_ in self.bo()]])
             xb_ = XBIAS * min(max((self.t - XBIAS_T0) / XBIAS_RAMP, 0.0), 1.0) if XBIAS is not None else 0.0   # 外生偏差（替身核對用：模擬 Isaac 重力下垂比模型大；接近開始前後緩升）

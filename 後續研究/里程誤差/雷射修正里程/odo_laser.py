@@ -19,17 +19,20 @@ def _q(T):
 
 
 class LaserOdo:
+    TAU_REL, T_REL = 1.0, 3.0                                             # 放開之後 T_REL 秒內補得慢一點（TAU_REL）
+    HOLD = os.environ.get('LASER_HOLD', '1') == '1'                       # 12/27：手抓著固定的東西（門把、抽屜把手）時先不補修正：光達位置每秒會晃幾 mm，閉鏈時晃動會直接變成手跟把手的誤差（快速模擬 B8 關門 r_dev 8–10 mm 失敗）
     TAU, SIGMA = 0.20, 0.015                                              # 補進去要多久（s）；每道雷射加的雜訊（m，一倍標準差）
 
     def __init__(self, base, amin, inc, seed=0, skip=((0.0, 0.0, 1.05),)):
         """base＝odo_err.OdoErr 或 None（輪子里程完美）；skip＝不拿來比對的圓（門扇掃過的範圍）。"""
         self.base, self.so, self.rng = base, ScanOdo(amin, inc, skip=skip), np.random.default_rng(7000 + seed)
-        self.C, self.Ct, self.qw, self.n, self.log, self.ms = np.eye(3), np.eye(3), None, 0, [], []       # C：輪子里程座標 → 修正後座標（現在用的）；Ct：最新一張掃描算出來的
+        self.C, self.Ct, self.qw, self.n, self.log, self.ms = np.eye(3), np.eye(3), None, 0, [], []; self.hold, self.t_rel = False, 1e9       # C：輪子里程座標 → 修正後座標（現在用的）；Ct：最新一張掃描算出來的
 
     def step(self, q, dt, begin=False, t=None):
         qw = np.asarray(q, float)[:3].copy() if self.base is None else self.base.step(q, dt, begin, t)
         # 往最新修正量靠一小步。以車子所在位置為中心換算，免得一點點角度差在離原點 10 m 的地方變成一大段平移
-        self.qw = qw; W = _T(qw); now = self.C @ W; d = _q(np.linalg.inv(now) @ (self.Ct @ W)) * min(dt / self.TAU, 1.0); now = now @ _T(d); self.C = now @ np.linalg.inv(W); qc = _q(now)
+        hd = self.HOLD and self.hold; self.t_rel = 0.0 if hd else self.t_rel + dt; k_ = 0.0 if hd else min(dt / (self.TAU_REL if self.t_rel < self.T_REL else self.TAU), 1.0)
+        self.qw = qw; W = _T(qw); now = self.C @ W; d = _q(np.linalg.inv(now) @ (self.Ct @ W)) * k_; now = now @ _T(d); self.C = now @ np.linalg.inv(W); qc = _q(now)
         qc[2] = qw[2] + (qc[2] - qw[2] + math.pi) % (2 * math.pi) - math.pi; self.n += 1
         if t is not None and self.n % 5 == 0:
             self.log.append([round(float(t), 3), *[round(float(x), 5) for x in np.asarray(q, float)[:3]], *[round(float(x), 5) for x in qc]])
