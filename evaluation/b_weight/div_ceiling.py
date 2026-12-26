@@ -247,7 +247,7 @@ def one_scene(i, v_g=0.10, peds=False):
     seen, out, use = {}, [], []
     for j, cd in enumerate(K_):                                       # 每個（側、方向）留代價最低的兩個車頭角
         k = (cd['side'], cd['sg'])
-        if seen.get(k, 0) >= 2:
+        if seen.get(k, 0) >= int(os.environ.get('DIV_HEADS', '2')):
             continue
         seen[k] = seen.get(k, 0) + 1; w = time.time(); use.append((j, cd))
         try:
@@ -258,8 +258,8 @@ def one_scene(i, v_g=0.10, peds=False):
         out.append(dict(i=i, rank=j, side=cd['side'], sg=cd['sg'], kh=cd['kh'], cost=round(cd['cost'], 3), L0=round(cd['L0'], 2), L1=round(cd['L1'], 2), sig=round(cd['sig'], 3), base=[round(x, 3) for x in cd['base']], start=cx['start_n'], goal=cx['goal_n'], n_chair=cx['n_chair'], wall=round(time.time() - w, 1), t_sel=round(t1 - t0, 1), **o))
         print(json.dumps(out[-1], ensure_ascii=False), flush=True)
     r0 = next((r for r in out if r.get('t_close')), None)
-    if peds and r0 is not None and r0['rank'] == use[0][0]:           # 有人在現行規則選好的站位上站 4～14 秒（選好之後才走過來，選位時不知道）
-        g = np.random.default_rng(777 + i); Tr = r0['L_pre'] / V_NAV + r0['t_close']; dur = float(g.uniform(4, 14)); w0, w1 = Tr - 3.0, Tr - 3.0 + dur
+    if peds and r0 is not None and r0['rank'] == use[0][0]:           # 有人站到現行規則選好的站位上（選好之後才走過來，選位時不知道）
+        g = np.random.default_rng(777 + i); Tr = r0['L_pre'] / V_NAV + r0['t_close']; dur = float(g.uniform(3, 15)); w0, w1 = Tr - 9.0, Tr + dur   # 人在機器人還有約 9 秒才到時站上去（看得到他），原定閉爪時刻之後再站 dur 秒
         for j, cd in use:
             w = time.time(); a0 = next(r['L_pre'] for r in out if r['rank'] == j and not r.get('ped')) / V_NAV
             try:
