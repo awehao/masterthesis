@@ -78,6 +78,12 @@ JB_WQ = float(os.environ.get('PICK_JB_WQ', '2.0'))
 JB_FADE = float(os.environ.get('PICK_JB_FADE', '0'))                     # 12/26 晚：夾圓柱的姿態引導在抓取線上淡出（1＝剛好在抓取線走完時淡完；0＝原行為，整段不淡）
 AIM_LIM = float(os.environ.get('PICK_AIM_LIM', '0'))                     # 12/26 晚：夾圓柱的瞄準補償在「深度」「左右」兩個方向的上限（m；上下方向仍 20 mm；0＝原行為，三個方向都 20 mm）
 JB_QD = float(os.environ.get('PICK_JB_QD', '0.65'))
+REACH_LEAD = float(os.environ.get('PICK_REACH_LEAD', '0'))             # 12/26 晚：手的目標最多領先車身多遠（m；0＝關＝原行為）。原本車離站位還有 0.45 m，手的目標就已經是圓柱前面那一點 ⇒ 手伸不到，全身一起算時最便宜的辦法是把車身轉過去湊（車頭離導引最多 45°、再轉回來，手臂跟著大動）
+LEAD_V = float(os.environ.get('PICK_LEAD_V', '0.2'))                   #   到站（離站位 FLOW_D1 內）後上限每秒放寬這麼多（m/s）：車子停在站位外一點點時手照樣伸得到
+REF_LAG = float(os.environ.get('PICK_REF_LAG', '0'))                   # 12/26 晚：夾圓柱時底盤參考自己以「車子跟得上的速度」走向導航路徑，領先車子最多這麼多（m；0＝關＝原行為）。原本側向拉近 b0 時參考一下跑到車子前方 0.3–0.5 m，車速上限只有 0.12–0.19 ⇒ 追不上，最佳化就轉車頭去搶速度（車頭離導引最多 45°、再轉回來）
+REF_TLAT = float(os.environ.get('PICK_REF_TLAT', '0.3'))              # 目標點側邊殘留的淡出時間（s）
+REF_KV = float(os.environ.get('PICK_REF_KV', '0.95'))                   #   參考速度＝這個方向上速度框允許的最大值 × 此值（框是車身兩軸各自的上限、輪子也是各管一軸 ⇒ 斜著走可以比較快）
+REF_VTOP = float(os.environ.get('PICK_REF_VTOP', '0.30'))               #   參考速率上限（m/s）：只有側向拉近、要追上時才會超過導航名目 0.26
 JB_D1 = float(os.environ.get('PICK_JB_D1', '0.30'))                    # 關節內插展開：β 在離抓取站位此距離完成（>FLOW_D1 ⇒ 到站前手臂已在預抓點，到站即走抓取線；Howard 11/24「路過夾了就走」）
 FLOW_CLOSE_K = float(os.environ.get('PICK_FLOW_CLOSE_K', '0.6'))       # 照導航夾取：閉爪／確認段底盤限速倍率
 CLOSE_VHOLD = int(os.environ.get('PICK_CLOSE_VHOLD', '0'))            # 12/26 晚（預設關）：夾圓柱從合爪到確認夾住，車速上限固定在合爪那一刻的車速（只准維持或變慢；2＝開）。Isaac 第 666、638 趟：車在站位停住等手，一合爪就 0→0.08 m/s 開走，手臂跟不上（18 mm），圓柱從指尖滑掉
@@ -132,6 +138,59 @@ if BIN:
     import rear_bin as RBIN
     import door_clear_door_fast as _CF_
 
+
+
+def _v_dir(d, yaw, box):
+    """車頭 yaw、往 d 方向走時速度框（車身兩軸各 ≤box）允許的最大速率。"""
+    n = float(np.hypot(*d))
+    if n < 1e-9:
+        return box
+    c, s = math.cos(yaw), math.sin(yaw); x, y = abs(c * d[0] + s * d[1]) / n, abs(-s * d[0] + c * d[1]) / n
+    return min(box / max(x, y), max(REF_VTOP, box))
+
+
+def ref_follow(st, X, q, t, box, dt, lag, push=None):
+    """底盤參考有自己的位置：每拍以 ≤REF_KV·v_dir 走向導航視窗，追上之後就是原視窗；離車子 q 超過 lag ⇒ 拉回 lag。偏航不動。
+    追哪一點＝攔截：視窗裡最早「來得及走到」的那一點，都來不及就追視窗尾端（只追第一點會繞外側：種子 10 被帶到茶几角、停 1 秒）。
+    push(p)＝把點推離家具的函式：每一步走完都推、方向改成沿外緣、步長補滿。
+    st＝上一拍的狀態（dict t、p）或 None。回 (視窗, 新狀態, 原視窗第一點離車子多遠)。"""
+    P_ = np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in X]); p = np.asarray(q, float)[:2]; yw = float(q[2]); N = len(P_) - 1
+    cy, sy = math.cos(yw), math.sin(yw); top = max(REF_VTOP, box)
+
+    def tgt(c, k, h):                                                 # 從 c 出發、現在是視窗第 k 拍（再 h 秒後落在第 k 拍）：最早來得及的點
+        D = P_[k:] - c; n = np.hypot(D[:, 0], D[:, 1]); m = np.maximum(np.abs(cy * D[:, 0] + sy * D[:, 1]), np.abs(-sy * D[:, 0] + cy * D[:, 1]))   # 車身座標較大的一軸
+        need = np.maximum(m / max(REF_KV * box, 1e-6), n / max(REF_KV * top, 1e-6)); ok = np.nonzero(need <= h + dt * np.arange(len(D)) + 1e-9)[0]
+        return P_[k + int(ok[0])] if len(ok) else P_[N]
+
+    def go(c, k, h):
+        g = tgt(c, k, h); d = g - c; m = float(np.hypot(*d))
+        if m <= 1e-9:
+            return g.copy()
+        L = REF_KV * _v_dir(d, yw, box) * h; n = c + d * min(1.0, L / m)
+        if push is None:
+            return n
+        n1 = push(n); d1 = n1 - c; m1 = float(np.hypot(*d1))
+        if m1 > 1e-9 and float(np.hypot(*(n1 - n))) > 1e-6:            # 被家具推開 ⇒ 沿外緣走：方向用推開後的、步長補滿（最多放大 3 倍：幾乎正對外緣時不左右抖）
+            n1 = push(c + d1 * min(min(REF_KV * _v_dir(d1, yw, box) * h, max(m, m1)) / m1, 3.0)) if m1 < L else c + d1 * (L / m1)
+        return n1
+    if st is not None and abs(t - st['t']) < 1e-9:
+        c = st['p'].copy()                                            # 同一拍重複求解
+    else:
+        if st is not None and t - st['t'] <= 0.3:
+            h0 = t - st['t']; e = st['p'] - p; d0 = tgt(p, 0, h0) - p; n0 = float(np.hypot(*d0))   # 車子被家具推著往別的方向走時，上一拍的點會落在車子後面、側邊 ⇒ 變成在煞車 ⇒ 後面的部分丟掉、側邊的在 REF_TLAT 秒內消掉
+            if n0 > 1e-6:
+                a = float(e @ d0) / n0; e = max(a, 0.0) * d0 / n0 + (e - a * d0 / n0) * math.exp(-h0 / REF_TLAT)
+            c = go(p + e, 0, h0)
+        else:                                                         # 剛開始：從車子現在的位置出發，本來就在 lag 內就直接用原視窗
+            e0 = P_[0] - p; n0 = float(np.hypot(*e0)); c = P_[0].copy() if n0 <= lag else p + e0 * (lag / n0)
+        e = c - p; n = float(np.hypot(*e))
+        if n > lag:
+            c = p + e * (lag / n)
+    st = dict(t=t, p=c.copy()); h_ = lambda T: math.atan2(float(T[1, 0]), float(T[0, 0]))   # noqa: E731
+    out = [XO.from_xytheta(float(c[0]), float(c[1]), h_(X[0]))]
+    for k in range(1, len(X)):
+        c = go(c, k, dt); out.append(XO.from_xytheta(float(c[0]), float(c[1]), h_(X[k])))
+    return out, st, float(np.hypot(*(P_[0] - p)))
 
 
 def xi_from_X(X, dt):
@@ -213,6 +272,29 @@ def _line_clear(p, b):
     for c, R, hs in _LINE_BOX:
         v_ = np.maximum(np.abs((np.c_[Q_, np.full(n_, c[2])] - c) @ R)[:, :2] - hs[:2], 0.0); h_ = np.hypot(v_[:, 0], v_[:, 1]); d_ = float(h_.min()); dm_ = min(dm_, d_); m_ = min(m_, d_ - min(REACH_CLEAR, float(h_[-1]) - 0.02))
     return m_, dm_
+
+
+_FURN_ARR = None
+
+
+def _furn_push(p, bg=None):
+    """_furn_ref 的單點版（同一份外框、同一門檻、站位附近不推），一次算完所有外框。"""
+    global _FURN_ARR
+    if _FURN_ARR is None:
+        if _FURN_BOX is None:
+            _furn_ref([], None)
+        _FURN_ARR = (np.array([c for c, _, _ in _FURN_BOX]).reshape(-1, 3), np.array([R for _, R, _ in _FURN_BOX]).reshape(-1, 3, 3), np.array([h for _, _, h in _FURN_BOX]).reshape(-1, 3))
+    C, R, H = _FURN_ARR; p = np.array(p, float)
+    if not len(C) or (bg is not None and math.hypot(p[0] - bg[0], p[1] - bg[1]) < FURN_NEAR_GOAL):
+        return p
+    for _ in range(3):
+        d3 = np.zeros((len(C), 3)); d3[:, 0], d3[:, 1] = p[0] - C[:, 0], p[1] - C[:, 1]
+        W = C[:, :2] + np.einsum('bij,bj->bi', R, np.clip(np.einsum('bji,bj->bi', R, d3), -H, H))[:, :2]; d = np.hypot(p[0] - W[:, 0], p[1] - W[:, 1])
+        d[d <= 1e-6] = 9.0; j = int(np.argmin(d))
+        if d[j] >= FURN_REF_D:
+            break
+        p = W[j] + (p - W[j]) / d[j] * FURN_REF_D
+    return p
 
 
 def _furn_ref(X, bg=None):
@@ -418,7 +500,8 @@ class TablePickCtrl(P.DoorPassCtrl):
             q_ref = self._jq0 + min(max(beta, 0.0), 1.0) * (self._jqg - self._jq0)
             if isinstance(getattr(self, '_jq_refs', None), list):
                 self._jq_refs.append(q_ref)
-            if beta >= 1.0 - 1e-12:
+            ld_ = self._lead(t_abs)
+            if beta >= 1.0 - 1e-12 and ld_ is None:
                 return Tl
             Tj = K.fk(np.r_[float(Xk[0]), float(Xk[1]), float(Xk[2]), q_ref], 'link_tcp')
             gam = XE.minjerk(min(max((beta - JB_G0) / max(1.0 - JB_G0, 1e-6), 0.0), 1.0))[0]
@@ -426,6 +509,10 @@ class TablePickCtrl(P.DoorPassCtrl):
                 return Tj
             T = np.eye(4)
             T[:3, 3] = (1 - gam) * Tj[:3, 3] + gam * Tl[:3, 3]
+            if ld_ is not None:                                         # 領先量超過上限的部分收掉（一半以內完全照原本，之後平順趨近上限）
+                dp_ = T[:3, 3] - Tj[:3, 3]; n_ = float(np.linalg.norm(dp_)); a_ = 0.5 * ld_
+                if n_ > a_:
+                    T[:3, 3] = Tj[:3, 3] + dp_ * ((a_ + (ld_ - a_) * (1.0 - math.exp(-(n_ - a_) / (ld_ - a_)))) / n_)
             T[:3, :3] = Tj[:3, :3] @ _exp_R(gam * _log_R(Tj[:3, :3].T @ Tl[:3, :3]))
             return T
         if beta >= 1.0 - 1e-12:
@@ -437,6 +524,13 @@ class TablePickCtrl(P.DoorPassCtrl):
         T[:3, 3] = (1 - beta) * Tb[:3, 3] + beta * Tl[:3, 3]
         T[:3, :3] = Tb[:3, :3] @ _exp_R(beta * _log_R(Tb[:3, :3].T @ Tl[:3, :3]))
         return T
+
+    def _lead(self, t_abs):
+        """手的目標最多領先車身多遠（m）；None＝不限（關、不是照導航夾圓柱、已開始往前滑）。"""
+        if REACH_LEAD <= 0.0 or type(self) is not TablePickCtrl or not getattr(self, 'flow', None) or getattr(self, '_t_line0', None) is not None:
+            return None
+        ta_ = getattr(self, '_t_arr', None)
+        return REACH_LEAD + (0.0 if ta_ is None else LEAD_V * max(float(t_abs) - float(ta_), 0.0))
 
     def _motm_t_arm(self, q):
         """手臂展開到抓取解所需時間：最大關節位移 ÷ 0.6 rad/s（最小急動峰速 1.875×）＋0.5 s，至少 t_arm（展開與底盤移動重疊、不停車）。"""
@@ -886,17 +980,28 @@ class TablePickCtrl(P.DoorPassCtrl):
             xi = xi_from_X(X, DT)
             if mx_ > 0.02 and self.t - getattr(self, '_pull_ev_t', -9.0) > 1.0:
                 self._pull_ev_t = self.t; self._ev('flow_pull', phase=self.phase, shift_m=round(mx_, 3))
+        lag_ = REF_LAG > 0.0 and self.flow and src == 'nav' and type(self) is TablePickCtrl and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY')
+        if lag_:
+            vl_ = self._ref_vcap(qp, X)
+            X, self._rf_st, ahead_ = ref_follow(getattr(self, '_rf_st', None), list(X), qp, float(self.t), P.CAP_TOP if vl_ is None else vl_, DT, REF_LAG,
+                                               push=(lambda p_, b_=getattr(self, '_bg', None): _furn_push(p_, b_)) if FURN_CBF_PAD is not None else None)
+            xi = xi_from_X(X, DT)
+            if ahead_ > 0.10 and self.t - getattr(self, '_lag_ev_t', -9.0) > 1.0:
+                self._lag_ev_t = self.t; self._ev('ref_lag', phase=self.phase, ahead_m=round(ahead_, 3))
         if P.REF_VCAP and src in ('nav', 'base_goal'):                   # 參考先時間縮放到限速內（不讓兩軸速度框同時貼滿 ⇒ 斜走、左右翻）；框照舊當上限
             vr_ = self._ref_vcap(qp, X)
             X, bp_ = P.ref_bumpless(self, qp, X, DT) if (src == 'nav' and self.phase in ('RETURN', 'BIN_STOW')) else (X, False)   # 12/25 路徑重規劃左右跳動平順接上（預設關）
+            yrs0_ = P.YREF_RESET
+            if lag_:
+                P.YREF_RESET = 9.0                                    # 這一段車頭本來就會依距離離開鎖定角度（最多 70°）⇒ 不能因為「離實際車頭太遠」重設（重設當拍導引跳 20°）
             db0_, yg_ = P.YREF_DB, getattr(self, '_turn_yaw', None)   # 12/26 原地轉向（face_xy）：參考視窗每拍都從目前車頭重畫 ⇒ 偏航平順的遲滯帶（4.6°）把它當成小擺動、車轉 0.3° 就停 ⇒ 這一段目標直接用最終車頭、不用遲滯
             if yg_ is not None and src == 'base_goal' and self.phase == 'RETURN' and P.YREF_WN > 0.0:
                 X = [XO.from_xytheta(float(Xk[0, 2]), float(Xk[1, 2]), float(qp[2]) + (yg_ - float(qp[2]) + math.pi) % (2 * math.pi) - math.pi) for Xk in X]
                 P.YREF_DB = 0.0
             try:
-                X, sc_ = P.ref_speed_cap(list(X), None if vr_ is None else P.REF_VCAP_K * vr_, DT, P.REF_WCAP, yaw0=P.yaw_ref_state(self, qp, X, P.REF_WCAP, DT))
+                X, sc_ = P.ref_speed_cap(list(X), None if (vr_ is None or lag_) else P.REF_VCAP_K * vr_, DT, P.REF_WCAP, yaw0=P.yaw_ref_state(self, qp, X, P.REF_WCAP, DT))
             finally:
-                P.YREF_DB = db0_
+                P.YREF_DB, P.YREF_RESET = db0_, yrs0_
             if sc_ or bp_:
                 xi = xi_from_X(X, DT)
         if self.flow and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY') and src in ('nav', 'base_goal'):   # 照導航移動中夾取：位置照導航；離抓取點 r_turn 內偏航依距離轉到抓取朝向（要夾時才轉），夾到抬起後交回路徑朝向

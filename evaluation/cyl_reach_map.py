@@ -403,6 +403,7 @@ def _path_ik(T, b0, e, ss, q0):
     return sig, env, bc, qs
 
 
+SEL_ENV = float(os.environ.get('PICK_SEL_ENV', '0'))                 # 12/26 晚：手爪正放那組離桌面不到此值（m）⇒ 也算翻面那組，挑離得遠的；0＝關＝原行為（正放只要過 5 mm 門檻就用）。Isaac 第 691 趟：正放只有手臂反過來的解、離桌面 20 mm（翻面 61 mm）⇒ 伸手時擦邊 4.8 mm 中止
 SEL_BNB = os.environ.get('PICK_SEL_BNB', '1') == '1'                # 11/24 Howard「為什麼過頭再急轉」：逐一 IK 9.4 s（RTF 0.8 下佔 8.9 s 模擬，結果出來只剩 0.74 m）⇒ 先算與手臂解無關的可行性＋代價下界、依下界排序，下界 ≥ 目前最佳即停（結果與逐一搜尋相同）
 
 
@@ -471,19 +472,30 @@ def select_motm(c_xy, b_now, v_g, goal_next=None, w_dist=1.0, w_sig=0.02, w_dir=
     for lb, ix, side, d, lat, a, b, e, th in jobs:
         if best is not None and lb >= best['cost']:
             break                                                     # 其餘下界都不小於目前最佳（σ 項 >0 ⇒ 實際代價嚴格大於下界）
-        for fl in (False, True):
-            Tg = grasp_T(c, a, fl)
-            g = ik(Tg, b)
-            if g is None:
-                continue
-            Tp = Tg.copy(); Tp[:3, 3] -= PRE * np.r_[a, 0.0]
-            gp = ik(Tp, b)
-            if gp is None or not clear_ok(b, gp[0])[0]:
-                continue
-            fwd = _path_ik(Tg, b, e, [x for x in ss if x >= 0.0], g[0])
-            bwd = _path_ik(Tg, b, e, [x for x in ss[::-1] if x <= 0.0], g[0])
-            if fwd is None or bwd is None:
-                continue
+        near_ = None                                                  # 正放那組離桌面太近時先留著（SEL_ENV）
+        for fl in (False, True, None):
+            if fl is None:
+                if near_ is None:
+                    break
+                fl, Tg, g, fwd, bwd = near_                           # 翻面不可行 ⇒ 還是用正放那組
+            else:
+                Tg = grasp_T(c, a, fl)
+                g = ik(Tg, b)
+                if g is None:
+                    continue
+                Tp = Tg.copy(); Tp[:3, 3] -= PRE * np.r_[a, 0.0]
+                gp = ik(Tp, b)
+                if gp is None or not clear_ok(b, gp[0])[0]:
+                    continue
+                fwd = _path_ik(Tg, b, e, [x for x in ss if x >= 0.0], g[0])
+                bwd = _path_ik(Tg, b, e, [x for x in ss[::-1] if x <= 0.0], g[0])
+                if fwd is None or bwd is None:
+                    continue
+                if SEL_ENV > 0.0 and not fl and min(fwd[1], bwd[1]) < SEL_ENV:
+                    near_ = (fl, Tg, g, fwd, bwd)
+                    continue
+                if near_ is not None and min(fwd[1], bwd[1]) <= min(near_[3][1], near_[4][1]):
+                    fl, Tg, g, fwd, bwd = near_                       # 翻面沒有比較遠 ⇒ 用正放
             s_start = MOTM_S0 - 0.40 - float(v_g) * MOTM_T_ARM        # 路線起點（導航目標）：進線加速 0.40 m＋手臂展開時間內的行程
             b_start = np.array([b[0] + s_start * e[0], b[1] + s_start * e[1], th])
             if not base_free(b_start):

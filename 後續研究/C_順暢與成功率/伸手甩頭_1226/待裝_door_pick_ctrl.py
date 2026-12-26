@@ -149,32 +149,47 @@ def _v_dir(d, yaw, box):
     return min(box / max(x, y), max(REF_VTOP, box))
 
 
-def ref_follow(st, X, q, t, box, dt, lag):
-    """底盤參考有自己的位置：每拍以 ≤REF_KV·v_dir 走向導航視窗的同一拍，追上之後就是原視窗；離車子 q 超過 lag ⇒ 拉回 lag。偏航不動。
+def ref_follow(st, X, q, t, box, dt, lag, push=None):
+    """底盤參考有自己的位置：每拍以 ≤REF_KV·v_dir 走向導航視窗，追上之後就是原視窗；離車子 q 超過 lag ⇒ 拉回 lag。偏航不動。
+    追哪一點＝攔截：視窗裡最早「來得及走到」的那一點，都來不及就追視窗尾端（只追第一點會繞外側：種子 10 被帶到茶几角、停 1 秒）。
+    push(p)＝把點推離家具的函式：每一步走完都推、方向改成沿外緣、步長補滿。
     st＝上一拍的狀態（dict t、p）或 None。回 (視窗, 新狀態, 原視窗第一點離車子多遠)。"""
-    P_ = np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in X]); p = np.asarray(q, float)[:2]; yw = float(q[2])
+    P_ = np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in X]); p = np.asarray(q, float)[:2]; yw = float(q[2]); N = len(P_) - 1
+    cy, sy = math.cos(yw), math.sin(yw); top = max(REF_VTOP, box)
 
-    def go(c, tgt, h):
-        d = tgt - c; m = float(np.hypot(*d)); return tgt.copy() if m <= 1e-9 else c + d * min(1.0, REF_KV * _v_dir(d, yw, box) * h / m)
+    def tgt(c, k, h):                                                 # 從 c 出發、現在是視窗第 k 拍（再 h 秒後落在第 k 拍）：最早來得及的點
+        D = P_[k:] - c; n = np.hypot(D[:, 0], D[:, 1]); m = np.maximum(np.abs(cy * D[:, 0] + sy * D[:, 1]), np.abs(-sy * D[:, 0] + cy * D[:, 1]))   # 車身座標較大的一軸
+        need = np.maximum(m / max(REF_KV * box, 1e-6), n / max(REF_KV * top, 1e-6)); ok = np.nonzero(need <= h + dt * np.arange(len(D)) + 1e-9)[0]
+        return P_[k + int(ok[0])] if len(ok) else P_[N]
+
+    def go(c, k, h):
+        g = tgt(c, k, h); d = g - c; m = float(np.hypot(*d))
+        if m <= 1e-9:
+            return g.copy()
+        L = REF_KV * _v_dir(d, yw, box) * h; n = c + d * min(1.0, L / m)
+        if push is None:
+            return n
+        n1 = push(n); d1 = n1 - c; m1 = float(np.hypot(*d1))
+        if m1 > 1e-9 and float(np.hypot(*(n1 - n))) > 1e-6:            # 被家具推開 ⇒ 沿外緣走：方向用推開後的、步長補滿（最多放大 3 倍：幾乎正對外緣時不左右抖）
+            n1 = push(c + d1 * min(min(REF_KV * _v_dir(d1, yw, box) * h, max(m, m1)) / m1, 3.0)) if m1 < L else c + d1 * (L / m1)
+        return n1
     if st is not None and abs(t - st['t']) < 1e-9:
         c = st['p'].copy()                                            # 同一拍重複求解
     else:
         if st is not None and t - st['t'] <= 0.3:
-            e = st['p'] - p; d0 = P_[0] - p; n0 = float(np.hypot(*d0))   # 車子被家具推著往別的方向走時，上一拍的點會落在車子後面、側邊 ⇒ 變成在煞車（種子 10 停 1 秒）⇒ 後面的部分丟掉、側邊的在 REF_TLAT 內淡出
+            h0 = t - st['t']; e = st['p'] - p; d0 = tgt(p, 0, h0) - p; n0 = float(np.hypot(*d0))   # 車子被家具推著往別的方向走時，上一拍的點會落在車子後面、側邊 ⇒ 變成在煞車 ⇒ 後面的部分丟掉、側邊的在 REF_TLAT 秒內消掉
             if n0 > 1e-6:
-                a = float(e @ d0) / n0; e = max(a, 0.0) * d0 / n0 + (e - a * d0 / n0) * math.exp(-(t - st['t']) / REF_TLAT)
-            c = go(p + e, P_[0], t - st['t'])
-        else:
-            c = p + 0.0
-        if st is None or t - st['t'] > 0.3:                             # 剛開始：從車子現在的位置出發，本來就在 lag 內就直接用原視窗
-            e0 = P_[0] - p; c = P_[0].copy() if float(np.hypot(*e0)) <= lag else p + e0 * (lag / float(np.hypot(*e0)))
+                a = float(e @ d0) / n0; e = max(a, 0.0) * d0 / n0 + (e - a * d0 / n0) * math.exp(-h0 / REF_TLAT)
+            c = go(p + e, 0, h0)
+        else:                                                         # 剛開始：從車子現在的位置出發，本來就在 lag 內就直接用原視窗
+            e0 = P_[0] - p; n0 = float(np.hypot(*e0)); c = P_[0].copy() if n0 <= lag else p + e0 * (lag / n0)
         e = c - p; n = float(np.hypot(*e))
         if n > lag:
             c = p + e * (lag / n)
     st = dict(t=t, p=c.copy()); h_ = lambda T: math.atan2(float(T[1, 0]), float(T[0, 0]))   # noqa: E731
     out = [XO.from_xytheta(float(c[0]), float(c[1]), h_(X[0]))]
     for k in range(1, len(X)):
-        c = go(c, P_[k], dt); out.append(XO.from_xytheta(float(c[0]), float(c[1]), h_(X[k])))
+        c = go(c, k, dt); out.append(XO.from_xytheta(float(c[0]), float(c[1]), h_(X[k])))
     return out, st, float(np.hypot(*(P_[0] - p)))
 
 
@@ -257,6 +272,29 @@ def _line_clear(p, b):
     for c, R, hs in _LINE_BOX:
         v_ = np.maximum(np.abs((np.c_[Q_, np.full(n_, c[2])] - c) @ R)[:, :2] - hs[:2], 0.0); h_ = np.hypot(v_[:, 0], v_[:, 1]); d_ = float(h_.min()); dm_ = min(dm_, d_); m_ = min(m_, d_ - min(REACH_CLEAR, float(h_[-1]) - 0.02))
     return m_, dm_
+
+
+_FURN_ARR = None
+
+
+def _furn_push(p, bg=None):
+    """_furn_ref 的單點版（同一份外框、同一門檻、站位附近不推），一次算完所有外框。"""
+    global _FURN_ARR
+    if _FURN_ARR is None:
+        if _FURN_BOX is None:
+            _furn_ref([], None)
+        _FURN_ARR = (np.array([c for c, _, _ in _FURN_BOX]).reshape(-1, 3), np.array([R for _, R, _ in _FURN_BOX]).reshape(-1, 3, 3), np.array([h for _, _, h in _FURN_BOX]).reshape(-1, 3))
+    C, R, H = _FURN_ARR; p = np.array(p, float)
+    if not len(C) or (bg is not None and math.hypot(p[0] - bg[0], p[1] - bg[1]) < FURN_NEAR_GOAL):
+        return p
+    for _ in range(3):
+        d3 = np.zeros((len(C), 3)); d3[:, 0], d3[:, 1] = p[0] - C[:, 0], p[1] - C[:, 1]
+        W = C[:, :2] + np.einsum('bij,bj->bi', R, np.clip(np.einsum('bji,bj->bi', R, d3), -H, H))[:, :2]; d = np.hypot(p[0] - W[:, 0], p[1] - W[:, 1])
+        d[d <= 1e-6] = 9.0; j = int(np.argmin(d))
+        if d[j] >= FURN_REF_D:
+            break
+        p = W[j] + (p - W[j]) / d[j] * FURN_REF_D
+    return p
 
 
 def _furn_ref(X, bg=None):
@@ -945,7 +983,8 @@ class TablePickCtrl(P.DoorPassCtrl):
         lag_ = REF_LAG > 0.0 and self.flow and src == 'nav' and type(self) is TablePickCtrl and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY')
         if lag_:
             vl_ = self._ref_vcap(qp, X)
-            X, self._rf_st, ahead_ = ref_follow(getattr(self, '_rf_st', None), list(X), qp, float(self.t), P.CAP_TOP if vl_ is None else vl_, DT, REF_LAG)
+            X, self._rf_st, ahead_ = ref_follow(getattr(self, '_rf_st', None), list(X), qp, float(self.t), P.CAP_TOP if vl_ is None else vl_, DT, REF_LAG,
+                                               push=(lambda p_, b_=getattr(self, '_bg', None): _furn_push(p_, b_)) if FURN_CBF_PAD is not None else None)
             xi = xi_from_X(X, DT)
             if ahead_ > 0.10 and self.t - getattr(self, '_lag_ev_t', -9.0) > 1.0:
                 self._lag_ev_t = self.t; self._ev('ref_lag', phase=self.phase, ahead_m=round(ahead_, 3))

@@ -116,6 +116,7 @@ XBIAS_T0, XBIAS_RAMP = float(os.environ.get('STUB_ARM_XBIAS_T0', '14.0')), float
 
 CYL_DEEP = max(float(os.environ.get('PICK_CYL_DEPTH', '0') or 0) - 0.004, 0.0)   # 比原本（指尖過圓柱軸 4 mm）多伸的量
 LEAF_Z = os.environ.get('STUB_LEAF_Z', '0') == '1'                     # 門扇看不看得到用多個高度判（1＝接近 Isaac 的偵測；0＝原行為）
+LEAF_NEAR = float(os.environ.get('STUB_LEAF_NEAR', '0.4'))             # 多近以內就看不到門扇（m；0.4＝原行為；手腕相機的最近深度約 0.28 m，原廠模擬的偵測用 0.05 m 以上的點 ⇒ 0.4 太嚴，lg_B3 停在門扇前 0.3 m 被當成看不到）
 LEAF_FAR = float(os.environ.get('STUB_LEAF_FAR', '3.0'))                # 測試用：多遠以內才看得到門扇（m；3.0＝原行為）
 LEAF_PX = float(os.environ.get('STUB_LEAF_PX', '5'))                     # 測試用：門扇兩點要離影像左右邊多少像素才算看到（160 ⇒ 車頭差 4° 以上就看不到；5＝原行為）
 
@@ -401,14 +402,14 @@ class Stub(Node):
         u_ = np.array([math.cos(-self.phi), math.sin(-self.phi)])
         if LEAF_Z:                                                    # 12/26：實際偵測用高度 0.3–1.8 m 的點 ⇒ 兩個位置各只要有一個高度落在畫面裡（原：一定要看到 1.0 m 高 ⇒ 靠近門時一律看不到）
             for rr in (0.35, 0.75):
-                pc = np.array([(Ti @ np.r_[rr * u_[0], rr * u_[1], z_, 1.0])[:3] for z_ in (0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6)]); pc = pc[(pc[:, 2] >= 0.4) & (pc[:, 2] <= LEAF_FAR)]
+                pc = np.array([(Ti @ np.r_[rr * u_[0], rr * u_[1], z_, 1.0])[:3] for z_ in (0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6)]); pc = pc[(pc[:, 2] >= LEAF_NEAR) & (pc[:, 2] <= LEAF_FAR)]
                 uv = (Kc @ (pc / pc[:, 2:]).T).T if len(pc) else np.zeros((0, 3))
                 if not ((uv[:, 0] > LEAF_PX) & (uv[:, 0] < 640 - LEAF_PX) & (uv[:, 1] > 5) & (uv[:, 1] < 475)).any():
                     ok = False; break
         else:
             for rr in (0.35, 0.75):
                 pc = (Ti @ np.r_[rr * u_[0], rr * u_[1], 1.0, 1.0])[:3]
-                if pc[2] < 0.4 or pc[2] > LEAF_FAR:
+                if pc[2] < LEAF_NEAR or pc[2] > LEAF_FAR:
                     ok = False; break
                 uu, vv = (Kc @ (pc / pc[2]))[:2]
                 if not (LEAF_PX < uu < 640 - LEAF_PX and 5 < vv < 475):

@@ -105,6 +105,7 @@ APP_SYNC_TRIG = float(os.environ.get('B_APP_SYNC_TRIG', '1.0'))      # 對齊版
 APP_SYNC_A = float(os.environ.get('B_APP_SYNC_A', '0.15'))            # 估到位時刻用的減速度（＝控制器 D2_BG_A）
 APP_SYNC_SETTLE = float(os.environ.get('B_APP_SYNC_SETTLE', '0.3'))   # TCP 到抓取線底後的保持（原 1.0）
 APP_SYNC_LINE = float(os.environ.get('B_APP_SYNC_LINE', '1.5'))       # 抓取線時長（原 T−2.5 到 T−1.0 ＝ 1.5 s）
+APP_REL = os.environ.get('D2_APP_REL', '0') == '1'                      # 12/26 深夜 開門停位綁在把手的最新量測上：規劃停位後到開始伸手的幾秒內定位可能修正幾公分 ⇒ 原本停位（地圖座標）跟著偏、手臂伸到接近奇異 ⇒ 開門第一段被拒（lg_B2 停位離門 0.511 m，可行範圍 0.43–0.51）；預設關
 APP_SYNC_HIST = os.environ.get('B_APP_SYNC_HIST', '0') == '1'          # 12/26 車速紀錄從接手就開始記：原本認到把手後才記，晚認到（離目標 0.4–0.5 m）時紀錄是空的 ⇒ 車速被當成 0.05（實際 0.27）、伸手排成 9–10 s、插入時殼體離把手太近而停（替身 sm_C15Z_s1、lb_off_s1；Isaac 236 同樣算錯但沒出事）
 APP_TRIG = float(os.environ.get('B_APP_TRIG', '0.6'))          # 單一控制器：有效估計且離導航目標 ≤ 此距離 ⇒ 接近開始（加入 TCP 任務）
 FUSE_HO = os.environ.get('B_FUSE_HO', '1') == '1'            # 交權參考＝全部有效影格閘門內融合（c13／c22：最早 3 格估計沿接近軸誤差 2 mm 吃掉外殼—橫桿餘裕）
@@ -2002,6 +2003,7 @@ def main():
                         if tag2 == 'adopt':
                             self.plan = dict(pay['plan'], yaw=pay['yaw'], d=pay['d'], n=pay['n'], a_dec=0.2, v_tr=0.10); self.region = pay['region']; self.plan_ver += 1
                             self.h_xy = np.asarray(pay['T_Hm'], float)[:2, 3]; self.T_ref = np.asarray(rq['T_mo'], float)
+                            self.plan_H_od = np.asarray(rq['T_est'], float)         # 規劃所用的把手位姿（里程座標）
                             if rq.get('src') == 'estimate':
                                 self.ref = dict(T_m=np.asarray(pay['T_Hm'], float), T_od=np.asarray(rq['T_est'], float), t_obs=getattr(self, 'T_est_tobs', None), ver=1, src='region_estimate'); self.ref_ver = 1
                                 self.ref_cand = None
@@ -2074,6 +2076,14 @@ def main():
                             self.event('app_sync', v0=round(v0_s_, 3), t_arr=round(t_arr_, 2), T=round(Tapp, 2), dist=round(dist_, 3))
                         gb_ = self.grasp_xy if (DOOR_LINE and getattr(self, 'grasp_xy', None) is not None) else self.goal_xy
                         Tg_od = np.linalg.inv(_T3(T_mo)) @ _T3([gb_[0], gb_[1], self.prior['yaw']])
+                        if APP_REL and dl_ is None and getattr(self, 'plan_H_od', None) is not None:   # 規劃時的「停位相對把手」搬到把手最新量測上（平面位移＋偏航）
+                            B0_ = np.linalg.inv(_T3(self.T_ref)) @ _T3([gb_[0], gb_[1], self.prior['yaw']]); H0_ = self.plan_H_od
+                            dR0_ = T_send[:3, :3] @ H0_[:3, :3].T; dw_ = math.atan2(dR0_[1, 0] - dR0_[0, 1], dR0_[0, 0] + dR0_[1, 1])
+                            rb_ = B0_[:2, 3] - H0_[:2, 3]; cw_, sw_ = math.cos(dw_), math.sin(dw_)
+                            Tn_ = _T3([T_send[0, 3] + cw_ * rb_[0] - sw_ * rb_[1], T_send[1, 3] + sw_ * rb_[0] + cw_ * rb_[1], math.atan2(B0_[1, 0], B0_[0, 0]) + dw_])
+                            self.event('app_base_rel', shift_mm=[round(float(v_) * 1e3, 1) for v_ in (Tn_[:2, 3] - Tg_od[:2, 3])], dyaw_deg=round(math.degrees(dw_), 2), old=[round(float(v_), 4) for v_ in Tg_od[:2, 3]], new=[round(float(v_), 4) for v_ in Tn_[:2, 3]],
+                                       handle_mm=[round(float(v_) * 1e3, 1) for v_ in (T_send[:2, 3] - H0_[:2, 3])])
+                            Tg_od = Tn_
                         if dl_ is not None:
                             e_od_ = np.linalg.inv(_T3(T_mo))[:2, :2] @ np.array(self.plan['d'], float)
                             app['line'] = dict(b0=[float(Tg_od[0, 3]), float(Tg_od[1, 3]), math.atan2(Tg_od[1, 0], Tg_od[0, 0])], e=[float(e_od_[0]), float(e_od_[1])], v_g=DOOR_LINE_V,
