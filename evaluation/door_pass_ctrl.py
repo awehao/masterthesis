@@ -646,9 +646,13 @@ class DoorPassCtrl:
             st['drawer'] = dict(q_open=float(ds.Q_OPEN[0]), pose=tuple(float(x) for x in ds.POSE))
         return st
 
+    def _sweep_X(self, Qs):
+        """停止掃掠的取樣點（底盤 3＋手臂 6＋門角）；取物控制器推抽屜時另加一欄抽屜開度。"""
+        return np.array([np.r_[qs, self.phi_now] for qs in Qs])
+
     def _sweep_pooled(self, Qs):
         """即時化（11/20）：取樣點分給共用計算池（同一淨空函式，附幾何狀態快照）；依原順序找第一個違反、clear_min 只累計到該點（同逐點版）。失效回 None（呼叫端改逐點算）。"""
-        X = np.array([np.r_[qs, self.phi_now] for qs in Qs])
+        X = self._sweep_X(Qs)
         fq = W.FINGER_Q
         try:
             h = self._pool.submit(self.T_WH0, fq, W.PHI0, X, state=self._pool_state())

@@ -49,6 +49,8 @@ def analyze(N):
     seq = [('門前', 'takeover', 'bind'), ('開門穿門到茶几放盒', 'bind', 'cyl_binned'), ('抽屜取筆放盒', 'cyl_binned', 'pen_binned'),
            ('關抽屜', 'pen_binned', 'dr_closed'), ('回程關門', 'dr_closed', 'door_closed'), ('回起點', 'door_closed', 'end')]
     segs = {}
+    if marks['pen_binned'] is not None and marks['dr_closed'] is not None and marks['dr_closed'] < marks['pen_binned']:   # 12/26 夾著筆就把抽屜推好（DR_PUSH_CLOSE）：筆後來才邊走邊放盒 ⇒ 取筆段算到抽屜關好、關抽屜段＝0
+        marks['pen_binned'] = marks['dr_closed']; out['pushed'] = True
     for name, a, b in seq:
         if marks.get(a) is not None and marks.get(b) is not None:
             segs[name] = round(marks[b] - marks[a], 1)

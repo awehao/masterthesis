@@ -29,6 +29,7 @@ PHI_TOL = math.radians(float(os.environ.get('DC_PHI_TOL_DEG', '1.0')))
 CL_R_TOL = float(os.environ.get('DC_CL_R_TOL', '0.008'))             # 共轉停止軌跡閉鏈半徑容差（m）
 T_SWING_MIN = float(os.environ.get('DC_T_SWING_MIN', '3.0'))          # 共轉時長下限（s）；實際時長在綁定瞬間依輪速／輪加速度上限算（Howard 11/20：不寫死 14 s）
 SWING_V_FRAC, SWING_A_FRAC = float(os.environ.get('DC_SWING_V_FRAC', '0.8')), float(os.environ.get('DC_SWING_A_FRAC', '0.3'))   # 留給追蹤與停止軌跡的餘裕
+SWING_RAMP = float(os.environ.get('DC_SWING_RAMP', '0'))               # 12/26 晚（預設 0＝原最小急動）：>0 ⇒ 門角速度平順升這麼多秒 → 等速 → 平順降；輪速上限不變，時間少約 4 s（最小急動的平均速度只有峰值的 53 %）
 UNF_QD = float(os.environ.get('DC_UNF_QD', '0.6'))
 TURN_FIRST = float(os.environ.get('DC_TURN_FIRST', '0'))             # 12/25 夜（a12_C12_s1）：到關門站位時車頭離該有的朝向差超過這個角度（rad）⇒ 手臂先收著，底盤照原本的到站收斂把位置和車頭帶到位；差到這個角度內才展開，
                                                                       #   而且先展開到把手前 d_line（同嚴格停車的預抓構型，按關門站位算）再沿接近軸進去（原：邊轉 98° 邊伸手 ⇒ 手離環境 4 mm 中止；離線重現：只先轉正、仍直接展開到抓握構型，5 種起點有 2 種擦到）。0＝關
@@ -116,9 +117,19 @@ class DoorCloseCtrl(PK.TablePickCtrl):
         w_u = float(np.abs(np.asarray(LIM.WM) @ tw).max())
         om_max, al_max = SWING_V_FRAC * float(LIM.W_LIM) / w_u, SWING_A_FRAC * float(LIM.WA_LIM) / w_u
         d = abs(float(dphi))
+        self._sw = None
+        if SWING_RAMP > 0.0:
+            Tr = max(SWING_RAMP, 1.875 * om_max / al_max); V = min(om_max, d / Tr)   # 升速段峰值角加速度＝1.875V/Tr ≤ al_max；角度太小升不到上限就只升到 d/Tr
+            if d / V + Tr >= T_SWING_MIN:
+                self._sw = (V, Tr, d / V + Tr, d)
+                return self._sw[2]
         return max(T_SWING_MIN, 1.875 * d / om_max, math.sqrt(5.774 * d / al_max))
 
     def _phi_ref(self, t_abs):
+        if getattr(self, '_sw', None) is not None:
+            V, Tr, T, d = self._sw; t_ = min(max(t_abs - self.t_ph0, 0.0), T); I = lambda t: V * Tr * (lambda u: u ** 4 * (2.5 + u * (-3.0 + u)))(t / Tr)   # ∫(10u³−15u⁴+6u⁵)
+            f = I(t_) if t_ <= Tr else (d - I(T - t_) if t_ >= T - Tr else V * (t_ - 0.5 * Tr))
+            return self.phi_c + f / d * (PHI_GOAL - self.phi_c)
         u = XE.minjerk(min(max((t_abs - self.t_ph0) / self.T_swing, 0.0), 1.0))[0]
         return self.phi_c + u * (PHI_GOAL - self.phi_c)
 

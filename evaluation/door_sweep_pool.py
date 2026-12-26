@@ -79,6 +79,8 @@ def _worker(conn):
             W.FINGER_Q, W.PHI0 = (tuple(float(x) for x in fq) if isinstance(fq, (tuple, list)) else float(fq)), float(phi0)   # r2：可為兩指各自開度
             fbo = None if fb is None else _FB(T, tuple(float(x) for x in fb) if isinstance(fb, (tuple, list)) else float(fb))
             for x in X:
+                if len(x) > 10:                                       # 12/26 推抽屜：第 11 欄＝這個取樣點的抽屜開度（手推到哪、抽屜就在哪）
+                    __import__('drawer_scene').set_open(float(x[10]))
                 r = F.clear_door_fast(x, T)
                 res.append((r['env'], r['base'], r['self'], r['shell_bar'], r['who']['env'], r['who']['base'],
                             None if fbo is None else XE.DoorExitCtrl.finger_bar(fbo, x[:9], float(x[9]))))

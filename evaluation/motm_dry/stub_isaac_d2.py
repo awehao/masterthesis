@@ -67,6 +67,7 @@ DRAWER = os.environ.get('D2_DRAWER', '0') == '1'                       # 抽屜�
 if DRAWER:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import drawer_scene as DRS
+    PUSH_STUB = os.environ.get("DR_PUSH_CLOSE", "0") == "1"           # 12/26 晚：夾著筆推抽屜的接觸（預設關）
     MK0 = np.array(_SC['marker']['center_world'], float); MK_YAW = math.radians(float(_SC['marker']['axis_yaw_deg']))
     if os.environ.get('D2_DRAWER_TRUE'):                               # 真實抽屜放離登錄位置（本地 dx, dy, dyaw°）⇒ 控制只能靠視覺估計（Howard 11/19）
         _dt = [float(x) for x in os.environ['D2_DRAWER_TRUE'].split(',')]
@@ -314,6 +315,15 @@ class Stub(Node):
         Tt = K.fk(self.q, 'link_tcp')
         if self.dr_att is not None:
             self.dr_q = min(max(float(np.dot(Tt[:3, 3], DRS.PULL)) - self.dr_att, 0.0), 0.22)
+        if PUSH_STUB and self.dr_att is None and self.cyl_att is not None and self.dr_q > 0.0 and float(Tt[2, 2]) < -0.95:   # 12/26 晚 DR_PUSH_CLOSE：夾著筆、工具朝下，夾爪外殼（半寬 37.3 mm、下緣在 TCP 上 26.9 mm）頂住橫桿往櫃子推
+            dv_ = np.asarray(Tt[:2, 3], float) - np.asarray(DRS.POSE[:2], float); pu_ = np.asarray(DRS.PULL[:2], float)
+            p_, x_ = float(dv_ @ pu_), float(dv_ @ np.array([-pu_[1], pu_[0]]))
+            if abs(x_) <= 0.10 and float(Tt[2, 3]) + 0.0269 <= 0.5125 + 0.009:   # 外殼下緣不高過橫桿中心 9 mm（再高就滑過去）
+                q1_ = max(0.0, p_ - 0.0373 - 0.223)
+                if q1_ < self.dr_q and self.dr_q - q1_ < 0.03:        # 一次只會推動一點點；跳很多＝手在橫桿內側上方，不算
+                    if not getattr(self, '_pushing', False):
+                        self._pushing = True; self.tail_log.append(dict(t=round(self.t, 3), what='drawer_push_contact', q_open=round(self.dr_q, 4), z_tcp=round(float(Tt[2, 3]), 4), x=round(x_, 4)))
+                    self.dr_q = q1_
         d_ = Tt[:3, 3] - DRS.handle_T(self.dr_q)[:3, 3]; u_ = np.asarray(DRS.PULL, float); dp_ = float(d_ @ u_)   # 12/25：分方向判定（原本＝離抓取點 6 mm 的球）。
         # 沿橫桿 ±15 mm（26 mm 粗的橫桿是長的，偏一點照樣夾得到）；前後 −8～+6 mm（關抽屜故意再深 4 mm，Isaac 閉爪受控測試：再深 9 mm 才碰到指根）；上下 ±6 mm 不變。
         # 原本的球把「故意深 4 mm」也算誤差 ⇒ 27 趟第二次抓取的距離中位 5.3 mm、a9_C9_s1 6.2 與 bm3_K12c_s2 6.0 被判夾空（Isaac 不會）

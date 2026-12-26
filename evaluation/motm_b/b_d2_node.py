@@ -70,6 +70,9 @@ FLOW_CARROT = os.environ.get('PICK_FLOW_CARROT', '1') == '1'         # Howard 11
 FLOW_GOAL_EXT = float(os.environ.get('PICK_FLOW_GOAL_EXT', '0.40'))    # ⇒ 導航目標放到續走點再往前此距離（淨空才放；導航到點容許 0.30 m 不會在夾取中到點），沿行進方向越過續走點（投影）或抬起確認才換下一站
 DR_FLOW = PICK_FLOW and os.environ.get('DR_FLOW', '1') == '1'        # 抽屜把手（開、關）同樣照導航：邊走邊展開（早送封包），導航目標＝把手底盤位，近把手只轉偏航與限速，閉爪看狀態
 DR_OBS_PRE = os.environ.get('DR_OBS_PRE', '1') == '1'                # 抽屜觀察位背景先算
+OBS_EARLY = os.environ.get('DR_OBS_EARLY', '0') == '1'                # 12/26 晚（預設關）：手還在往俯視位移動的最後一段就開始看筆、先在背景算夾法（原：到位後才開始收 5 筆觀測約 1 s、再算 1–1.5 s，車手都停著等）；到位後用最新觀測修正幾 mm，差太多就照原流程重算
+OBS_EARLY_DQ = float(os.environ.get('DR_OBS_EARLY_DQ', '0.35'))       # 各關節離俯視位都在這個範圍內（rad）才開始收
+OBS_EARLY_TOL, OBS_EARLY_YAW = 0.008, math.radians(3.0)               # 先算用的估計與到位時最新估計差在這以內 ⇒ 平移抓取點沿用；否則重算
 SEEK_FACE_LEAF = os.environ.get('B_SEEK_FACE_LEAF', '1') == '1'      # 回程找門扇：觀察位偏航朝門扇中段
 DOOR_LINE = os.environ.get('B_DOOR_LINE', '0') == '1'               # Howard 11/21「門把要移動中抓」：沿門前走廊經過抓取（不收斂到站位）
 DOOR_LINE_PRE = float(os.environ.get('B_DOOR_LINE_PRE', '0.7'))       # 走廊起點＝抓取底盤位沿門往回（m）
@@ -80,6 +83,8 @@ DR_LINE = os.environ.get('DR_LINE', '0') == '1' and os.environ.get('DR_MOTM_V') 
 DOOR_CLOSE = os.environ.get('D2_DOOR_CLOSE', '0') == '1'             # Howard 11/19 回程關門：抽屜完成後先回臥室側關門，再回起點
 BIN_DIRECT = os.environ.get('DR_BIN_DIRECT', '0') == '1'             # 12/25 夜：筆入盒就送關抽屜封包（手臂從收納盒直接展開，不先收臂；door_drawer_ctrl 同名開關）；預設關
 STOW_MOVE = os.environ.get('DR_STOW_MOVE', '0') == '1'               # 12/25 夜：抽屜關好、手退開就送返回目標（車邊走邊收臂；原：等收臂完成，車停約 3 s）；預設關
+PUSH_CLOSE = os.environ.get('DR_PUSH_CLOSE', '0') == '1'              # 12/26 晚（預設關）：夾著筆直接把抽屜推回去（drawer_push.py；door_drawer_ctrl 同名開關）；筆入盒與收臂都在車開走之後邊走邊做
+DC_STOW_MOVE = os.environ.get('DC_STOW_MOVE', '0') == '1'            # 12/26 晚（預設關）：回程門關好、手退開就送終點目標（原：等收臂完成；這 3.5 s 車還照舊目標往門邊開 0.9 m，再掉頭、等新路徑 1 s）
 DC_SEEK_TURN = float(os.environ.get('DC_SEEK_TURN', '0'))              # 12/26：回程停在門前這麼多秒還沒看到門扇 ⇒ 原地轉向門扇（0＝關，原行為：等 40 s 中止）
 DC_TURN = float(os.environ.get('DC_TURN_FIRST', '0')) > 0             # 12/25 夜：關門控制會先轉正車頭才展開（door_close_ctrl 同名開關）⇒ 車停住 0.5 s 就送封包（原：等 2 s）；預設關
 DRAWER_CLOSE = os.environ.get('D2_DRAWER_CLOSE', '0') == '1'         # Howard 11/19「抽屜也要關阿」：筆放盒收臂後夾回把手推回，再返回
@@ -1094,7 +1099,7 @@ def main():
                 self.pick_lifted = True
             if '"what": "pick_binned"' in m.data:                      # 收納盒（每件一次）
                 self.n_binned = getattr(self, 'n_binned', 0) + 1
-                if DRAWER and self.dr.get('stage') == 'marker':
+                if DRAWER and self.dr.get('stage') == 'marker' and not self.dr.get('pushing'):   # 已經推好抽屜（DR_PUSH_CLOSE）⇒ 不必再回來關
                     if DRAWER_CLOSE:
                         self.dr['stage'] = 'close_send' if BIN_DIRECT else 'close_wait'   # 關抽屜：等收臂完成再送關抽屜封包（DR_BIN_DIRECT：立刻送）
                     else:
@@ -1105,9 +1110,13 @@ def main():
                     self.dr['stage'] = 'close_send'
                 elif DRAWER and self.dr.get('stage') == 'closing' and self.dr.get('closed'):
                     self.dr['carried'] = True                          # 抽屜已關、收臂完成 ⇒ 返回
+            if PUSH_CLOSE and '"phase": "PUSH_OVER"' in m.data:
+                self.dr['pushing'] = True
+            if PUSH_CLOSE and '"what": "pick_dr_closing"' in m.data:   # 快推完 ⇒ 先送下一個導航目標（規劃要時間；推的時候底盤不吃導航）
+                self.dr['carried'] = True
             if '"what": "pick_dr_closed"' in m.data:
                 self.dr['closed'] = True
-                if STOW_MOVE:
+                if STOW_MOVE or self.dr.get('pushing'):
                     self.dr['carried'] = True                          # 手已退離把手 ⇒ 現在就送返回目標，收臂中底盤照導航前端
             if DRAWER and not BIN and '"what": "pick_dr_carried"' in m.data:   # 抽屜：收臂完成才送返回目標（s50：抬升後立即送 ⇒ 前端障礙物 3→6、CBF 推動錨定底盤 3.8 cm ⇒ 夾爪被帶向面板）
                 self.dr['carried'] = True
@@ -1135,6 +1144,8 @@ def main():
                 self.mask_on = False; self.event('shield_leaf_mask', on=False)
             if '"what": "pick_door_closed"' in m.data:
                 self.dc['closed'] = True
+                if DC_STOW_MOVE:
+                    self.dc['done'] = True                             # 手已退離門把 ⇒ 現在就開往終點，邊走邊收臂
             if '"what": "pick_stowed"' in m.data and self.dc.get('closed'):
                 self.dc['done'] = True
             if '"what": "pass_start"' in m.data and not self.pass_seen:   # 開門完成、同一控制器接穿門：原導航鏈送穿門目標
@@ -1557,12 +1568,27 @@ def main():
                     self.pick_goal, self.pass_t = g_new_, t
                     dr['goal_od'] = list(sel['base'])
                 self.event('dr_observe_goal', base=[round(float(x), 4) for x in sel['base']], c=[round(float(x), 4) for x in sel['c']], ms=round(dr['box']['ms'], 1))
-                self._dr_send('observe', sel['base'], t, T_obs=sel['T_obs'], q_obs=sel['q_obs'])
+                self._dr_send('observe', sel['base'], t, T_obs=sel['T_obs'], q_obs=sel['q_obs']); dr['q_obs'], dr['b_obs'] = sel['q_obs'], [float(x) for x in sel['base'][:3]]
                 dr['R_obs'] = np.asarray(sel['T_obs'], float)[:3, :3]
                 dr['T_obs'] = np.asarray(sel['T_obs'], float)
                 dr.update(stage='wait_obs', box=None)
             elif st == 'wait_obs' and 'pick_dr_observing' in dr:
-                dr.update(stage='mk_fuse', t_obs=t)
+                eb_ = dr.get('early')
+                if eb_ is not None and (not eb_['done'] or eb_.get('sel') is not None):   # 先算好了（或快算好）⇒ 直接用
+                    dr.update(stage='mk_sel', box=eb_, t_obs=t, est=dr['early_est'])
+                else:
+                    dr.update(stage='mk_fuse', t_obs=t)
+            elif st == 'wait_obs' and OBS_EARLY and dr.get('early') is None and dr.get('q_obs') is not None and self.truth is not None:
+                if float(np.abs(np.asarray(self.truth['q'][3:9], float) - np.asarray(dr['q_obs'], float)).max()) > OBS_EARLY_DQ:
+                    dr['t_near'] = None
+                elif dr.get('t_near') is None:
+                    dr['t_near'] = t
+                else:
+                    est = self._mk_fuse(t, dr['t_near'])
+                    if est is not None:
+                        dr['early_est'] = est
+                        dr['early'] = self._dr_thread(R_.select_marker, est[:3], float(est[3]), dr['q_open'], np.asarray(dr['b_obs'], float), 1.0, 0.02, dr.get('R_obs'), dr.get('T_obs'))
+                        self.event('dr_marker_early', c_od=[round(float(x), 4) for x in est[:3]], yaw_deg=round(math.degrees(float(est[3])), 2))
             elif st == 'mk_fuse':
                 est = self._mk_fuse(t, dr['t_obs'])
                 if est is not None:
@@ -1574,6 +1600,15 @@ def main():
                     self.event('dr_marker_not_seen'); self.abort('drawer_marker_not_seen'); return
             elif st == 'mk_sel' and dr['box']['done']:
                 sel = dr['box']['sel']
+                if dr.get('early') is dr['box'] and sel is not None:   # DR_OBS_EARLY：先算用的是移動中的觀測 ⇒ 對一次最新的
+                    e1_, e0_ = self._mk_fuse(t, t - 1.0), dr['early_est']
+                    d_ = np.full(3, 9.0) if e1_ is None else np.asarray(e1_[:3], float) - np.asarray(e0_[:3], float); dy_ = 9.0 if e1_ is None else abs((float(e1_[3]) - float(e0_[3]) + math.pi / 2) % math.pi - math.pi / 2)
+                    if float(np.linalg.norm(d_)) > OBS_EARLY_TOL or dy_ > OBS_EARLY_YAW:
+                        self.event('dr_marker_early_redo', d_mm=None if e1_ is None else round(float(np.linalg.norm(d_)) * 1e3, 1), dyaw_deg=None if e1_ is None else round(math.degrees(dy_), 2))
+                        dr.update(stage='mk_fuse', box=None, early=False)
+                        return
+                    T_ = np.asarray(sel['T_grasp'], float).copy(); T_[:3, 3] = T_[:3, 3] + d_; sel = dict(sel, T_grasp=T_.tolist()); dr['est'] = e1_
+                    self.event('dr_marker_early_used', shift_mm=[round(float(x) * 1e3, 1) for x in d_], dyaw_deg=round(math.degrees(dy_), 2), waited_s=round(t - dr['t_obs'], 2))
                 if sel is None:
                     self.event('dr_marker_unreachable', err=dr['box'].get('err')); self.abort('drawer_marker_unreachable'); return
                 g_new_ = self._dr_goal(sel['base'])
@@ -1583,6 +1618,18 @@ def main():
                 self.event('dr_marker_goal', base=[round(float(x), 4) for x in sel['base']], flip=sel['flip'], sigma_min=round(sel['sigma_min'], 4), env=round(sel['env'], 4), pre_m=sel.get('pre_m'), ms=round(dr['box']['ms'], 1))
                 self._dr_send('marker', sel['base'], t, T_grasp=sel['T_grasp'], d_line=float(sel.get('pre_m', 0.08)))
                 dr.update(stage='marker', box=None)
+                if PUSH_CLOSE and DRAWER_CLOSE and BIN:               # 夾筆的同時在背景算「怎麼推」（底盤終點、時長）；算不出來就照原流程
+                    import drawer_push as DP_
+                    Tl_ = np.asarray(sel['T_grasp'], float).copy(); Tl_[2, 3] += float(os.environ.get('PICK_LIFT_M', '0.05'))
+                    dr['push_box'] = self._dr_thread(DP_.select_push, Tl_, np.asarray(sel['base'][:3], float), dr.get('q_obs'), float(dr['q_open']), None if self.door_end is None else [float(x) for x in self.door_end['b'][:2]])
+            elif st == 'marker' and dr.get('push_box') is not None and dr['push_box']['done'] and not dr.get('push_sent'):
+                dr['push_sent'] = True; pl_ = dr['push_box']['sel']
+                if pl_ is None:
+                    import drawer_push as DP_
+                    self.event('dr_push_none', why=str(DP_.select_push.why), err=dr['push_box'].get('err'), ms=round(dr['push_box']['ms'], 1))
+                else:
+                    self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=dict(kind='dr_push', plan=pl_)))))
+                    self.event('dr_push_plan', ms=round(dr['push_box']['ms'], 1), plan={k_: pl_[k_] for k_ in ('To', 'Tp', 'side', 'back', 'dyaw', 'env', 'self', 'qd', 'b2')})
 
         def _via_goal(self, t, g_):
             """取物路線途經點：還有未到的途經點 ⇒ 送它（地圖座標，朝向指向下一點）；底盤到 0.35 m 內就換下一點（不停，原導航照常規劃與避障）。"""

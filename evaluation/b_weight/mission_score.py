@@ -65,6 +65,8 @@ def score(tag):
     out['T_mission'] = out['marks']['door_closed'] if out['ok'] else None   # 交權 → 回程關門完成（之後只剩回起點的導航）
     out['T_end'] = out['marks']['end']
     ops = {}
+    if marks['pen_binned'] is not None and marks['dr_closed'] is not None and marks['dr_closed'] < marks['pen_binned']:   # 12/26 夾著筆就把抽屜推好（DR_PUSH_CLOSE）：筆後來才邊走邊放盒 ⇒ 取筆段算到抽屜關好、關抽屜段＝0
+        marks['pen_binned'] = marks['dr_closed']; out['pushed'] = True
     for a, b, lab in OPS:
         if marks.get(a) is None:
             ops[lab] = dict(state='none')

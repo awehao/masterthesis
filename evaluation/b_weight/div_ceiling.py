@@ -141,6 +141,14 @@ def smooth(P, win=0.36, ds=0.02):
     return o if BX is None else push_out(o)
 
 
+REPLAN = os.environ.get('DIV_REPLAN', '0') == '1'                     # 12/26 晚：每秒像導航那樣從目前位置重新規劃（到站位的直線通了、比剩下的路短 ⇒ 直接過去）；0＝路徑整趟固定（原行為）。固定路徑在站位旁先繞一圈再回來時，車會停在圈外側
+
+
+def line_free(p, b):
+    """車中心沿直線 p→b 離家具、牆的最近距離。"""
+    P = np.asarray(p, float) + np.linspace(0.0, 1.0, max(int(float(np.hypot(*(np.asarray(b) - p))) / 0.03), 2))[:, None] * (np.asarray(b, float) - p); return min(float(np.hypot(*np.maximum(np.abs(P - c[:2]) - np.asarray(s[:2]) / 2, 0.0).T).min()) for c, s in BX)
+
+
 def sim(Y, CR, cx, cd, ped=None):
     """用正式控制器開一次。回 dict(end, T_all, t_close, t_bm, ...)。ped＝dict(p, r, t0, t1)：站在那裡的人（t0～t1，相對模擬開始）。"""
     C, A = Y.C, Y.A; PK, P, XO, K = C.PK, C.P, C.XO, C.K; PHYS, NPH, DT, DS = P.PHYS, P.NPH, P.DT, P.D_STEPS
@@ -166,6 +174,10 @@ def sim(Y, CR, cx, cd, ped=None):
     def plant(q_, s1, sn, bt):
         return SP.plant_phys_step(q_, np.asarray(s1, float), np.r_[np.asarray(bt, float), (np.asarray(sn, float) - np.asarray(s1, float)) / PHYS], c.cfg, 1)[0]
     for n in range(int(float(os.environ.get('TSIM', '40')) / PHYS) // NPH):
+        if REPLAN and n and n % 20 == 0 and c.phase == 'APPROACH':
+            ib = int(np.argmin(np.hypot(*(pth - b0[:2]).T))); dd = float(np.hypot(*(b0[:2] - q[:2])))
+            if dd > 0.12 and sl[ib] - d_arc > dd + 0.10 and line_free(q[:2], b0[:2]) >= 0.42:
+                pth = smooth(np.r_[[q[:2]], [b0[:2]], pth[ib + 1:]]); sl = np.r_[0.0, np.cumsum(np.hypot(*np.diff(pth, axis=0).T))]; d_arc = 0.0; lim = lim if lim > 1e8 else float(sl[int(np.argmin(np.hypot(*(pth - b0[:2]).T)))])
         tt = n * NPH * PHYS; tn = tt + NPH * PHYS; w = (sl >= d_arc - 0.05) & (sl <= d_arc + 0.30); ii = np.where(w)[0]; d_arc = max(d_arc, float(sl[ii[np.argmin(np.hypot(*(pth[ii] - q[:2]).T))]])); cap = lim if c.phase in ('APPROACH', 'CLOSE', 'CONFIRM') else 1e9; d_arc = min(d_arc, cap)
         c0, s0_ = math.cos(q[2]), math.sin(q[2]); r = []
         for k in range(XO.N + 1):

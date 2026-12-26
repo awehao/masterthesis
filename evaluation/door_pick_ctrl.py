@@ -75,9 +75,13 @@ PHASE_HOOK = None                                                      # 12/18 r
 JBLEND = os.environ.get('PICK_JBLEND', '1') == '1'                   # Howard 11/24「motm 超卡、會震盪」：照導航夾圓柱的手臂展開改關節空間內插（收臂→選位抓取解），TCP 參考＝內插構型掛在預測底盤上的 FK，後段才併到世界固定抓取線；同時給關節姿態引導（原卡氏內插＋無姿態引導 ⇒ 替身與 Isaac 都 ±1 rad/s 來回打滿、約 1 Hz）
 JB_G0 = float(os.environ.get('PICK_JB_G0', '0.55'))                    # β 超過此值後才開始由關節內插 FK 併到世界抓取線
 JB_WQ = float(os.environ.get('PICK_JB_WQ', '2.0'))
+JB_FADE = float(os.environ.get('PICK_JB_FADE', '0'))                     # 12/26 晚：夾圓柱的姿態引導在抓取線上淡出（1＝剛好在抓取線走完時淡完；0＝原行為，整段不淡）
+AIM_LIM = float(os.environ.get('PICK_AIM_LIM', '0'))                     # 12/26 晚：夾圓柱的瞄準補償在「深度」「左右」兩個方向的上限（m；上下方向仍 20 mm；0＝原行為，三個方向都 20 mm）
 JB_QD = float(os.environ.get('PICK_JB_QD', '0.65'))
 JB_D1 = float(os.environ.get('PICK_JB_D1', '0.30'))                    # 關節內插展開：β 在離抓取站位此距離完成（>FLOW_D1 ⇒ 到站前手臂已在預抓點，到站即走抓取線；Howard 11/24「路過夾了就走」）
 FLOW_CLOSE_K = float(os.environ.get('PICK_FLOW_CLOSE_K', '0.6'))       # 照導航夾取：閉爪／確認段底盤限速倍率
+CLOSE_VHOLD = int(os.environ.get('PICK_CLOSE_VHOLD', '0'))            # 12/26 晚（預設關）：夾圓柱從合爪到確認夾住，車速上限固定在合爪那一刻的車速（只准維持或變慢；2＝開）。Isaac 第 666、638 趟：車在站位停住等手，一合爪就 0→0.08 m/s 開走，手臂跟不上（18 mm），圓柱從指尖滑掉
+CLOSE_VMIN = float(os.environ.get('PICK_CLOSE_VMIN', '0.004'))        # 上面那條的車速下限（m/s；0 會讓參考時間縮放除不動）
 LINE_V_CYL = float(os.environ.get('PICK_LINE_V_CYL', '0.06'))          # 照導航夾圓柱：抓取線速度（m/s；抽屜把手維持 0.06）                    # 展開段關節峰速目標（rad/s）                     # 展開段關節姿態引導權重
 FLOW_VRAMP = os.environ.get('PICK_FLOW_VRAMP', '1') == '1'             # 照導航夾取進場限速依距離平順下降（原：進 r_turn 一步從 0.27 跳到 v_cap）；抓完放盒起步加速度斜坡
 FLOW_V_HI = float(os.environ.get('PICK_FLOW_V_HI', '0.26'))           # 進場限速上端（＝導航名目）
@@ -193,6 +197,22 @@ def _furn_obs(qp, r_near=0.8, pad=None):
 
 FURN_REF_D = float(os.environ.get('FURN_REF_D', '0.48'))             # 參考點離家具外框的中心距下限（遠段 CBF 0.46＋2 cm；Isaac 44 前為 0.44）
 _FURN_BOX = None
+
+
+REACH_CLEAR = float(os.environ.get('PICK_REACH_CLEAR', '0'))          # 12/26 晚：車到抓取站位的直線離家具、牆 ≥ 此值（m）才開始伸手、才把路徑往站位拉；0＝關（原行為：直線距離 1.2 m 內就伸、2.5 m 內就拉）
+_LINE_BOX = None                                                      # 隨機格局沿桌邊 25 次失敗有 23 次是這個：隔著桌角或椅子就伸手／拉路徑 ⇒ 車被往家具拉、繞不過去、逾時
+
+
+def _line_clear(p, b):
+    """車中心沿直線 p→b 離家具、牆的餘裕：每個方盒「最近距離 − min(REACH_CLEAR, 站位離它的距離 − 2 cm)」取最小；≥0＝通了。
+    站位本來就貼著的那件家具（桌子）門檻跟著放低，其他（椅子、牆角）照 REACH_CLEAR。回 (餘裕, 最近距離)。"""
+    global _LINE_BOX
+    if _LINE_BOX is None:
+        _LINE_BOX = [(np.asarray(c, float), np.asarray(R, float), np.asarray(hs, float)) for name, c, R, hs in P.W._static()[0] if str(name).startswith('scene:') and 'door' not in str(name) and P.W.base_level(c, R, hs)]
+    n_ = max(int(float(np.hypot(*(b - p))) / 0.04), 1) + 1; Q_ = p + np.linspace(0.0, 1.0, n_)[:, None] * (b - p); m_, dm_ = 9.0, 9.0
+    for c, R, hs in _LINE_BOX:
+        v_ = np.maximum(np.abs((np.c_[Q_, np.full(n_, c[2])] - c) @ R)[:, :2] - hs[:2], 0.0); h_ = np.hypot(v_[:, 0], v_[:, 1]); d_ = float(h_.min()); dm_ = min(dm_, d_); m_ = min(m_, d_ - min(REACH_CLEAR, float(h_[-1]) - 0.02))
+    return m_, dm_
 
 
 def _furn_ref(X, bg=None):
@@ -330,6 +350,10 @@ class TablePickCtrl(P.DoorPassCtrl):
         return C0.W_FAR + (C0.W_NEAR - C0.W_FAR) * u_
 
     def _jb_wq(self):
+        tl0_ = getattr(self, '_t_line0', None)
+        if JB_FADE > 0.0 and tl0_ is not None and self.phase == 'APPROACH' and self.flow and getattr(self, 'app_tol_fy', None) is None:   # 12/26 晚：抓取線上淡出姿態引導（同抽屜把手）。原本整段都拉回「選位時算好的關節角」，車沒停在選位那一點
+            u_ = min(max((self.t - tl0_) / max(JB_FADE * self._tls(), 1e-6), 0.0), 1.0)                                                  #   ⇒ 手一直差 5–10 mm、瞄準補償一路累加；合爪那一拍姿態引導突然消失 ⇒ 手往前衝 10–20 mm（格局 B 種子 2／8 沒夾到；Isaac 第 666 趟同型）
+            return max(JB_WQ * (1.0 - XE.minjerk(u_)[0]), 0.02)
         return JB_WQ                                                   # 抽屜把手（DR_JBLEND）換到世界目標後淡出，見 DrawerCtrl
 
     def _jb_active(self):
@@ -342,6 +366,27 @@ class TablePickCtrl(P.DoorPassCtrl):
     def _tls(self):
         v_ = float(self.flow.get('v_line', LINE_V_CYL)) if (getattr(self, 'flow', None) and getattr(self, '_jqg', None) is not None) else 0.06   # 12/16 PICK_V_AUTO：監督送來的 v_line（選位最高檔／RL 速度）；沒送＝原 LINE_V_CYL   # 圓柱照導航（關節內插那條）可用較快抓取線
         return max(0.8 if v_ <= 0.06 else 0.5, self._dl() / v_)        # 抓取線時長（同 T_LINE_S 公式，依本段線長）
+
+    def _reach_gate(self, p):
+        """直線通了沒：車到抓取站位的直線離家具、牆都夠遠（_line_clear）。通了一次就不再擋。關閉時恆為 True。"""
+        if REACH_CLEAR <= 0 or getattr(self, '_reach_ok', False):
+            return True
+        p_, b_ = np.asarray(p, float)[:2], np.asarray(self._bg, float)[:2]; d_ = float(np.hypot(*(p_ - b_)))
+        if d_ > max(FLOW_D0, FLOW_PULL_DOUT):
+            return False
+        m_, c_ = _line_clear(p_, b_)
+        if m_ >= 0.0:
+            self._reach_ok = True
+            self._ev('pick_reach_clear', d=round(d_, 3), clr=round(c_, 3), held_s=round(self.t - getattr(self, '_reach_t0', self.t), 2))
+            return True
+        if getattr(self, '_reach_t0', None) is None:
+            self._reach_t0 = float(self.t)
+            self._ev('pick_reach_hold', d=round(d_, 3), clr=round(c_, 3))
+        return False
+
+    def _d0_flow(self):
+        """照導航：離抓取站位多近開始伸手。直線還被擋著 ⇒ 到站半徑（等於先不伸）。"""
+        return FLOW_D0 if (REACH_CLEAR <= 0 or getattr(self, '_reach_ok', False)) else self._d1() + 1e-3
 
     def _app_target(self, t_abs, Xk):
         """接近剖面：參考底盤上的起始相對位姿 → 抓取線（d_line→0，接近線提早 t_settle 到底）。"""
@@ -357,7 +402,7 @@ class TablePickCtrl(P.DoorPassCtrl):
         if self._app_gated():                                           # Isaac 43：時間表 β 在繞茶几角時已 0.68 ⇒ TCP 追蹤把全身拉向桌子另一側的圓柱、蓋過軟 CBF。Howard 11/20「何時伸手依剩餘距離」⇒ 伸手與抓取線都由參考底盤到抓取站位的距離決定（時間表只當上限）
             d_ = float(math.hypot(Xk[0] - self._bg[0], Xk[1] - self._bg[1]))
             d1_ = self._d1()
-            d0_ = FLOW_D0 if getattr(self, 'flow', None) else APP_GATE_D0   # 照導航：提早伸手（經過時手臂已到位）
+            d0_ = self._d0_flow() if getattr(self, 'flow', None) else APP_GATE_D0   # 照導航：提早伸手（經過時手臂已到位）
             p_ = min(max((d0_ - d_) / (d0_ - d1_), 0.0), 1.0)
             p_ = min(p_, getattr(self, '_bp', 0.0) + max(t_abs - self.t, 0.0) / self._tbmin())   # 進度限速（狀態觸發、不一步跳）
             beta = XE.minjerk(p_)[0]   # 只看狀態（Isaac 53 抽屜：時間表上限使手臂在底盤到位後再慢慢伸 16 s）
@@ -597,7 +642,9 @@ class TablePickCtrl(P.DoorPassCtrl):
             fy_ = getattr(self, 'app_tol_fy', None)
             gated_ = self._app_gated()
             if gated_:                                                  # 伸手進度：實際底盤距離決定、每拍至多前進 DT/T_BMIN
-                d0g_ = FLOW_D0 if self.flow else APP_GATE_D0
+                if self.flow:
+                    self._reach_gate(q)
+                d0g_ = self._d0_flow() if self.flow else APP_GATE_D0
                 pd_ = min(max((d0g_ - float(math.hypot(q[0] - self._bg[0], q[1] - self._bg[1]))) / (d0g_ - self._d1()), 0.0), 1.0)
                 self._bp = min(max(pd_, getattr(self, '_bp', 0.0)), getattr(self, '_bp', 0.0) + NPH * PHYS / self._tbmin())
             if gated_:                                                  # 狀態閘門：底盤到站、TCP 到預抓點 ⇒ 啟動抓取線
@@ -627,6 +674,10 @@ class TablePickCtrl(P.DoorPassCtrl):
             if (fy_ is not None and ((not gated_ and el >= self.T_app - T_SETTLE) or (gated_ and getattr(self, '_t_line0', None) is not None and ep < AIM_START_M) or (self.motm is not None and ep < AIM_START_M))) or (self.flow and getattr(self, '_t_line0', None) is not None and self.t - self._t_line0 >= self._tls() and ep < 0.03 and getattr(self, '_vtcp_last', 9.0) <= 0.02):   # 照導航夾取：底盤在動，手臂追蹤穩態偏差（s159d 13 mm）⇒ 同把手的積分瞄準補償   # 瞄準補償（積分；移動中抓取窗短 ⇒ 誤差 <1 cm 即開始累積）：Isaac 手臂穩態誤差約 3 mm（第三十五趟 approach_not_reached 3.31 mm）⇒ 指令目標加上累積誤差，判定仍用真目標   # s163d：抓取線還在走（暫態落後 20 mm）就積分 ⇒ 補償飽和 +15 mm、過衝夾空 ⇒ 抓取線走完且 TCP 幾乎不動（穩態偏差）才積分
                 ao_ = getattr(self, 'aim_off', np.zeros(3))
                 self.aim_off = np.clip(ao_ + AIM_K * (self.T_grasp[:3, 3] - Tcm[:3, 3]), -(0.02 if self.flow else AIM_MAX), (0.02 if self.flow else AIM_MAX))
+                if AIM_LIM > 0.0 and self.flow and fy_ is None:       # 深度（TCP z）與左右（TCP y）各自夾住
+                    for ax_ in (self.T_grasp[:3, 2], self.T_grasp[:3, 1]):
+                        o_ = float(self.aim_off @ ax_)
+                        self.aim_off = self.aim_off + (min(max(o_, -AIM_LIM), AIM_LIM) - o_) * ax_
             elif self.flow and fy_ is not None and gated_ and self._t_arr is not None and getattr(self, '_t_line0', None) is None and getattr(self, '_vtcp_last', 9.0) <= 0.02:   # 照導航抓把手：停在預抓點時的穩態下垂（Isaac 84 z −9.9 mm 持續 5 s）⇒ 對預抓點積分同一瞄準補償，抓取線沿用
                 Tpre_ = self._T_line(self._dl())[:3, 3]
                 if float(np.linalg.norm(Tcm[:3, 3] - Tpre_)) < 0.02 + float(np.abs(getattr(self, 'aim_off', np.zeros(3))).max()):
@@ -644,7 +695,8 @@ class TablePickCtrl(P.DoorPassCtrl):
             if (el >= self.T_app or path_ok or gate_ok or early_ok) and ep_ok and er <= 3.0:
                 self.b_anchor = np.asarray(q[:3], float).copy()
                 self.finger_cmd = P.FINGER_OPEN
-                self._goto('CLOSE', ep_mm=round(ep * 1e3, 2), er_deg=round(er, 2))
+                aim_ = None if getattr(self, 'aim_off', None) is None else [round(float(x) * 1e3, 1) for x in self.T_grasp[:3, :3].T @ np.asarray(self.aim_off, float)]
+                self._goto('CLOSE', ep_mm=round(ep * 1e3, 2), er_deg=round(er, 2), aim_mm=aim_, err_mm=[round(float(x) * 1e3, 1) for x in self.T_grasp[:3, :3].T @ (Tcm[:3, 3] - self.T_grasp[:3, 3])], base=[round(float(x), 4) for x in q[:3]])
             elif self.motm is not None and self.motm.get('path') and el > self.T_app + MOTM_CLOSE_LATE_S:   # 依導航路徑：經過窗錯過 ⇒ 退回收斂抓取（不中止；Howard 11/20 安全時限保留在收斂段）
                 self._ev('pick_path_fallback', ep_mm=round(ep * 1e3, 2), er_deg=round(er, 2), s=round(self._motm_s(self.t), 4))
                 self.motm, self.m_s0, self.m_t0, self.m_G, self.m_ta0 = None, None, None, None, None
@@ -766,6 +818,11 @@ class TablePickCtrl(P.DoorPassCtrl):
             rt_, ri_ = float(self.flow.get('r_turn', 1.0)), float(self.flow.get('r_in', 0.35))
             x_ = min(max((df_ - ri_) / max(rt_ - ri_, 1e-3), 0.0), 1.0)
             vc_ = vc_ + (max(FLOW_V_HI, vc_) - vc_) * x_ * x_ * (3.0 - 2.0 * x_)
+        if CLOSE_VHOLD and self.phase in ('CLOSE', 'CONFIRM'):        # 合爪期間不加速：上限＝合爪那一刻的命令車速
+            v_ = float(math.hypot(float(self.u_prev[0]), float(self.u_prev[1])))
+            if self.phase == 'CLOSE' and getattr(self, '_vh_t0', None) != self.t_ph0:
+                self._vh_t0, self._vh = self.t_ph0, v_
+            vc_ = min(vc_, max(getattr(self, '_vh', v_), CLOSE_VMIN))   # 試過「只准越來越慢」：車本來就在減速 ⇒ 上限一路被往下鎖、0.3 s 內煞停，手多伸 18 mm 沒夾到 ⇒ 不用
         return vc_
 
     def _ref_vcap(self, qp, X=None):
@@ -823,7 +880,7 @@ class TablePickCtrl(P.DoorPassCtrl):
             X = [XO.from_xytheta(float(Xk[0, 2]), float(Xk[1, 2]), self._yaw_lock) for Xk in X]
             xi = xi_from_X(X, DT)
         if FLOW_PULL and self.flow and src == 'nav' and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY'):   # 抓取位附近導航路徑側向拉近 b0（不是經過線：形狀、方向、速度照導航）
-            if getattr(self, '_pull_t0', None) is None:
+            if getattr(self, '_pull_t0', None) is None or (self.phase == 'APPROACH' and not self._reach_gate(qp)):   # 直線還被擋著 ⇒ 先照導航路徑繞，不拉；通了才開始
                 self._pull_t0 = float(self.t)
             X, mx_, self._pull_s0 = flow_pull(list(X), self.flow['b0'], wmul=P._ss((float(self.t) - self._pull_t0) / max(FLOW_PULL_TIN, 1e-3)), s_prev=getattr(self, '_pull_s0', None))
             xi = xi_from_X(X, DT)

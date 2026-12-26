@@ -72,6 +72,14 @@ AIM_KEEP = os.environ.get('DR_AIM_KEEP', '0') == '1'                  # 12/25：
                                                                       #   橫桿卡在手指上，144 趟中 45 趟抬手時把抽屜推回 >8 mm；下沉 <7 mm 的 76 趟 0 次）⇒ 1＝沿用到退開，抬起時隨抬升淡出。預設關
 
 
+PUSH = os.environ.get('DR_PUSH_CLOSE', '0') == '1'                    # 12/26 晚（預設關）：筆抬起後不先放盒、不再抓把手，直接用夾爪外殼把抽屜推回去；放筆入盒與收臂改成車開走之後邊走邊做（drawer_push.py）
+PUSH_LEAD = float(os.environ.get('DR_PUSH_LEAD', '0.8'))              # 推完前這麼多秒先請監督送下一個導航目標（規劃要時間；推的時候底盤不吃導航）
+PUSH_DONE = float(os.environ.get('DR_PUSH_DONE', '0.006'))            # 離推的終點這麼近就算推完（尾端減速很慢，不等）
+PUSH_TO_S = 3.0
+PUSH_UP, PUSH_BACK, PUSH_VIA = 0.14, 0.06, 0.4                        # 推完轉去放盒：先抬高 0.14、退開 0.06 m，抬到 40 % 時間就開始轉（兩段最小急動疊加；離線底盤不動 env ≥ 16 mm）
+PUSH_UP_QD = 0.9
+
+
 class DrawerCtrl(PK.TablePickCtrl):
     def __init__(self, src, t0, app):
         """app（odom）：T_grasp＝把手抓取 TCP（已含越過桿心量）、base_goal、T、T_b、t_l0、pull（拉出方向 x,y）、open_m。"""
@@ -126,6 +134,12 @@ class DrawerCtrl(PK.TablePickCtrl):
     # ---- 監督送的下一段封包（observe／marker）
     def next_app(self, app, t0):
         kind = app.get('kind')
+        if kind == 'dr_push':                                        # 推抽屜的底盤終點與時長（監督在夾筆時背景算好；沒收到就照原流程：放盒 → 再抓把手）
+            ok_ = PUSH and self.task == 'marker' and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY')
+            if ok_:
+                self.push = dict(app['plan'])
+            self._ev('pick_push_plan' if ok_ else 'pick_push_ignored', phase=self.phase, plan={k_: app['plan'].get(k_) for k_ in ('To', 'Tp', 'side', 'back', 'dyaw', 'env', 'self', 'qd')})
+            return
         if kind == 'dr_close_vis':                                   # 11/24：關抽屜重抓前的視覺開度更新（展開／接近段、抓取線開始前才採用；不重設其他狀態）
             if getattr(self, 'close_mode', False) and self.task == 'handle' and self.phase in ('RETURN', 'UNFOLD', 'APPROACH') and getattr(self, '_t_line0', None) is None and not getattr(self, '_vis_applied', False):
                 pv_ = np.r_[np.asarray(app['pull'], float)[:2], 0.0]; pv_ = pv_ / max(float(np.linalg.norm(pv_)), 1e-9)
@@ -414,8 +428,76 @@ class DrawerCtrl(PK.TablePickCtrl):
             T[:3, 3] = T[:3, 3] + (1.0 - uz) * getattr(self, 'aim_b', np.zeros(3))   # 下垂補償：退開中保留、隨抬升淡出
         return T
 
+    # ---- DR_PUSH_CLOSE：夾著筆推抽屜
+    def _push_begin(self, q):
+        import drawer_push as DP
+        self._pushed, self._push_led = True, False
+        self.pp = DP.PushPath(K.fk(q, 'link_tcp'), np.asarray(q[:3], float), dict(self.push, q_open=float(self.q_open)))
+        self.t_push0 = self.t
+        self._goto('PUSH_OVER', To=round(self.pp.To, 2), Tp=round(self.pp.Tp, 2), start=[round(self.pp.p0, 4), round(self.pp.x0, 4), round(self.pp.z0, 4)], base_end=[round(float(x), 4) for x in self.pp.base(1e9)])
+
+    def _advance_push(self, q):
+        import drawer_push as DP
+        pp, tau = self.pp, self.t - self.t_push0
+        p, x, z = pp.pxz(K.fk(q, 'link_tcp'))
+        if self._lost():
+            self._stop('lost_during_push', phase=self.phase, finger=None if self.finger_meas is None else [round(float(v), 5) for v in self.finger_meas])
+        elif self.phase == 'PUSH_OVER':
+            if tau >= pp.To - 1e-9:
+                dz, dx, dp = z - DP.ZP, x - pp.x1, p - pp.p1
+                if -0.012 <= dz <= 0.006 and abs(dx) <= 0.04 and dp >= -0.02:   # 高度對（外殼下緣頂得到橫桿、相機支架高過橫桿）、還在橫桿外側 ⇒ 才開始推
+                    self.t_push0 = self.t - pp.To                     # 沒等 ⇒ 不變；有等 ⇒ 推的時鐘從現在起
+                    self._goto('PUSH', dz_mm=round(dz * 1e3, 1), dx_mm=round(dx * 1e3, 1), dp_mm=round(dp * 1e3, 1), wait=round(tau - pp.To, 2))
+                elif tau > pp.To + PUSH_TO_S:
+                    self._stop('push_over_not_reached', dz_mm=round(dz * 1e3, 1), dx_mm=round(dx * 1e3, 1), dp_mm=round(dp * 1e3, 1))
+        elif self.phase == 'PUSH':
+            self.q_open = min(float(self.q_open), pp.open_est(p))
+            D.set_open(self.q_open)
+            if not self._push_led and tau >= pp.To + pp.Tp - PUSH_LEAD:
+                self._push_led = True
+                self._ev('pick_dr_closing', q_open=round(self.q_open, 4))
+            if p <= pp.p2 + PUSH_DONE:
+                self._ev('pick_dr_closed', q_open=round(self.q_open, 4), pushed=True, dz_mm=round((z - DP.ZP) * 1e3, 1), base=[round(float(v), 4) for v in q[:3]])
+                self._push_to_bin(q)
+            elif tau > pp.To + pp.Tp + PUSH_TO_S:
+                self._stop('push_not_reached', left_mm=round((p - pp.p2) * 1e3, 1), q_open=round(self.q_open, 4))
+
+    def _sweep_X(self, Qs):
+        """推抽屜：停止掃掠往前看的每一點，抽屜開度＝手在那一點會把它推到哪（整段用現在的開度 ⇒ 手往前 1–3 cm 就算成撞到把手支柱、被擋下，pg_A12r 停 1.2 s）。"""
+        X = super()._sweep_X(Qs)
+        if self.task == 'marker' and self.phase == 'PUSH':
+            X = np.column_stack([X, [min(float(self.q_open), self.pp.open_est(self.pp.pxz(K.fk(qs, 'link_tcp'))[0])) for qs in Qs]])
+        return X
+
+    def _push_to_bin(self, q):
+        import door_fast_kin as DFK
+        q0 = np.asarray(q[3:], float).copy(); T_ = K.fk(q, 'link_tcp').copy()
+        T_[2, 3] += PUSH_UP; T_[:2, 3] += PUSH_BACK * self.pp.pu
+        qu, r_, sm_ = DFK.ik_closure_fc(T_, np.asarray(q[:3], float), q0)
+        qu = q0 + ((np.asarray(qu, float) - q0 + math.pi) % (2 * math.pi) - math.pi)
+        self.b_anchor = np.asarray(q[:3], float).copy()
+        self.app_prof, self._ex_u0 = None, None                       # 從這裡起底盤照導航（起步斜坡重新算）
+        self._via = None
+        self._bin_start(q, 'BIN_MOVE')
+        if r_ <= 1e-4 and sm_ >= 0.02 and float(np.abs(qu - q0).max()) <= 1.2:
+            T1 = max(0.8, 1.875 * float(np.abs(qu - q0).max()) / PUSH_UP_QD); T2 = 1.875 * float(np.abs(self.bin_target - qu).max()) / PK.BIN_QD
+            self._via = dict(q_up=qu, T1=T1, T2=T2, lag=PUSH_VIA * T1)
+            self.T_bm = PUSH_VIA * T1 + T2 + 0.3
+        self._ev('pick_push_to_bin', via=self._via is not None, T=round(self.T_bm, 2))
+
+    def _bin_q(self, t_abs):
+        v_ = getattr(self, '_via', None)
+        if v_ is None or self.phase != 'BIN_MOVE':
+            return super()._bin_q(t_abs)
+        el = t_abs - self.t_ph0
+        a_ = XE.minjerk(min(max(el / v_['T1'], 0.0), 1.0))[0]; b_ = XE.minjerk(min(max((el - v_['lag']) / v_['T2'], 0.0), 1.0))[0]
+        return self.q_b0 + a_ * (v_['q_up'] - self.q_b0) + b_ * (self.bin_target - v_['q_up'])
+
     def _advance(self, q):
         el = self.t - self.t_ph0
+        if self.task == 'marker' and self.phase in ('PUSH_OVER', 'PUSH'):
+            self._advance_push(q)
+            return
         if getattr(self, '_hj', None) is not None and self.phase == 'APPROACH' and self.task == 'handle':
             self._hj['g'] = max(self._hj['g'], min(self._hj_gp(self.t + DT, float(math.hypot(q[0] - self._bg[0], q[1] - self._bg[1]))), self._hj['g'] + DT / HJ_TG))
         if AIM_KEEP and self.task == 'handle' and self.phase == 'CLOSE' and getattr(self, '_res_t0', None) != self.t_ph0:   # 剛進閉爪（手指還沒碰到）：量殘餘下垂，只取開合軸
@@ -616,6 +698,8 @@ class DrawerCtrl(PK.TablePickCtrl):
                 self._stop('carry_not_reached', carry_err_mm=round(ep * 1e3, 2))
             return
         super()._advance(q)                                          # handle 的 APPROACH／CLOSE；marker 其餘段（同圓柱）
+        if PUSH and self.task == 'marker' and self.phase == 'CARRY' and getattr(self, 'push', None) is not None and not getattr(self, '_pushed', False):   # 筆抬起確認 ⇒ 直接去推抽屜
+            self._push_begin(q)
 
     def _solve(self, q):
         if self.task == 'marker' and self.phase == 'CARRY':          # 持筆收臂用近距權重（s48：W_FAR 姿態追蹤弱 ⇒ TCP 不動而夾爪傾向面板，link_eef 4.8 mm 被停）
@@ -625,6 +709,8 @@ class DrawerCtrl(PK.TablePickCtrl):
                 return super()._solve(q)
             finally:
                 C0.W_FAR = w_far
+        if self.task == 'marker' and self.phase in ('PUSH_OVER', 'PUSH'):
+            return self._solve_push(q)
         if self.task == 'marker' or (self.task == 'handle' and (self.phase in ('APPROACH', 'CLOSE', 'ALIGN') or (self.flow and self.phase == 'CONFIRM'))):   # 照導航：確認夾住時底盤仍照導航（限速），TCP 世界固定在把手
             return super()._solve(q)
         qp, sp = self._pred(q)
@@ -722,6 +808,31 @@ class DrawerCtrl(PK.TablePickCtrl):
             return None, 'wgmpc_nonfinite'
         return P.wg_result(self, r, src)
 
+
+    def _solve_push(self, q):
+        """推抽屜：手（世界座標）與底盤的參考都照同一條時間軸（同拉開段的作法）；障礙物限制照舊由導航前端給。"""
+        import time
+        qp, sp = self._pred(q)
+        obs = G.MovingGraspCtrl.nav_window(self, q, qp)[2]
+        if obs is None:
+            return None, 'nav_obstacles_stale'
+        pp, tau0 = self.pp, self.t + D_STEPS * PHYS - self.t_push0
+        ts = [tau0 + k * DT for k in range(XO.N + 1)]
+        X = [XO.from_xytheta(*pp.base(t_)) for t_ in ts]; xi = PK.xi_from_X(X, DT)
+        Ts = [pp.tcp(min(t_, pp.To) if self.phase == 'PUSH_OVER' else t_) for t_ in ts]   # 還沒確認高度與位置前，預看不進到「推」
+        arm = dict(mode='active', K=K, tcp='link_tcp', q_arm=qp[3:], s_arm=sp, u_arm_prev=self.u_prev[3:], model=self.cfg.arm_model, T_seq=np.array(Ts), w_p=C0.W_NEAR,
+                   lo=PK.arm_lim(qp[3:])[0], hi=PK.arm_lim(qp[3:])[1], tcp_rel_base=False, qp_solver='gi', **B.W_ARM)
+        mpc = self.mpc; u_min_saved, u_max_saved = np.asarray(mpc.cfg.u_min, float).copy(), np.asarray(mpc.cfg.u_max, float).copy()
+        w0 = time.perf_counter()
+        P.park_cap_apply(mpc, self._park_cap())
+        try:
+            r = mpc.solve(X_now=XO.from_xytheta(*qp[:3]), X_ref_win=np.array(X), xi_ref_win=np.array(xi), xi_prev=self.u_prev[:3], arm=arm, obstacles=obs)
+        finally:
+            mpc.cfg.u_min, mpc.cfg.u_max = u_min_saved, u_max_saved
+        self.wg_log.append((round(self.t, 3), 'marker:' + self.phase, round((time.perf_counter() - w0) * 1e3, 2), str(r.status), 'push', len(obs), int(r.cbf_active)))
+        if not np.isfinite(np.asarray(r.u_opt, float)).all():
+            return None, 'wgmpc_nonfinite'
+        return P.wg_result(self, r, 'push')
 
     def step(self, t, q, phi_meas, finger_meas=None, finger_force=None):
         self.q_arm_now = np.asarray(q[3:], float).copy()                  # 俯視關節空間時長用

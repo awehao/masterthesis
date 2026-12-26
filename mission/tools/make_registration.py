@@ -22,7 +22,7 @@ files += ['evaluation/experiments/20261128_m8_house_r2w3c_scene.json', 'evaluati
 files += ['evaluation/yield_topo.py', 'evaluation/scan_peds.py', 'evaluation/plan_scan.py', 'evaluation/wb_ablate.py', 'evaluation/path_smooth.py']   # 12/25 會車層的替代做法、掃描輪廓估行人（YS_METHOD／YS_PEDS）
 files += ['evaluation/holistic_qp.py']   # W1／E0 Holistic 基線（11/29）
 files += ['evaluation/b_weight/weights.py', 'mission/config/task.env', 'mission/config/isaac.env', 'mission/config/candidate_b_weight.env', 'mission/config/candidate_b_weight2.env']   # 12/25 夜：權重分組與設定檔也凍結（C14 用 PRESET，原本沒列到）
-files += ['evaluation/world_sync.py', 'mission/config/fast_isaac.env', 'mission/config/smooth.env']   # 12/26 加速模式（世界等控制器）與新版設定
+files += ['evaluation/drawer_push.py', 'evaluation/world_sync.py', 'mission/config/fast_isaac.env', 'mission/config/smooth.env']   # 12/26 加速模式（世界等控制器）與新版設定
 files = sorted(set(files))
 os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 out = subprocess.run(['sha256sum'] + files, capture_output=True, text=True, check=True).stdout
