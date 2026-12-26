@@ -44,6 +44,7 @@ SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後
 END_AT = os.environ.get('D2_END_AT', '')                             # 12/15 B1：控制事件名（如 pick_stowed）一出現就收尾（段落評估）；空＝原本
 FS_RETRY_MAX = int(os.environ.get('D2_FS_RETRY_MAX', '3'))   # 首段重送：預計結果可用所需模擬時間（RTF 0.2 下規劃約 1 s 牆鐘＝0.2 s 模擬，留餘量）
 R_REM = int(os.environ.get('D2_R_REM', str(D_STEPS - NPH)))   # 放行收到後到執行器套用的剩餘延遲（步）：總延遲 D＝安全鏈一個 GUARD 週期（NPH）＋剩餘
+WAIT_CTRL_S = float(os.environ.get('D2_WAIT_CTRL', '0') or 0)   # 12/26 模擬加速（Howard「一次模擬都要超久」）：>0 ⇒ 拍首結果還沒到時，模擬世界停下來等控制器（牆鐘上限秒數），不判晚到；0＝原本（物理照牆鐘走、沒到就播停止尾段）
 REL_EXEC = os.environ.get('D2_REL_EXEC', '1') == '1'          # B（Codex 150510）：執行與預測用安全鏈實際放行值
 ISAAC = os.environ.get('D2_PLANT', 'fake') == 'isaac'   # Isaac 模式：受控對象＝Isaac 執行器（每步收 /d2/state、發 /d2/out）；本節點不積分、不發時鐘／odom／掃描／觀察
 ISAAC_TOL = dict(base=0.02, arm=0.05, s=1e-3, q=5e-3)          # Isaac 交權承接容差（實測對模型預測；交權後實際放行照實進管線）
@@ -117,6 +118,8 @@ if os.environ.get('SOLVE_CAPTURE'):                                   # 後續�
 
 
 runner = AE.AheadRunner(None, G.S, NPH, deadline_ms=DL_MS, phi0=phi_b, late_ticks=LATE, door=door, builder=d2_builder)   # 最後一個 fork
+if WAIT_CTRL_S > 0:
+    runner.deadline_ms = max(runner.deadline_ms, WAIT_CTRL_S * 1e3)   # 只放寬「來回多久算晚到」；控制器自己的計算預算（DL_MS）不變
 for k_ in [k_ for k_ in sys.modules if k_.split('.')[0] in ROS_PRE and k_ not in _snap]:
     sys.modules.pop(k_, None)
 sys.modules.update(_snap)
@@ -217,6 +220,7 @@ class WorldD2(Node):
         self.cmd, self.cmd_t = v, self.t
         if self.ca is not None:
             self.ca.on_release(self.n, v)
+        self.flush_prop()                                            # 等待模式：取樣已完成 ⇒ 送出本拍新提案
         if REL_EXEC and self.stage in ('run', 'hold'):              # B（Codex 153710）：依放行流實際收件順序＋固定剩餘執行器延遲 R_REM 生效，不以數值猜對應提案
             k0 = self.n + R_REM
             if self.bsched and self.bsched[-1][0] >= k0:
@@ -315,7 +319,16 @@ class WorldD2(Node):
         if self.ca is not None:
             self.ca.propose(self.n, u, n_eff=n_eff)
         m = Twist(); m.linear.x, m.linear.y, m.angular.z = (float(x) for x in u)
-        self.p_grasp.publish(m)
+        if WAIT_CTRL_S > 0 and ISAAC:                                # 12/26 模擬加速：原速時安全鏈的取樣一定先於本拍新提案（平滑器 50 ms 才動一次）；跑快後新提案會搶先通過、底盤提早 5 步動。
+            self.flush_prop()                                        # ⇒ 新提案等本拍的放行（取樣完成）收到再送（_rel）；第 2 步還沒收到就照送
+            self.prop_hold = (m, self.n)
+        else:
+            self.p_grasp.publish(m)
+
+    def flush_prop(self):
+        if getattr(self, 'prop_hold', None) is not None:
+            m_, self.prop_hold = self.prop_hold[0], None
+            self.p_grasp.publish(m_)
 
     def phi_bound(self, q9):
         b = self.bindinfo
@@ -377,6 +390,23 @@ class WorldD2(Node):
         if d_.get('cfg'):
             self.nav_cfg = d_['cfg']
         self.nav_in, self.nav_in_t = d_, self.t
+
+    def wait_ctrl(self):
+        """12/26 模擬加速：拍首等本拍結果（執行端同時停在這一步等新段）。只等、不改任何判定；等到上限仍沒到 ⇒ 照原規則（晚到）。"""
+        if runner.mode not in ('nominal', 'recover') or runner.pending is None:
+            return
+        w_ = time.perf_counter()
+        runner.poll()
+        while runner.got is None and time.perf_counter() - w_ < WAIT_CTRL_S and runner.proc.is_alive():
+            time.sleep(0.0003)
+            runner.poll()
+        ms_ = (time.perf_counter() - w_) * 1e3
+        st_ = self.meta.setdefault('wait_ctrl', dict(limit_s=WAIT_CTRL_S, n=0, n_wait=0, sum_ms=0.0, max_ms=0.0, n_timeout=0))
+        st_['n'] += 1; st_['sum_ms'] = round(st_['sum_ms'] + ms_, 3); st_['max_ms'] = round(max(st_['max_ms'], ms_), 2)
+        if ms_ > 1.0:
+            st_['n_wait'] += 1
+        if runner.got is None:
+            st_['n_timeout'] += 1
 
     def pub_seg(self):
         """Isaac 本地播放用：本次提交的名目段（起始步、5 步手臂設定點與手指）＋其已核停止尾段（手臂設定點）。底盤不在段內（Isaac 依放行流執行）。"""
@@ -472,6 +502,11 @@ class WorldD2(Node):
                 ph_ = FCA.best_phase(self.rx_steps) or 0                 # 單一控制器：等導航求解設定到了才起點交權（求解器以導航設定建一次）；交權步順延並維持 GUARD 相位
                 n_ = self.n + NPH + 3
                 self.ho['n_h'] = n_ + ((ph_ - n_) % NPH)
+            elif self.ho is not None and self.stage == 'approach' and self.ho.get('unified') and self.n > int(self.ho['n_h']) - NPH:   # 12/26 第 621 趟：狀態訊息比交權請求晚 2.6 s 接通 ⇒ 約定的交權步已過、直接 nack。起點整機靜止，順延到之後的同相位步
+                ph_ = FCA.best_phase(self.rx_steps) or 0
+                n_ = self.n + 3 * NPH; n_old_ = int(self.ho['n_h'])
+                self.ho['n_h'] = n_ + ((ph_ - n_) % NPH)
+                self.ev('handover_shift_late_start', n_h_old=n_old_, n_h=self.ho['n_h'])
             elif self.ho is not None and self.stage == 'approach' and self.n >= int(self.ho['n_h']) - NPH:
                 self.begin_prep(u_b, u_a)
             if self.stage == 'prep' and self.n >= self.prep['n_h']:
@@ -567,7 +602,12 @@ class WorldD2(Node):
                     self.propose(runner.prop0)
                 else:
                     was = runner.mode
+                    if WAIT_CTRL_S > 0 and ISAAC:
+                        self.wait_ctrl()
                     rec = runner.tick_boundary(self.q, self.t - self.t_h + NPH * PHYS, k, phi=self.phi, finger=self.fing if ISAAC else None)
+                    if WAIT_CTRL_S > 0 and ISAAC and runner.mode not in ('nominal', 'recover') and not getattr(self, 'seg_off_sent', False):   # 之後不會再有新段（控制器完成或作廢）⇒ 通知執行端別再等
+                        self.seg_off_sent = True
+                        self.ctl('seg_off', mode=str(runner.mode))
                     if ISAAC and PACE and rec.get('mode') is not None:    # 配速閥：本拍結果的模式／階段 ⇒ 目標 RTF（只改模擬推進速度，不改任何控制判定）
                         want_ = PACE.get('%s:%s' % (rec.get('mode'), rec.get('phase')), PACE.get(str(rec.get('mode')), RTF))
                         if want_ != getattr(self, 'pace_now', RTF):
@@ -642,6 +682,14 @@ class WorldD2(Node):
                         m_ = (k - self.tail_k0) // NPH
                         if 0 <= m_ < len(self.tail_props):
                             self.propose(self.tail_props[m_])
+            if getattr(self, 'prop_hold', None) is not None and self.n - self.prop_hold[1] >= 2:
+                self.meta['prop_hold_timeout'] = self.meta.get('prop_hold_timeout', 0) + 1
+                self.flush_prop()
+            if WAIT_CTRL_S > 0 and ISAAC:                             # 開門第一段在背景規劃時，請執行端照固定速度跑（規劃花的模擬時間才和原本一樣）
+                bz_ = bool(self.fs is not None and self.fs.get('pending'))
+                if bz_ != getattr(self, 'busy_sent', False):
+                    self.busy_sent = bz_
+                    self.ctl('busy', on=int(bz_))
             runner.poll()
             if ISAAC and runner.mode in ('nominal', 'recover'):       # 結果一到、符合提交條件（同 tick_boundary：期限內、附尾段、無中止）⇒ 立即下發，起始步＝下一拍首；拍首前沒到 ⇒ 兩邊都走尾段（判斷一致）
                 g_, p_ = runner.got, runner.pending

@@ -52,10 +52,19 @@ def _nav_vmax_yaml(src):
     import tempfile
     import yaml as _y
     v = os.environ.get('NAV_VMAX', '')
-    if not v:
+    k_sm = float(os.environ.get('NAV_SMOOTHER_K', '1') or 1)          # 12/26 模擬加速：Nav2 速度平滑器照牆鐘每 50 ms 動一次；模擬跑 r 倍時它在模擬裡變成 50·r ms 才動一次。頻率與每秒加速度上限同乘 K ⇒ 每次允許的變化量不變、只是動得更勤
+    hz_cm = os.environ.get('NAV_COSTMAP_HZ', '')                      # 12/26 同上：全域代價圖更新頻率（牆鐘；原檔 1 Hz）
+    if not v and k_sm == 1.0 and not hz_cm:
         return src
-    v = float(v)
     d = _y.safe_load(open(src))
+    if k_sm != 1.0 and 'velocity_smoother' in d:
+        vs_ = d['velocity_smoother']['ros__parameters']
+        vs_['smoothing_frequency'] = float(vs_['smoothing_frequency']) * k_sm
+        for k_ in ('max_accel', 'max_decel'):
+            vs_[k_] = [float(x_) * k_sm for x_ in vs_[k_]]
+    if hz_cm and 'global_costmap' in d:
+        d['global_costmap']['global_costmap']['ros__parameters']['update_frequency'] = float(hz_cm)
+    v = float(v) if v else None
 
     def walk(o):
         if isinstance(o, dict):
@@ -74,8 +83,9 @@ def _nav_vmax_yaml(src):
         elif isinstance(o, list):
             for x in o:
                 walk(x)
-    walk(d)
-    if os.environ.get('NAV_PLANNER') == 'theta' and 'planner_server' in d:   # 12/25 Howard「有更好的嗎」：全域規劃器換成 Theta*（任意角度直線）做對照；不設＝Smac 2D（原本）。參數用 Nav2 預設
+    if v is not None:
+        walk(d)
+    if v is not None and os.environ.get('NAV_PLANNER') == 'theta' and 'planner_server' in d:   # 12/25 Howard「有更好的嗎」：全域規劃器換成 Theta*（任意角度直線）做對照；不設＝Smac 2D（原本）。參數用 Nav2 預設
         d['planner_server']['ros__parameters']['GridBased'] = dict(plugin='nav2_theta_star_planner::ThetaStarPlanner', how_many_corners=8, w_euc_cost=1.0, w_traversal_cost=2.0, allow_unknown=True, use_final_approach_orientation=False)
     fd, path = tempfile.mkstemp(prefix='navvmax_' + os.path.basename(src)[:-5] + '_', suffix='.yaml')
     with os.fdopen(fd, 'w') as f:
@@ -730,7 +740,7 @@ def generate_launch_description():
             output='screen')] if not _no_traffic else []),
 
         # nav + control + perception (wait for gz/robot/TF)
-        TimerAction(period=10.0, actions=nav_nodes),
+        TimerAction(period=float(os.environ.get('NAV_START_DELAY', '10') or 10), actions=nav_nodes),   # 12/26：沒有 Gazebo 時不用等 10 s（快速模擬設 0.5）
 
         TimerAction(period=8.0, actions=[Node(
             package='foxglove_bridge', executable='foxglove_bridge',

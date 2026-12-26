@@ -12,6 +12,7 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__)); WS = os.path.dirname(HERE)
 C = WS + '/後續研究/C_順暢與成功率/'
 FA = [('A', C + 'isaac_1225/isaac.jsonl', 16), ('B', C + 'isaac_1226_格局B/isaac.jsonl', 10)]
+FN = C + 'isaac_1226_定案/isaac.jsonl'                                    # 12/26 晚：加速後的定案批次（26 種情況 × 原本、新版修正後；兩邊同一種跑法），有結果就蓋掉之前的那格
 WHY = {'approach_not_reached': '伸手沒到位', 'not_ready': '控制器沒就緒', 'handle_grasp_evidence_timeout': '抓把手沒抓到', 'grasp_evidence_timeout': '夾取沒抓到',
        'lost_during_bin_move': '判斷圓柱掉了', 'gripper_force_over': '夾爪受力過大', 'unknown': '原因待查'}
 
@@ -48,6 +49,9 @@ def main():
     for L, f, n in FA:
         for x in open(f):
             r = json.loads(x); R[(L, r['group'], r['seed'])] = r
+    new = {}
+    for x in (open(FN) if os.path.exists(FN) else []):
+        r = json.loads(x); k_ = (r['lay'], r['group'], r['seed']); R[k_] = r; new[k_] = r
     cases, fail, done, ok, tm = [], set(), 0, 0, []
     for L, f, n in FA:
         for s in range(1, n + 1):
@@ -60,7 +64,7 @@ def main():
                     tm.append(r2['mission_s'])
             cases.append(dict(id='%s%02d' % (L, s), lay=L, case='%s-%d' % (L, s), orig=c0[0], orig_s=c0[1], before=c1[0], before_s=c1[1], after=c2[0] if r2 else '還沒跑', after_s=c2[1]))
     ran = {(L, s) for (L, g, s) in R if g == o.group}; first = {('B', 2)}
-    dn = dict(first=len(ran & first), failed=len(ran & (fail - first)), rest=len(ran - fail))
+    dn = dict(first=len(ran & first), failed=len(ran & (fail - first)), rest=len(ran - fail), new=len(new), new_o=sum(1 for k_ in new if k_[1] == 'O'), new_c=sum(1 for k_ in new if k_[1] == o.group))
     # 佇列：開始、結束時刻
     q = {}
     if os.path.exists(o.queue):

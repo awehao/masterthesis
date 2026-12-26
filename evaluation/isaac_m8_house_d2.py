@@ -189,6 +189,7 @@ from finger_collision import apply_split                         # noqa: E402
 from isaac_common import bind_friction, bind_frictionless, collision_prims, import_urdf, physics_parts   # noqa: E402
 from isaacsim.core.api.objects import DynamicCylinder, FixedCylinder   # noqa: E402
 import walkers as WK                                             # noqa: E402
+import world_sync as WSY                                         # noqa: E402
 
 # 專案控制模組（ros_stub）會無條件把 sys.modules 裡的 rclpy 與訊息套件換成替身（它們離線用）。這裡在匯入後把真正的模組放回去：
 # 專案模組已拿到的替身參照不受影響（它們不經 ROS 通訊），本程式的 ROS 節點用的是真正的 rclpy。
@@ -203,6 +204,11 @@ ARM = [f'joint{i}' for i in range(1, 7)]
 FINGER_OPEN = float(G.XO.FINGER_OPEN)
 FINGER_TOL_M = 0.0005
 DT, D_STEPS = 0.01, 8
+FABRIC = os.environ.get('D2_FABRIC', '0') == '1'                    # 12/26 模擬加速：物理結果直接放記憶體（Fabric），不每步寫回場景檔（每步省約 3 ms）；算圖也讀記憶體。狀態、接觸、射線本來就讀物理引擎，不受影響
+WALK_FAST = os.environ.get('D2_WALK_FAST', '0') == '1'              # 同上：行人位置直接寫座標欄（原本的批次設定每步 1.2 ms）
+SPIN_FAST = os.environ.get('D2_SPIN_FAST', '0') == '1'              # 同上：收 ROS 訊息改成有訊息才處理（原本固定收 4 次，每步 1.4 ms）
+DET_LAT_S = float(os.environ.get('D2_DET_LAT', '0.05') or 0.05)      # 等待模式：影像偵測結果的固定延遲（模擬秒）
+SELFTEST = os.environ.get('D2_SELFTEST', '0') == '1'                # 新舊模式比對用：不接導航，底盤與手臂命令只由時間決定
 STEP_PROF = os.environ.get('D2_STEP_PROF', '0') == '1'               # 主迴圈分項計時（即時化剖析；不改任何行為）
 RENDER_EVERY = max(1, int(os.environ.get('D2_RENDER_EVERY', '1')))
 BASECAM = os.environ.get('D2_BASECAM', '0') == '1'                 # Howard 11/24：機身相機（base_camera，D435 型，車頭前緣 0.26 m、離地約 0.36 m、朝前）接進住宅任務；與手腕相機輪流送偵測
@@ -343,6 +349,9 @@ class Bridge(Node):
         self.d2_segs, self.n_now, self.bsched = [], 0, []            # 已核段（起始步、名目手臂、手指、尾段手臂）；本步序號；放行排程（生效步、值、前值）
         self.create_subscription(String, '/d2/ctl', self._d2ctl, 20)
         self.d2_out, self.d2_n0, self.d2_bind, self.d2_end, self.d2_abort, self.d2_ctl_log = {}, None, False, False, None, []
+        self.sync = WSY.WorldSync(self, lambda to_: rclpy.spin_once(self, executor=self.ex, timeout_sec=to_), lambda: self.d2_n0, lambda: self.d2_segs,
+                                  lambda: bool(self.d2_end or self.d2_abort or self.abort))   # 12/26 模擬加速：世界等控制器（D2_WAIT_CTRL＝0 ⇒ 不作用）
+        self.ex = None
 
     def _d2out(self, m):
         d = np.asarray(m.data, float)
@@ -382,6 +391,8 @@ class Bridge(Node):
             return
         self.d2_ctl_log.append(dict(c, t_rx=round(self.t, 3)))
         w = c.get('what')
+        if self.sync.ctl(w, c):
+            return
         if w == 'takeover' and self.d2_n0 is None:
             self.d2_n0 = int(c['n0'])
         elif w == 'bind':
@@ -415,6 +426,7 @@ class Bridge(Node):
         if np.isfinite(v).all():
             self.cmd, self.cmd_t = v, self.t
             self.n_cmd += 1
+            self.sync.released(self.n_now)
             if self.d2_n0 is not None:                                # 交權後：放行依收件順序在收件步＋R_REM 生效（拍內斜坡；同控制伺服器的因果排程）
                 k0 = self.n_now + R_REM
                 if self.bsched and self.bsched[-1][0] >= k0:
@@ -463,6 +475,8 @@ def main():
     static = a.static_s > 0
 
     world = World(stage_units_in_meters=1.0, physics_dt=DT, rendering_dt=DT)
+    if FABRIC:
+        world.get_physics_context().enable_fabric(True)
     stage = world.stage
     GroundPlane(prim_path='/World/ground', name='ground', z_position=0.0)
     scn = [pr for pr in stage.Traverse() if pr.IsA(UsdPhysics.Scene)]
@@ -587,6 +601,14 @@ def main():
             print(f'[fc] 行人批次視圖 {"啟用" if walk_view_all is not None else "順序不符、照逐個"}：{[str(x) for x in wv_.prim_paths]}', flush=True)
         except Exception as e_:                                       # noqa: BLE001
             print(f'[fc] 行人批次視圖失敗、照逐個：{e_!r}', flush=True)
+    walk_at = None
+    if walk_list and WALK_FAST:                                       # 直接寫平移欄（父節點為單位變換時，平移＝世界位置）
+        at_ = [stage.GetPrimAtPath(f"/World/walkers/{w_['name']}").GetAttribute('xformOp:translate') for w_ in walk_list]
+        par_ = UsdGeom.XformCache().GetLocalToWorldTransform(stage.GetPrimAtPath('/World/walkers'))
+        ord_ = [list(UsdGeom.Xformable(stage.GetPrimAtPath(f"/World/walkers/{w_['name']}")).GetXformOpOrderAttr().Get())[:1] for w_ in walk_list]
+        if all(x_ and x_.IsValid() and x_.Get() is not None for x_ in at_) and par_ == Gf.Matrix4d(1.0) and all(x_ == ['xformOp:translate'] for x_ in ord_):
+            walk_at = [(x_, type(x_.Get())) for x_ in at_]
+        print(f'[fc] 行人直接寫座標 {"啟用" if walk_at is not None else "條件不符、照原本"}', flush=True)
     world.reset()
     for v in v_tool + [v_base, leaf_v] + ([v_grip] if v_grip is not None else []) + ([v_dr] + v_objs if DRAWER else []):
         v.initialize()
@@ -634,11 +656,17 @@ def main():
         print(f'[fc] 把手 prim 數 {len(hprims)} ≠ 1 ⇒ 拒跑', flush=True)
         return 22
 
-    def truth_handle():                                               # 只供事後評估
+    def _truth_usd():
         M = UsdGeom.XformCache().GetLocalToWorldTransform(hprims[0])
         return np.array([[M[i][j] for j in range(4)] for i in range(4)]).T
+    leaf_T = lambda: T_of(*[np.asarray(x)[0] for x in leaf_v.get_world_poses()])   # noqa: E731
+    leaf_off = np.linalg.inv(leaf_T()) @ _truth_usd()                 # 把手相對門扇（固定）；Fabric 模式場景檔不更新 ⇒ 由門扇位姿推回
+
+    def truth_handle():                                               # 只供事後評估
+        return leaf_T() @ leaf_off if FABRIC else _truth_usd()
     eef = [b for b in bodies if name_of(b) == 'link_eef'][0]
     T_mount = W0.urdf_chain_T(a.urdf, 'link_eef', W0.OPT)
+    v_eef = v_tool[[name_of(b) for b in tool_bodies].index('link_eef')]
     cam = Camera(prim_path=f'{eef}/wrist_cam', resolution=CAM['res'], frequency=CAM['hz'])
     cam.initialize()
     cam.add_distance_to_image_plane_to_frame()
@@ -739,6 +767,7 @@ def main():
         from rclpy.executors import SingleThreadedExecutor
         _EX = SingleThreadedExecutor()
         _EX.add_node(node)
+    node.ex = _EX
     tg_, _ = _DET.recv()
     if tg_ != 'ready':
         print('[fc] 偵測程序未就緒 ⇒ 拒跑', flush=True)
@@ -754,7 +783,7 @@ def main():
     s = q_s[3:].copy()                                                # 手臂設定點
     pipe = [np.zeros(9) for _ in range(D_STEPS)]
     latch, contact_max, clock_bad, step_wall = None, dict(n=0.0, who=None), 0, []
-    w_all0 = time.perf_counter()
+    w_all0 = w_prev = time.perf_counter()
     t_done, scan_min_log = None, float('nan')
     n_steps = int(round((a.static_s if static else a.sim_limit_s) / DT))
     scan_every, pub_every = max(int(round(1.0 / (a.scan_hz * DT))), 1), 2
@@ -881,6 +910,8 @@ def main():
     try:
         for k in range(n_steps):
             w_step0 = time.perf_counter()
+            if k == 20:
+                open(os.path.join(a.out, 'loop_on'), 'w').close()    # 12/26 快速啟動：告訴啟動腳本迴圈已開始
             if STEP_PROF: _SP_T[0] = w_step0
             if gc_stat['frozen'] is not None and k % 1000 == 999:        # 第 120 趟：迴圈內累積的紀錄物件仍讓第二代回收每 1.6 s 跑一次（最長 180 ms）⇒ 每 1000 步再凍結一次
                 _gc.freeze()
@@ -889,11 +920,10 @@ def main():
             q, jp = q9()
             cam_need_ = RENDER_EVERY <= 4 or not CAM_POSE_WIN or (k % RENDER_EVERY) in (0, 1, RENDER_EVERY - 1, RENDER_EVERY - 2, RENDER_EVERY - 3)   # 即時化：相機世界位姿只在算圖前後幾步讀（影格只查算圖時刻的狀態；其他步不會被查）
             if cam_need_:
-                pos_r, q_r = cam.get_world_pose(camera_axes='ros')
-            hist[int(round(t_sim / DT))] = dict(t_sim=t_sim, q=q.copy(), T_render=T_of(pos_r, q_r) if cam_need_ else None, map_odom=node.map_odom, s=s.copy())
+                T_rend_ = (T_of(*[np.asarray(x)[0] for x in v_eef.get_world_poses()]) @ T_mount) if FABRIC else T_of(*cam.get_world_pose(camera_axes='ros'))
+            hist[int(round(t_sim / DT))] = dict(t_sim=t_sim, q=q.copy(), T_render=T_rend_ if cam_need_ else None, map_odom=node.map_odom, s=s.copy())
             if cam_b is not None and cam_need_:
-                pb_, qb_ = cam_b.get_world_pose(camera_axes='ros')
-                hist[int(round(t_sim / DT))]['T_render_b'] = T_of(pb_, qb_)
+                hist[int(round(t_sim / DT))]['T_render_b'] = (T_of(*[np.asarray(x)[0] for x in v_base.get_world_poses()]) @ T_bl_) if FABRIC else T_of(*cam_b.get_world_pose(camera_axes='ros'))
             if len(hist) > 300:
                 for kk in sorted(hist)[:len(hist) - 300]:
                     hist.pop(kk, None)
@@ -903,6 +933,8 @@ def main():
             post = node.d2_n0 is not None and n_now >= node.d2_n0
             phi_now = door_q()
             node.n_now = n_now
+            if post:
+                node.sync.wait_release(n_now)                         # 先收到本拍放行，再發這一步的狀態
             kb_ = []
             for i_ in range(R_REM + 1):                               # 步 n…n＋R_REM 的實際底盤（已收到的放行決定；排程未生效前＝在途管線輸出）
                 b_ = node.base_at(n_now + i_) if post else None
@@ -950,7 +982,11 @@ def main():
             if STEP_PROF: _sp_mark('st_check')
             if walk_views:                                            # 行人移動（模擬時間；D2_WALKER_YIELD 時各自進度、遇機器人讓路）
                 WK.crowd_step(t, q[:2], walk_list)
-                if walk_view_all is not None:
+                if walk_at is not None:
+                    with Sdf.ChangeBlock():
+                        for w_, (at_, ty_) in zip(walk_list, walk_at):
+                            p_ = WK.crowd_pos(w_, t); at_.Set(ty_(*[float(np.float32(x_)) for x_ in (p_[0], p_[1], w_['height'] / 2)]))
+                elif walk_view_all is not None:
                     walk_view_all.set_world_poses(positions=np.array([[p_[0], p_[1], w_['height'] / 2] for w_ in walk_list for p_ in (WK.crowd_pos(w_, t),)], np.float32))
                 else:
                     for w_, v_ in zip(walk_list, walk_views):
@@ -960,8 +996,14 @@ def main():
                     walk_log.append([float(t)] + [float(x) for w_ in walk_list for x in WK.crowd_pos(w_, t)])
             if STEP_PROF: _sp_mark('state')
             # ---- ROS 收命令
-            for _ in range(4):
-                rclpy.spin_once(node, executor=_EX, timeout_sec=0.0)
+            if SPIN_FAST and _EX is not None:
+                WSY.drain(_EX)
+            else:
+                for _ in range(4):
+                    rclpy.spin_once(node, executor=_EX, timeout_sec=0.0)
+            if SELFTEST:                                              # 新舊模式比對：命令只由時間決定（慢速、停站、手臂各軸小幅擺動）
+                node.cmd = np.array([0.10 * math.sin(0.5 * t), 0.08 * math.sin(0.35 * t), 0.25 * math.sin(0.4 * t)]); node.cmd_t = t
+                node.acmd = np.array([0.05 * math.sin((0.4 + 0.1 * i_) * t) for i_ in range(6)]); node.acmd_t = t
             if node.d2_abort is not None and node.abort is None:
                 node.abort = 'd2_world:' + node.d2_abort
             if node.abort is not None and latch is None:              # 監督節點要求模擬工程中止：沒有核過的停法 ⇒ 不再步進物理
@@ -979,7 +1021,9 @@ def main():
                 s = np.clip(s + DT * ue[3:], LO, HI)
                 fcmd = FINGER_OPEN
             else:                                                     # 交權後：本地播放控制伺服器下發的已核段／尾段（Codex 20261117_173459）；底盤＝放行排程
-                if n_now % 5 == node.d2_n0 % 5:                       # 拍首：等新段到本步配速時限為止（物理照牆鐘，不多等）
+                if node.sync.on and n_now % 5 == node.d2_n0 % 5:
+                    node.sync.wait_seg(n_now)                          # 等待模式：世界等控制器
+                elif n_now % 5 == node.d2_n0 % 5:                     # 拍首：等新段到本步配速時限為止（物理照牆鐘，不多等）
                     tgt_w_ = w_all0 + pace_off + (t + DT) / rtf_now
                     if CATCHUP_MAX_S > 0:
                         tgt_w_ = max(tgt_w_, bnd_w[0] + DT / rtf_now)   # 補步中仍保留拍首等段窗口 ≥ 1 步（同準時時的窗口）
@@ -1148,6 +1192,8 @@ def main():
             base_cmd(ue[:3], float(q[2]))
             if STEP_PROF: _sp_mark('apply')
             # ---- 發布
+            if post and (n_now - node.d2_n0) % 5 == 0:
+                node.sync.wait_chain(n_now)                            # 輪級防護收到這一步的時鐘就取樣 ⇒ 先等上一拍的提案走完安全鏈
             ck = Clock()
             ck.clock = node.stamp()
             node.p_clock.publish(ck)
@@ -1240,7 +1286,7 @@ def main():
                                    hprior=([float(v) for v in reg['drawer']['pose'][:2]] + [math.radians(float(reg['drawer']['pose'][2]))] if (DRAWER and HANDLE_VISION and not dr_bound and (not dr_released or dr_pen_binned)
                                            and float(np.hypot(f['q'][0] - reg['drawer']['pose'][0], f['q'][1] - reg['drawer']['pose'][1])) < 3.0) else None)))
                     det_busy = True
-            if det_busy and _DET.poll(0):
+            if det_busy and (_DET.poll(0) if not node.sync.on else (t >= min(p_['t_sent'] for p_ in det_pend.values()) + DET_LAT_S - 1e-9 and _DET.poll(3.0))):   # 等待模式：偵測結果固定在送出後 DET_LAT_S（模擬秒）生效，沒好就等（以往實測中位 0.02–0.03、90% 0.04–0.05 s）
                 _, rr = _DET.recv()
                 det_busy = False
                 pd = det_pend.pop(rr['seq'])
@@ -1295,7 +1341,12 @@ def main():
             pace.setdefault('sim_s_at', {})[str(rtf_now)] = round(pace.get('sim_s_at', {}).get(str(rtf_now), 0.0) + DT, 3)
             tgt_w = w_all0 + pace_off + (t + DT) / rtf_now                       # RTF 上限配速：早到就睡；晚到不補步（重設基準，實得 RTF ≤ 目標）——物理照牆鐘推進、不等任何計算
             now_w = time.perf_counter()
-            if now_w < tgt_w:
+            if node.sync.on:                                              # 等待模式：每步的目標牆鐘從上一步接續（落後不補步）
+                tgt_w = w_prev + DT / node.sync.rate(float(a.rtf), post)
+                if now_w < tgt_w:
+                    time.sleep(tgt_w - now_w); pace['slept_s'] += tgt_w - now_w
+                w_prev = max(now_w, tgt_w)
+            elif now_w < tgt_w:
                 time.sleep(tgt_w - now_w); pace['slept_s'] += tgt_w - now_w
             else:
                 if now_w - tgt_w > 0.05:
@@ -1347,6 +1398,7 @@ def main():
                cmds_received=dict(base=node.n_cmd, arm=node.n_acmd), base_travel_m=round(float(np.abs(np.diff(R[:, 1:3], axis=0)).sum()), 3) if len(R) > 1 else 0.0,
                sources=dict(odom='物理位姿直接當里程（理想，無滑移）', scan='PhysX 射線 360 道，略過機器人自身形狀，無雜訊', pose_for_camera='渲染時刻的關節／底盤讀值 FK', delay='8 步在途管線（軟體模型）'),
                step_wall_ms_p50=round(float(np.median(step_wall)) * 1e3, 1) if step_wall else None, supervisor_done=t_done is not None,
+               sync=dict(node.sync.report(), fabric=FABRIC, walk_fast=WALK_FAST, spin_fast=SPIN_FAST),
                pacing=dict(pace, rtf_target=a.rtf, note='物理依牆鐘固定 RTF 推進、不等計算；behind＝迴圈本身（算圖、射線、發布）比目標慢的步數與最大落後'), detector=dict(process='獨立程序（模擬器前 fork）', pending_at_end=len(det_pend)))
     res['gc'] = dict(gc_stat, ms_sum=[round(x, 1) for x in gc_stat['ms_sum']], ms_max=[round(x, 1) for x in gc_stat['ms_max']])
     if STEP_PROF:

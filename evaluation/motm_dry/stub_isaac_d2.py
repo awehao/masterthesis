@@ -24,6 +24,7 @@ for k_ in [k_ for k_ in sys.modules if k_.split('.')[0] in ROS_PRE and k_ not in
     sys.modules.pop(k_, None)
 sys.modules.update(_snap)
 import world_node as WN                                              # noqa: E402
+import world_sync as WSY                                              # noqa: E402
 
 K = XE.K
 PHYS, D = 0.01, 8
@@ -163,9 +164,15 @@ class Stub(Node):
         self.segs, self.bsched, self.stat = [], [], dict(seg=0, tail=0, tail_end=0, no_segment=0)
         self.tail_log = []
         self.create_subscription(String, '/d2/ctl', self._ctl, 20)
+        self.ex = None
+        if WSY.LIMIT_S > 0:                                           # 常駐執行器（rclpy.spin_once 每次都要把節點加入再移除，每步約 1.5 ms）
+            from rclpy.executors import SingleThreadedExecutor
+            self.ex = SingleThreadedExecutor(); self.ex.add_node(self)
+        self.sync = WSY.WorldSync(self, lambda to_: rclpy.spin_once(self, executor=self.ex, timeout_sec=to_), lambda: self.n0, lambda: self.segs, lambda: bool(self.end or self.abort))   # 12/26 模擬加速：世界等控制器（D2_WAIT_CTRL＝0 ⇒ 不作用）
 
     def _cmd(self, m):
         v = np.array([m.linear.x, m.linear.y, m.angular.z]); self.cmd, self.cmd_t = v, self.t
+        self.sync.released(self.n)
         if self.n0 is not None:                                       # 同 Isaac 執行器：收件步＋R_REM 生效
             k0 = self.n + R_REM
             if self.bsched and self.bsched[-1][0] >= k0:
@@ -201,6 +208,8 @@ class Stub(Node):
 
     def _ctl(self, m):
         c = json.loads(m.data); w = c.get('what')
+        if self.sync.ctl(w, c):
+            return
         if w == 'takeover' and self.n0 is None:
             self.n0 = int(c['n0'])
         elif w == 'door_reset':                                       # 回程關門：允許第二次綁定
@@ -412,7 +421,7 @@ class Stub(Node):
         self.p_obs.publish(Float64MultiArray(data=data))
 
     def loop(self):
-        n_steps = int(T_END / PHYS)
+        n_steps = int(T_END / PHYS); self.w_all0 = self.w_prev = time.perf_counter()
         for k in range(n_steps):
             if self.abort or (self.end and self.t - self.t_end >= 1.0 if self.end and hasattr(self, 't_end') else False):
                 break
@@ -420,6 +429,8 @@ class Stub(Node):
                 self.t_end = self.t
             n = self.n
             post_ = self.n0 is not None and n >= self.n0
+            if post_:                                                 # 先收到本拍放行，再發這一步的狀態（原速時的先後）
+                self.sync.wait_release(n)
             kb_ = []
             for i_ in range(R_REM + 1):
                 b_ = self.base_at(n + i_) if post_ else None
@@ -427,9 +438,15 @@ class Stub(Node):
                     b_ = np.asarray(self.pipe[i_ + 1][:3], float) if i_ + 1 < len(self.pipe) else np.zeros(3)   # 替身管線先移位再取值 ⇒ 本步套用＝移位前的第 1 筆
                 kb_ += [float(x) for x in b_]
             self.p_d2.publish(Float64MultiArray(data=[float(n), self.t, *[float(x) for x in self.q], self.phi, self.fing, self.fing, *[float(x) for x in self.s], *[float(x) for x in np.concatenate(self.pipe)], *kb_, float(self.ffor[0]), float(self.ffor[1])]))
-            for _ in range(4):
-                rclpy.spin_once(self, timeout_sec=0.0)
-            tgt_w = self.w0 + (self.t + PHYS) / RTF
+            if self.ex is not None:
+                WSY.drain(self.ex)
+            else:
+                for _ in range(4):
+                    rclpy.spin_once(self, timeout_sec=0.0)
+            if self.sync.on:                                          # 等待模式：每步的目標牆鐘從上一步接續（落後不補步）
+                tgt_w = self.w_prev + PHYS / self.sync.rate(RTF, self.n0 is not None)
+            else:
+                tgt_w = self.w0 + (self.t + PHYS) / RTF
             post = self.n0 is not None and n >= self.n0
             if not post:
                 u_in = self.cmd if (self.t - self.cmd_t <= 0.5 and self.cmd_t >= 0) else np.zeros(3)
@@ -438,6 +455,7 @@ class Stub(Node):
                 ue = self.pipe[0]; self.s = self.s + PHYS * ue[3:]; tw, tgt = ue[:3], self.s
             else:                                                     # 同 Isaac 執行器：本地播放已核段／尾段；底盤＝放行排程（排程生效前排空在途管線）
                 if n % 5 == self.n0 % 5:
+                    self.sync.wait_seg(n)                              # 世界等控制器
                     while not any(sg[0] == n for sg in self.segs) and time.perf_counter() < tgt_w:
                         rclpy.spin_once(self, timeout_sec=0.001)
                 ent, src_ = None, None
@@ -503,6 +521,8 @@ class Stub(Node):
                 self.door_contact()
             if not isinstance(self.bind, dict):
                 self.obs()                                            # 綁定前持續合成觀察（同 Isaac 端偵測持續運作）
+            if post and (n - self.n0) % 5 == 0:                       # 防護層在下一步的時鐘取樣（交權時對齊的相位）
+                self.sync.wait_chain(n)
             self.t = round(self.t + PHYS, 10); self.n += 1
             ck = Clock(); ck.clock = self.stamp(); self.p_clock.publish(ck)
             if self.n % 2 == 0:
@@ -532,8 +552,9 @@ class Stub(Node):
             now = time.perf_counter()
             if now < tgt_w:
                 time.sleep(tgt_w - now)
+            self.w_prev = max(now, tgt_w)
         json.dump(dict(bin_objs=self.bin_objs, stage=self.stage, cyl=dict(xy0=CYL_XY.tolist(), seed=CYL_SEED, z0=CYL_Z0, end=self.cyl_p.tolist(), attached=self.cyl_att is not None),
-                       drawer=dict(q_end=self.dr_q, marker0=MK0.tolist(), marker_end=self.cyl_p.tolist(), marker_attached=self.cyl_att is not None) if DRAWER else None, tail_log=self.tail_log, stat=self.stat, n0=self.n0, abort=self.abort, end=self.end, phi_end_deg=math.degrees(self.phi)), open(OUT + '_stub.json', 'w'), indent=1)
+                       drawer=dict(q_end=self.dr_q, marker0=MK0.tolist(), marker_end=self.cyl_p.tolist(), marker_attached=self.cyl_att is not None) if DRAWER else None, tail_log=self.tail_log, stat=self.stat, wait_ctrl=self.sync.report(), wall_s=round(time.perf_counter() - self.w_all0, 1), n0=self.n0, abort=self.abort, end=self.end, phi_end_deg=math.degrees(self.phi)), open(OUT + '_stub.json', 'w'), indent=1)
         np.savez_compressed(OUT + '_stub.npz', rows=np.array(self.rows, float))
 
 

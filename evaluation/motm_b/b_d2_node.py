@@ -55,6 +55,8 @@ HEAD_DOOR_R = float(os.environ.get('HEAD_DOOR_R', '0.0'))            # 回程關
 NOPATH_RECOVER = os.environ.get('B_NOPATH_RECOVER', '1') == '1'       # 穿門後：送出目標 NOPATH_S 秒仍無新路徑 ⇒ 清全域代價圖＋丟目前途經點
 NOPATH_S = float(os.environ.get('B_NOPATH_S', '4.0'))
 HO_LEAD = int(os.environ.get('B_HO_LEAD', '3'))
+HO_T0 = float(os.environ.get('B_HO_T0', '0') or 0)                   # 12/26 模擬加速：>0 ⇒ 在這個模擬時刻交權出發（每趟相同；行人相位用 D2_WALKER_T0 對齊到要比較的那一趟）；0＝原本（啟動好就出發）
+READY_FILE = os.environ.get('B_READY_FILE', '')                       # 12/26 快速啟動：導航定位與清代價圖做完才會出現的檔案（監督節點可以先開著等）；空＝原本
 SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後續研究 B1：'table'＝茶几段起點（穿門後客廳起跑；不送門目標、直接走穿門後的茶几流程）；空＝原本
 PICK_FLOW = os.environ.get('PICK_FLOW', '0') == '1'                 # Howard 11/21 晚：移動中夾取但不要經過線——底盤照導航（目標＝下一站、途經抓取點附近），夾時才轉、限速，閉爪看狀態
 FLOW_V = float(os.environ.get('PICK_FLOW_V', '0.06'))
@@ -668,6 +670,24 @@ def worker(conn):
             conn.send(('error', ver, traceback.format_exc()[-800:]))
 
 
+import threading as _thr
+BUSY_RTF = float(os.environ.get('D2_BUSY_RTF', '0') or 0)             # 12/26 模擬加速：>0 ⇒ 背景計算（選底盤位、觀察位、進門規劃；花固定牆鐘時間）進行中通知執行端放慢，免得模擬越快、計算占的模擬時間越長；0＝原本
+
+
+class _BgThread(_thr.Thread):
+    """同 threading.Thread，只多數「現在有幾個在跑」。"""
+    n_run, _lk = 0, _thr.Lock()
+
+    def run(self):
+        with _BgThread._lk:
+            _BgThread.n_run += 1
+        try:
+            super().run()
+        finally:
+            with _BgThread._lk:
+                _BgThread.n_run -= 1
+
+
 def main():
     out = sys.argv[1]
     parent, child = mp.Pipe()
@@ -752,6 +772,8 @@ def main():
             self.obs_T = []
             self.still_t = None; self.n_late = 0; self.n_fwd = 0; self.b_prev = None; self.stale = []; self.odom_rates = (9.0, 9.0, 9.0); self.od_prev = None; self.last_cert = None
             self.create_timer(DT, self.tick)
+            self.p_busy = self.create_publisher(String, '/d2/busy', 10) if BUSY_RTF > 0 else None
+            self.busy_last, self.busy_s, self.busy_t0 = False, 0.0, None
 
         def now(self):
             return self.get_clock().now().nanoseconds * 1e-9
@@ -1155,7 +1177,7 @@ def main():
                             if box['sel'] is not None:
                                 box['sel']['convergent'] = True
                         box['ms'] = (time.perf_counter() - w0) * 1e3; box['done'] = True
-                    self.pick_th = threading.Thread(target=_sel, daemon=True); self.pick_th.start()
+                    self.pick_th = _BgThread(target=_sel, daemon=True); self.pick_th.start()
                     self.event('pick_estimate', c_map=[round(float(x), 4) for x in c_map], n_obs=len(self.cyl_obs))
             if self.pick_th is not None and self.pick_box.get('done') and self.pick_sel is None:
                 sel = self.pick_box['sel']; self.pick_th = None
@@ -1195,7 +1217,7 @@ def main():
                         w0 = time.perf_counter()
                         box['res'] = CR_.path_ext(Tg_, p_[:2], p_[2], mvd_, b0p_, v_now_, extra_dirs=xd_, **(dict(v_cap=float(vg_)) if vg_ is not None else {}))   # V_AUTO：依路徑重算經過速度時上限＝選位最高檔（原 PATH_V_CAP 0.15）
                         box['ms'] = (time.perf_counter() - w0) * 1e3; box['done'] = True
-                    threading.Thread(target=_pe, daemon=True).start()
+                    _BgThread(target=_pe, daemon=True).start()
                     self.event('path_ext_start', dist=round(float(np.hypot(*(self.b_od_now[:2] - b0p_[:2]))), 3), v_now=round(v_now_, 3), dir=[round(float(x), 3) for x in mvd_])
                 elif pe_ is not None and pe_.get('done') and not pe_.get('sent'):
                     pe_['sent'] = True
@@ -1249,7 +1271,7 @@ def main():
                                 w0 = time.perf_counter()
                                 box['sel'] = CRr_.select_motm(c_, b_, PICK_MOTM_V, goal_next=np.asarray(DR_PRIOR[:2], float) if CHAIN else None)
                                 box['ms'] = (time.perf_counter() - w0) * 1e3; box['done'] = True
-                            threading.Thread(target=_rs, daemon=True).start()
+                            _BgThread(target=_rs, daemon=True).start()
                             self.event('pick_line_blocked', n=self._n_resel)
                             return
                     if dist_ <= PICK_LINE_SEND:
@@ -1291,7 +1313,7 @@ def main():
                                 self._next_via_new = [] if v_ is None else [list(p_) for p_ in v_[::-1]]
                             except Exception as e_:                    # noqa: BLE001
                                 self._next_via_new = None; self._next_via_err = repr(e_)[:120]
-                        threading.Thread(target=_rv, daemon=True).start()
+                        _BgThread(target=_rv, daemon=True).start()
                 return
             if PICK_FLOW and getattr(self, '_flow_next', None) is not None and not self.pick_via:
                 self.next_via, self._flow_next = self._flow_next, None   # 抓取點途經點走完 ⇒ 接往下一站的途經點
@@ -1329,7 +1351,7 @@ def main():
                 except Exception as e:                                 # noqa: BLE001
                     box['sel'], box['err'] = None, repr(e)[:300]
                 box['ms'] = (time.perf_counter() - w0) * 1e3; box['done'] = True
-            th = threading.Thread(target=_run, daemon=True); th.start()
+            th = _BgThread(target=_run, daemon=True); th.start()
             return box
 
         def _dr_goal(self, b_od):
@@ -1461,7 +1483,7 @@ def main():
                         w0 = time.perf_counter()
                         box['res'] = R_.path_ext_handle(Tg_, p_[:2], p_[2], mvd_, b0_, v_now_, extra_dirs=xd_)
                         box['ms'] = (time.perf_counter() - w0) * 1e3; box['done'] = True
-                    threading.Thread(target=_pe, daemon=True).start()
+                    _BgThread(target=_pe, daemon=True).start()
                     self.event('dr_path_ext_start', dist=round(dd_, 3), v_now=round(v_now_, 3))
                 elif pe_ is not None and pe_.get('done') and not pe_.get('sent'):
                     pe_['sent'] = True; r_ = pe_.get('res')
@@ -1794,6 +1816,8 @@ def main():
             self.cur_map = np.r_[c * b_od[0] - s_ * b_od[1] + T_ref[0], s_ * b_od[0] + c * b_od[1] + T_ref[1], b_od[2] + T_ref[2]]
             self.T_ref_now = np.asarray(T_ref, float)
             if self.mode == 'INIT':
+                if (HO_T0 > 0 and t < HO_T0 - (NPH + HO_LEAD) * PHYS - 1e-9) or (READY_FILE and not os.path.exists(READY_FILE)):
+                    return
                 tag, pay = self.ask('prior', {}, 5.0)
                 if tag != 'prior':
                     self.abort('prior_failed', detail=str(pay)[:200]); return
@@ -2178,6 +2202,14 @@ def main():
     try:
         while rclpy.ok() and not n.done_sent:
             rclpy.spin_once(n, timeout_sec=0.01)
+            if n.p_busy is not None:
+                b_ = _BgThread.n_run > 0 or n.req is not None
+                if b_ != n.busy_last:
+                    n.busy_last = b_; n.p_busy.publish(String(data='1' if b_ else '0'))
+                    if b_:
+                        n.busy_t0 = time.perf_counter()
+                    elif n.busy_t0 is not None:
+                        n.busy_s += time.perf_counter() - n.busy_t0
             if n.xstate is not None and ('world_end' in n.xstate or 'latched' in n.xstate):
                 n.event('executor_state', state=n.xstate[:200]); break
     except KeyboardInterrupt:

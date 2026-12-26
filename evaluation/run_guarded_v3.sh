@@ -23,7 +23,7 @@ WS="$(cd "$(dirname "$0")/.." && pwd)"
 # Shared by physical runs and replays. Check before creating the run directory
 # or starting any child, so a refused launch cannot look like a physical trial.
 # The lock is held by this guard (and inherited children) through cleanup.
-ISAAC_LOCK_PATH="${XDG_RUNTIME_DIR:-/tmp}/masterthesis-isaac-$(id -u).lock"
+ISAAC_LOCK_PATH="${XDG_RUNTIME_DIR:-/tmp}/masterthesis-isaac-$(id -u)${LANE:+.lane$LANE}.lock"   # 12/26：LANE 有值＝平行車道（由 isaac_par.sh 控制最多兩個），每車道一把鎖
 if ! command -v flock >/dev/null 2>&1; then
   echo '找不到 flock，無法保證單一 Isaac 執行，拒跑'; exit 95
 fi
@@ -36,7 +36,7 @@ ACTIVE_ISAAC=$(ps -u "$(id -u)" -o pid=,comm=,args= | awk '
   $2 ~ /^(kit|isaacsim|ffmpeg)$/ ||
   ($2 ~ /^python/ && ($0 ~ /\/isaacsim[^ ]*\/bin\/python/ || $0 ~ /evaluation\/isaac_/)) {print $1, $2}
 ')
-if [ -n "$ACTIVE_ISAAC" ]; then
+if [ -n "$ACTIVE_ISAAC" ] && [ -z "${LANE:-}" ]; then
   echo "已有 Isaac／重播／編碼程序（PID／名稱）：$ACTIVE_ISAAC；本趟未啟動"; exit 95
 fi
 LIMIT="${THERMAL_LIMIT:-92}"

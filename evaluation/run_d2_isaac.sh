@@ -40,6 +40,7 @@ cp "$FREEZE" "$DIR/versions.sha256"
 set +u; source /opt/ros/jazzy/setup.bash; source install/setup.bash; set -u
 PAT="[s]can_safety_shield|[w]heel_limit_guard|[v]elocity_smoother|[g]mpc_node|[g]mpc_task_node|[p]lanner_server|[w]orld_node.py|[w]orld_d2_node|[m]erge_node.py|[b]_capture_node|[b]_d2_node"
 n=$(pgrep -fc "$PAT" || true)
+[ -n "${LANE:-}" ] && n=0                                           # 12/26 平行車道：各車道用自己的 ROS domain，不看別的車道
 if [ "$n" != "0" ]; then say "已有導航／乾跑節點在跑（$n 個）⇒ 拒跑"; exit 99; fi
 say "=== D2 共同核心開門：RUN_ID=$RUN_ID START=$START SIM_LIMIT=$SIM_LIMIT RTF=$RTF domain=$ROS_DOMAIN_ID；凍結 $FREEZE 全部相符；機器 $(hostname)／$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)／$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1)；電源 $(powerprofilesctl get 2>/dev/null)"
 say "平台 $PLATFORM 排程：Isaac $ISAAC_CPUS；導航 $NAV_CPUS；監督 $SUP_CPUS（池 $B_POOL_N）；規劃 $B_PLANNER_CPUS；控制伺服器 $WORLD_CPUS（池 $POOL_N）；展示期限 ${B_DEADLINE_MS}／${AHEAD_DIAG_DEADLINE_MS} ms（非即時）"
@@ -47,7 +48,7 @@ PIDS=()
 cleanup(){
   trap - EXIT
   for p in "${PIDS[@]}"; do kill -INT -- "-$p" 2>/dev/null; done
-  sleep 4
+  for i_ in $(seq 20); do a_=0; for p in "${PIDS[@]}"; do kill -0 -- "-$p" 2>/dev/null && a_=1; done; [ $a_ = 0 ] && break; sleep 0.2; done   # 最多等 4 s，都結束就往下
   for p in "${PIDS[@]}"; do kill -KILL -- "-$p" 2>/dev/null; done
   left=$(pgrep -fc "$PAT" || true); say "收尾完成；殘留導航節點 $left"
 }
@@ -55,10 +56,42 @@ trap cleanup EXIT
 setsid systemd-run --user --scope -q -p MemoryMax="$MEM_MAX" -p MemorySwapMax=0 taskset -c "$ISAAC_CPUS" env -u VIRTUAL_ENV "$ISAAC_PY" -u evaluation/isaac_m8_house_d2.py --out "$DIR" --start "$START" --arm="$ARM" --sim-limit-s "$SIM_LIMIT" --rtf "$RTF" > "$DIR/sim.log" 2>&1 < /dev/null &
 SIM=$!
 sleep 1
-P=$(pgrep -f "[i]saac_m8_house_d2.py.*runs/$RUN_ID" | head -1)
+P=$(pgrep -f "[i]saac_m8_house_d2.py.*runs/$RUN_ID " | head -1); [ -n "$P" ] || P=$(pgrep -f "[i]saac_m8_house_d2.py.*runs/$RUN_ID" | head -1)
 say "  起 sim PID=${P:-$SIM}"
 trap 'say "收到 TERM"; [ -n "${P:-}" ] && kill -TERM "$P" 2>/dev/null; sleep 3; [ -n "${P:-}" ] && kill -KILL "$P" 2>/dev/null; exit 143' TERM
 trap 'say "收到 INT"; [ -n "${P:-}" ] && kill -TERM "$P" 2>/dev/null; exit 130' INT
+SX=$(echo "$START" | cut -d, -f1); SY=$(echo "$START" | cut -d, -f2); SYAW=$(echo "$START" | cut -d, -f3)
+PYS="env -u VIRTUAL_ENV PATH=/usr/local/bin:/usr/bin:/bin /usr/bin/python3"
+if [ "${FAST_START:-0}" = "1" ]; then                                # 12/26 模擬加速：導航、控制伺服器、監督和 Isaac 同時開（等 /clock）；Isaac 一開始走、導航一就緒就定位出發。參數檔傾印與排程紀錄改在出發後背景做
+  export B_READY_FILE="$DIR/nav_ready"; rm -f "$B_READY_FILE"
+  if [ "${D2_DOOR_CLOSE:-0}" = "1" ]; then
+    export SHIELD_SCAN_TOPIC=/scan_shield
+    setsid taskset -c "$SUP_CPUS" $PYS -u evaluation/door_leaf_scan_mask.py > "$DIR/mask.log" 2>&1 < /dev/null & PIDS+=( $! )
+  fi
+  NO_GZ=1 BIGARENA=1 SCENE="${M8_MAP:-mission_house_m8}" NO_TRAFFIC=1 HEADING=1 GUARD=1 SHIELD=1 GMPC_TASK=1 GMPC_CMD_TOPIC=cmd_vel_nav_raw SPAWN_X="$SX" SPAWN_Y="$SY" \
+    setsid taskset -c "$NAV_CPUS" ros2 launch my_omnibot_description omni_bot_dynamic.launch.py gui:=false use_arm:=true ${LAUNCH_EXTRA:-} > "$DIR/launch.log" 2>&1 < /dev/null & PIDS+=( $! )
+  [ "${D2_ROS_LOG:-0}" = "1" ] && { setsid taskset -c "$NAV_CPUS" $PYS -u evaluation/far_dry/logger_node.py "$DIR/ros" > "$DIR/logger.log" 2>&1 < /dev/null & PIDS+=( $! ); }
+  WENV=(env); [ -n "${WORLD_BLAS:-}" ] && WENV=(env "LD_LIBRARY_PATH=$WORLD_BLAS:${LD_LIBRARY_PATH:-}" OPENBLAS_NUM_THREADS=1)
+  setsid taskset -c "$WORLD_CPUS" "${WENV[@]}" $PYS -u evaluation/motm_dry/world_d2_node.py "$DIR/d2" 99999 > "$DIR/world.log" 2>&1 < /dev/null & PIDS+=( $! ); WP=$!
+  setsid taskset -c "$SUP_CPUS" $PYS -u evaluation/motm_b/b_d2_node.py "$DIR/sup" > "$DIR/sup.log" 2>&1 < /dev/null & PIDS+=( $! )
+  why=""
+  for i in $(seq 600); do                                            # 最多 120 s：Isaac 迴圈開始＋導航就緒＋控制伺服器就緒
+    kill -0 "$SIM" 2>/dev/null || { why="模擬器在出發前已退出"; break; }
+    kill -0 "$WP" 2>/dev/null || { why="控制伺服器提前結束"; break; }
+    [ -f "$DIR/loop_on" ] && grep -q "Managed nodes are active" "$DIR/launch.log" && grep -q "world_ready" "$DIR/world.log" && { ok=1; break; }
+    sleep 0.2
+  done
+  if [ "${ok:-0}" = "1" ]; then
+    say "  Isaac 迴圈、導航、控制伺服器都就緒"
+    QZ=$(/usr/bin/python3 -c "import math;print(math.sin($SYAW/2))"); QW=$(/usr/bin/python3 -c "import math;print(math.cos($SYAW/2))")
+    timeout 10 ros2 topic pub -t 3 -r 4 -w 1 /initialpose geometry_msgs/msg/PoseWithCovarianceStamped "{header: {frame_id: 'map'}, pose: {pose: {position: {x: $SX, y: $SY, z: 0.0}, orientation: {z: $QZ, w: $QW}}}}" > "$DIR/initpose.log" 2>&1 || true
+    sleep 1
+    [ "${D2_CLEAR_COSTMAP:-0}" = "1" ] && { timeout 15 ros2 service call /global_costmap/clear_entirely_global_costmap nav2_msgs/srv/ClearEntireCostmap "{}" > "$DIR/clear_costmap.log" 2>&1 || say "清代價圖沒成功"; }
+    touch "$B_READY_FILE"; say "  定位與代價圖完成，出發"
+  else
+    say "${why:-120 s 內沒就緒} ⇒ 結束模擬"; kill -TERM "${P:-$SIM}" 2>/dev/null
+  fi
+else
 ok=0
 for i in $(seq 1 150); do
   kill -0 "$SIM" 2>/dev/null || { say "模擬器在 /clock 出現前已退出"; break; }
@@ -106,6 +139,7 @@ if [ "$ok" = "1" ]; then
   fi
 else
   say "/clock 未前進 ⇒ 結束模擬"; kill -TERM "${P:-$SIM}" 2>/dev/null
+fi
 fi
 wait "$SIM"; prc=$?
 if [ -f "$DIR/exit_code.txt" ]; then rc=$(cat "$DIR/exit_code.txt"); else rc=72; fi
