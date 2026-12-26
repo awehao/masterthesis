@@ -113,6 +113,11 @@ def leaf_cast(p, yaw, phi, rr):
 XBIAS = np.array([float(x) for x in os.environ['STUB_ARM_XBIAS'].split(',')]) if os.environ.get('STUB_ARM_XBIAS') else None   # rad／軸
 XBIAS_T0, XBIAS_RAMP = float(os.environ.get('STUB_ARM_XBIAS_T0', '14.0')), float(os.environ.get('STUB_ARM_XBIAS_RAMP', '4.0'))
 
+CYL_DEEP = max(float(os.environ.get('PICK_CYL_DEPTH', '0') or 0) - 0.004, 0.0)   # 比原本（指尖過圓柱軸 4 mm）多伸的量
+LEAF_Z = os.environ.get('STUB_LEAF_Z', '0') == '1'                     # 門扇看不看得到用多個高度判（1＝接近 Isaac 的偵測；0＝原行為）
+LEAF_FAR = float(os.environ.get('STUB_LEAF_FAR', '3.0'))                # 測試用：多遠以內才看得到門扇（m；3.0＝原行為）
+LEAF_PX = float(os.environ.get('STUB_LEAF_PX', '5'))                     # 測試用：門扇兩點要離影像左右邊多少像素才算看到（160 ⇒ 車頭差 4° 以上就看不到；5＝原行為）
+
 class Stub(Node):
     def __init__(self):
         super().__init__('d2_isaac_stub')
@@ -346,6 +351,9 @@ class Stub(Node):
             return
         if self.cyl_att is None:
             rad = float(np.hypot(*(Tt[:2, 3] - self.cyl_p[:2]))); dz = abs(float(Tt[2, 3] - self.cyl_p[2]))
+            if CYL_DEEP > 0.0:                                        # 12/26：手伸得比較深（PICK_CYL_DEPTH=0.007）時 TCP 本來就在圓柱軸後面 7 mm ⇒ 原規則（TCP 離軸 ≤6 mm）會把夾得更牢的判成沒夾到 ⇒ 沿手指方向多容許加深的量，左右照舊
+                a_ = Tt[:2, 2] / max(float(np.hypot(*Tt[:2, 2])), 1e-9); d_ = Tt[:2, 3] - self.cyl_p[:2]; al_ = float(d_ @ a_)
+                rad = float(np.hypot(float(d_ @ np.array([-a_[1], a_[0]])), min(max(al_ - CYL_DEEP, 0.0), al_) if al_ > 0 else al_))
             if self.fing <= F_CONTACT and rad <= 0.006 and dz <= 0.05:
                 self.cyl_att = np.linalg.inv(Tt) @ np.r_[self.cyl_p, 1.0]
                 self.tail_log.append(dict(t=round(self.t, 3), what='cyl_attached', rad_mm=round(rad * 1e3, 2), dz_mm=round(dz * 1e3, 2)))
@@ -381,13 +389,20 @@ class Stub(Node):
         self.t_next_leaf = self.t + 0.2; self.leaf_seq += 1
         Ti = np.linalg.inv(K.fk(self.q, W0.OPT)); ok = True
         u_ = np.array([math.cos(-self.phi), math.sin(-self.phi)])
-        for rr in (0.35, 0.75):
-            pc = (Ti @ np.r_[rr * u_[0], rr * u_[1], 1.0, 1.0])[:3]
-            if pc[2] < 0.4 or pc[2] > 3.0:
-                ok = False; break
-            uu, vv = (Kc @ (pc / pc[2]))[:2]
-            if not (5 < uu < 635 and 5 < vv < 475):
-                ok = False; break
+        if LEAF_Z:                                                    # 12/26：實際偵測用高度 0.3–1.8 m 的點 ⇒ 兩個位置各只要有一個高度落在畫面裡（原：一定要看到 1.0 m 高 ⇒ 靠近門時一律看不到）
+            for rr in (0.35, 0.75):
+                pc = np.array([(Ti @ np.r_[rr * u_[0], rr * u_[1], z_, 1.0])[:3] for z_ in (0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6)]); pc = pc[(pc[:, 2] >= 0.4) & (pc[:, 2] <= LEAF_FAR)]
+                uv = (Kc @ (pc / pc[:, 2:]).T).T if len(pc) else np.zeros((0, 3))
+                if not ((uv[:, 0] > LEAF_PX) & (uv[:, 0] < 640 - LEAF_PX) & (uv[:, 1] > 5) & (uv[:, 1] < 475)).any():
+                    ok = False; break
+        else:
+            for rr in (0.35, 0.75):
+                pc = (Ti @ np.r_[rr * u_[0], rr * u_[1], 1.0, 1.0])[:3]
+                if pc[2] < 0.4 or pc[2] > LEAF_FAR:
+                    ok = False; break
+                uu, vv = (Kc @ (pc / pc[2]))[:2]
+                if not (LEAF_PX < uu < 640 - LEAF_PX and 5 < vv < 475):
+                    ok = False; break
         data = [float(self.leaf_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.q[:3]], (self.phi + rng.normal(0, math.radians(0.3))) if ok else float('nan')]
         self.p_leaf.publish(Float64MultiArray(data=data))
 

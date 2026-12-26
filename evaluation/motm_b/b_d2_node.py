@@ -80,6 +80,7 @@ DR_LINE = os.environ.get('DR_LINE', '0') == '1' and os.environ.get('DR_MOTM_V') 
 DOOR_CLOSE = os.environ.get('D2_DOOR_CLOSE', '0') == '1'             # Howard 11/19 回程關門：抽屜完成後先回臥室側關門，再回起點
 BIN_DIRECT = os.environ.get('DR_BIN_DIRECT', '0') == '1'             # 12/25 夜：筆入盒就送關抽屜封包（手臂從收納盒直接展開，不先收臂；door_drawer_ctrl 同名開關）；預設關
 STOW_MOVE = os.environ.get('DR_STOW_MOVE', '0') == '1'               # 12/25 夜：抽屜關好、手退開就送返回目標（車邊走邊收臂；原：等收臂完成，車停約 3 s）；預設關
+DC_SEEK_TURN = float(os.environ.get('DC_SEEK_TURN', '0'))              # 12/26：回程停在門前這麼多秒還沒看到門扇 ⇒ 原地轉向門扇（0＝關，原行為：等 40 s 中止）
 DC_TURN = float(os.environ.get('DC_TURN_FIRST', '0')) > 0             # 12/25 夜：關門控制會先轉正車頭才展開（door_close_ctrl 同名開關）⇒ 車停住 0.5 s 就送封包（原：等 2 s）；預設關
 DRAWER_CLOSE = os.environ.get('D2_DRAWER_CLOSE', '0') == '1'         # Howard 11/19「抽屜也要關阿」：筆放盒收臂後夾回把手推回，再返回
 HANDLE_VISION = os.environ.get('D2_HANDLE_VISION', '0') == '1'      # Howard 11/19「不要把東西寫死 要實際用到視覺」：抽屜位姿由手腕深度把手偵測融合（登錄位姿只當搜尋先驗）
@@ -1010,6 +1011,19 @@ def main():
                         dc['t0'] = t                                     # 時限由狀態決定（Howard 11/20）：離門還遠（被行人耽擱等）不計時，到門前 2.5 m 內才開始算
                     elif t - dc['t0'] > 40.0:
                         self.event('door_leaf_not_seen'); self.abort('door_leaf_not_seen')
+                    if DC_SEEK_TURN > 0 and not dc.get('face_sent'):      # 12/26：導航到點只看位置 ⇒ 車頭可能差很多、門扇在視野邊緣（第 647 趟）⇒ 停住還沒看到就原地轉向門扇中段（位置不動；預設關）
+                        s_ = dc.get('still_s')
+                        if s_ is None or float(np.hypot(*(self.b_od_now[:2] - s_[1][:2]))) > 0.02:
+                            dc['still_s'] = s_ = (t, self.b_od_now.copy())
+                        seen_ = bool(self.leaf_obs) and t - self.leaf_obs[-1][0] <= 0.6   # 已經在看到（只是筆數還不夠，第 649 趟）⇒ 不轉
+                        g_ = self._door_geom_od() if (not seen_ and t - s_[0] >= DC_SEEK_TURN and float(np.hypot(*(self.b_od_now[:2] - np.asarray(self.door_end['b'][:2], float)))) <= 1.0) else None
+                        if g_ is not None:
+                            ph_ = float(self.door_end['phi']); d0_ = np.asarray(g_['dir'], float); c_, s2_ = math.cos(-ph_), math.sin(-ph_)
+                            mid_ = np.asarray(g_['hinge'], float) + 0.55 * np.array([c_ * d0_[0] - s2_ * d0_[1], s2_ * d0_[0] + c_ * d0_[1]])
+                            dth_ = (math.atan2(mid_[1] - self.b_od_now[1], mid_[0] - self.b_od_now[0]) - float(self.b_od_now[2]) + math.pi) % (2 * math.pi) - math.pi
+                            dc['face_sent'] = True
+                            self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=dict(kind='face', xy=[float(x) for x in mid_])))))
+                            self.event('door_seek_turn', at=[round(float(x), 3) for x in self.b_od_now[:3]], dyaw_deg=round(math.degrees(dth_), 1), n_obs=len(self.leaf_obs))
                 return True
             if dc['stage'] == 'nav':
                 b_c = dc['b_c']

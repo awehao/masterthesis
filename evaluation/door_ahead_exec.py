@@ -187,8 +187,11 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
                 ctrl._ev_sent = 0
             elif pa_ is not None and mode == 'pick' and pa_.get('kind') == 'door_close' and getattr(ctrl, 'binned', False) and getattr(ctrl, 'phase', None) == 'RETURN' and getattr(ctrl, 'door_end', None) is not None:   # 回程關門（Howard 11/19）：同一拍換關門控制器
                 import door_close_ctrl as _DC
+                ctrl.face_xy = ctrl._turn_yaw = None
                 ctrl = _DC.DoorCloseCtrl(ctrl, float(t_next), pa_)
                 ctrl._ev_sent = 0
+            elif pa_ is not None and mode == 'pick' and pa_.get('kind') == 'face':   # 12/26 原地轉向某點（監督：停在門前還沒看到門扇）
+                ctrl.face_xy, ctrl._face_b = [float(x_) for x_ in pa_['xy']], None
             elif pa_ is not None and mode == 'pick' and pa_.get('kind') == 'path_ext' and hasattr(ctrl, 'path_ext'):   # 依導航路徑的移動中抓取：經過方向／速度（監督線上算）
                 ctrl.path_ext(pa_, float(t_next))
             elif pa_ is not None and mode == 'pick' and pa_.get('kind') in ('observe', 'marker', 'dr_close', 'dr_close_vis') and hasattr(ctrl, 'next_app'):   # 抽屜任務下一段（觀察位／夾筆）
