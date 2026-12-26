@@ -19,6 +19,8 @@ GAP = float(os.environ.get('DR_PUSH_GAP', '0.03'))                    # 放低�
 LEAVE = float(os.environ.get('DR_PUSH_LEAVE', '0.004'))               # 推到離關閉限位這麼近就停（抽屜會自己滑進去；不硬頂限位）
 T_OVER, T_PUSH = float(os.environ.get('DR_PUSH_T_OVER', '4.0')), float(os.environ.get('DR_PUSH_T', '2.8'))   # 名目時長（s）；關節太快就等比例拉長
 QD = float(os.environ.get('DR_PUSH_QD', '0.85'))                      # 關節峰速上限（rad/s；硬體命令上限 1.0）
+NOLIFT = os.environ.get('DR_PUSH_NOLIFT', '0') == '1'                  # 12/26 晚（預設關）：夾住筆後不先直抬（PICK_LIFT_M，任務設定 10 cm）、不停下確認，直接走「抬過面板」那段（省約 1.5 s；途中照樣每拍檢查筆有沒有掉）
+LIFT_M = float(os.environ.get('PICK_LIFT_M', '0.05'))
 ENV_MIN, BASE_MIN, SELF_MIN, LIM_MIN = 0.010, 0.06, 0.0058, 0.08      # 選位門檻（執行門檻 env／self 5 mm、底盤 20 mm）
 V_EXIT = 0.2                                                          # 評分用：底盤多靠近出口 1 m 省多少時間（s）＝1/V_EXIT
 
@@ -107,7 +109,9 @@ def select_push(T_lift, b0, q0, q_open, exit_xy=None, n=18):
     import cyl_reach_map as M
     import door_clear_door_fast as CF
     import door_fast_kin as DFK
-    o, pu, nn = frame(); T_lift = np.asarray(T_lift, float); b0 = np.asarray(b0, float)[:3]
+    o, pu, nn = frame(); T_lift = np.asarray(T_lift, float).copy(); b0 = np.asarray(b0, float)[:3]
+    if NOLIFT:
+        T_lift[2, 3] -= LIFT_M                                        # 監督給的是直抬之後的位姿；不先抬 ⇒ 從夾住的高度開始
     g0 = None
     for sd in ([] if q0 is None else [np.asarray(q0, float)]):        # q0＝起始猜測（俯視看筆時的手臂關節）⇒ 解出來就在手臂真正會在的那個姿勢分支上
         q_, r_, s_ = DFK.ik_closure_fc(T_lift, b0, sd); q_ = sd + ((np.asarray(q_, float) - sd + math.pi) % (2 * math.pi) - math.pi)
@@ -140,6 +144,8 @@ def select_push(T_lift, b0, q0, q_open, exit_xy=None, n=18):
                     D.set_open(P.open_est(P.pxz(P.tcp(t))[0]) if t > P.To else P.q_open0)
                     c = CF.clear_door_fast(np.r_[P.base(t), q, math.radians(85.0)], M._T_WH0)
                     mn = dict(env=min(mn['env'], float(c['env'])), base=min(mn['base'], float(c['base'])), self=min(mn['self'], float(c['self'])), lim=min(mn['lim'], float(min((q - lo).min(), (hi - q).min()))))
+                    if NOLIFT and P.tcp(t)[2, 3] < T_lift[2, 3] + 0.03 and float(c['env']) >= 0.0065:   # 剛離開夾住的高度：手指離抽屜底板本來就只有約 9 mm（執行門檻 5 mm），不拿選位門檻擋
+                        mn['env'] = max(mn['env'], ENV_MIN)
                     if mn['env'] < ENV_MIN or mn['base'] < BASE_MIN or mn['self'] < SELF_MIN or mn['lim'] < LIM_MIN:
                         bad = min((mn['env'] - ENV_MIN, 'env'), (mn['base'] - BASE_MIN, 'base'), (mn['self'] - SELF_MIN, 'self'), (mn['lim'] - LIM_MIN, 'lim'))[1]; break
                     prev, tp = q, t

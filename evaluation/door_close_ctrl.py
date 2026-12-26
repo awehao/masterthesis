@@ -31,6 +31,8 @@ T_SWING_MIN = float(os.environ.get('DC_T_SWING_MIN', '3.0'))          # 共轉�
 SWING_V_FRAC, SWING_A_FRAC = float(os.environ.get('DC_SWING_V_FRAC', '0.8')), float(os.environ.get('DC_SWING_A_FRAC', '0.3'))   # 留給追蹤與停止軌跡的餘裕
 SWING_RAMP = float(os.environ.get('DC_SWING_RAMP', '0'))               # 12/26 晚（預設 0＝原最小急動）：>0 ⇒ 門角速度平順升這麼多秒 → 等速 → 平順降；輪速上限不變，時間少約 4 s（最小急動的平均速度只有峰值的 53 %）
 UNF_QD = float(os.environ.get('DC_UNF_QD', '0.6'))
+UNF_PRE = os.environ.get('DC_UNF_PRE', '0') == '1'                    # 12/26 晚（預設關）：手臂展開到把手前 8 cm（抓取線起點）再直線往前夾；原本直接展開到抓握位置，會橫著掃到把手、推動門（第 673 趟推 4° 後夾空）
+APP_T_MIN = float(os.environ.get('DC_APP_T_MIN', '0'))                 # 12/26 晚（預設 0＝關）：展開完後伸手的時程照「車還差多遠」重算，最短這麼多秒；原本用出發時的距離算（車早就到了還慢慢伸）
 TURN_FIRST = float(os.environ.get('DC_TURN_FIRST', '0'))             # 12/25 夜（a12_C12_s1）：到關門站位時車頭離該有的朝向差超過這個角度（rad）⇒ 手臂先收著，底盤照原本的到站收斂把位置和車頭帶到位；差到這個角度內才展開，
                                                                       #   而且先展開到把手前 d_line（同嚴格停車的預抓構型，按關門站位算）再沿接近軸進去（原：邊轉 98° 邊伸手 ⇒ 手離環境 4 mm 中止；離線重現：只先轉正、仍直接展開到抓握構型，5 種起點有 2 種擦到）。0＝關
 TURN_TO_S = 25.0                                                      # 轉正時限（s）
@@ -168,12 +170,17 @@ class DoorCloseCtrl(PK.TablePickCtrl):
                 self.T_u = 1.875 * float(np.abs(self._unf_tgt() - self.q_u0).max()) / UNF_QD + 0.5
                 self._ev('door_close_turned', dyaw=round(dy_, 3), s=round(self.t - self._turn_t0, 2))
         if self.phase == 'UNFOLD':
+            if self.q_u0 is None and UNF_PRE and self.q_ut is None:
+                self.q_ut = self._park_pre_q(np.r_[np.asarray(self.app_prof['base_goal'], float)[:3], np.asarray(q[3:], float)])   # 按關門站位算；算不出來 ⇒ None＝原抓握構型
             if self.q_u0 is None:
                 self.q_u0 = np.asarray(q[3:], float).copy()
                 self.T_u = 1.875 * float(np.abs(self._unf_tgt() - self.q_u0).max()) / UNF_QD + 0.5
             if el >= self.T_u and float(np.abs(np.asarray(q[3:], float) - self._unf_tgt()).max()) <= 0.03:
                 self.T_rel0 = np.linalg.inv(_T3(q[:3])) @ K.fk(q, 'link_tcp')
-                self._goto('APPROACH', unfold_s=round(el, 2))
+                if APP_T_MIN > 0.0 and self.app_prof is not None:
+                    d_ = float(np.hypot(*(np.asarray(q[:2], float) - np.asarray(self.app_prof['base_goal'], float)[:2])))
+                    self.T_app = min(self.T_app, max(APP_T_MIN, d_ / 0.12 + 2.0)); self.T_b, self.t_l0 = max(1.0, self.T_app - 1.5), max(0.5, self.T_app - 2.5)
+                self._goto('APPROACH', unfold_s=round(el, 2), **({} if APP_T_MIN <= 0.0 else dict(T=round(self.T_app, 2), pre=self.q_ut is not None)))
             elif el > self.T_u + PK.PH_TO_S:
                 self._stop('door_close_unfold_not_reached')
             return

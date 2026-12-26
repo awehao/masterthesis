@@ -72,6 +72,7 @@ DR_FLOW = PICK_FLOW and os.environ.get('DR_FLOW', '1') == '1'        # 抽屜把
 DR_OBS_PRE = os.environ.get('DR_OBS_PRE', '1') == '1'                # 抽屜觀察位背景先算
 OBS_EARLY = os.environ.get('DR_OBS_EARLY', '0') == '1'                # 12/26 晚（預設關）：手還在往俯視位移動的最後一段就開始看筆、先在背景算夾法（原：到位後才開始收 5 筆觀測約 1 s、再算 1–1.5 s，車手都停著等）；到位後用最新觀測修正幾 mm，差太多就照原流程重算
 OBS_EARLY_DQ = float(os.environ.get('DR_OBS_EARLY_DQ', '0.35'))       # 各關節離俯視位都在這個範圍內（rad）才開始收
+OBS_EARLY_N = int(os.environ.get('DR_OBS_EARLY_N', '5'))              # 先算用幾筆一致的觀測（到位後一律再用最新 5 筆核對、平移）
 OBS_EARLY_TOL, OBS_EARLY_YAW = 0.008, math.radians(3.0)               # 先算用的估計與到位時最新估計差在這以內 ⇒ 平移抓取點沿用；否則重算
 SEEK_FACE_LEAF = os.environ.get('B_SEEK_FACE_LEAF', '1') == '1'      # 回程找門扇：觀察位偏航朝門扇中段
 DOOR_LINE = os.environ.get('B_DOOR_LINE', '0') == '1'               # Howard 11/21「門把要移動中抓」：沿門前走廊經過抓取（不收斂到站位）
@@ -1396,9 +1397,9 @@ def main():
             self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=app))))
             self.event('dr_app_sent', kind=kind, dist=round(dist_, 3), T=round(Tapp, 3), base=[round(float(x), 4) for x in base[:3]])
 
-        def _mk_fuse(self, t, t_min):
-            rec = [p_ for t_, p_ in self.cyl_obs if t - t_ <= 1.0 and t_ >= t_min and len(p_) >= 4][-5:]
-            if len(rec) < 5:
+        def _mk_fuse(self, t, t_min, n=5, win=1.0):
+            rec = [p_ for t_, p_ in self.cyl_obs if t - t_ <= win and t_ >= t_min and len(p_) >= 4][-5:]
+            if len(rec) < n:
                 return None
             P_ = np.array(rec)
             if float(np.linalg.norm(P_[:, :3] - P_[:, :3].mean(0), axis=1).max()) > 0.010:
@@ -1584,7 +1585,7 @@ def main():
                 elif dr.get('t_near') is None:
                     dr['t_near'] = t
                 else:
-                    est = self._mk_fuse(t, dr['t_near'])
+                    est = self._mk_fuse(t, dr['t_near'], n=OBS_EARLY_N)
                     if est is not None:
                         dr['early_est'] = est
                         dr['early'] = self._dr_thread(R_.select_marker, est[:3], float(est[3]), dr['q_open'], np.asarray(dr['b_obs'], float), 1.0, 0.02, dr.get('R_obs'), dr.get('T_obs'))
@@ -1601,7 +1602,9 @@ def main():
             elif st == 'mk_sel' and dr['box']['done']:
                 sel = dr['box']['sel']
                 if dr.get('early') is dr['box'] and sel is not None:   # DR_OBS_EARLY：先算用的是移動中的觀測 ⇒ 對一次最新的
-                    e1_, e0_ = self._mk_fuse(t, t - 1.0), dr['early_est']
+                    e1_, e0_ = self._mk_fuse(t, t - 1.3, win=1.3), dr['early_est']
+                    if e1_ is None and t - dr['t_obs'] <= 1.5:          # 觀測 5 Hz、1 s 內剛好 5 筆，少一筆就湊不滿 ⇒ 等下一筆，不重算（快速模擬 nm_A10 白等 2.2 s）
+                        return
                     d_ = np.full(3, 9.0) if e1_ is None else np.asarray(e1_[:3], float) - np.asarray(e0_[:3], float); dy_ = 9.0 if e1_ is None else abs((float(e1_[3]) - float(e0_[3]) + math.pi / 2) % math.pi - math.pi / 2)
                     if float(np.linalg.norm(d_)) > OBS_EARLY_TOL or dy_ > OBS_EARLY_YAW:
                         self.event('dr_marker_early_redo', d_mm=None if e1_ is None else round(float(np.linalg.norm(d_)) * 1e3, 1), dyaw_deg=None if e1_ is None else round(math.degrees(dy_), 2))

@@ -73,11 +73,14 @@ AIM_KEEP = os.environ.get('DR_AIM_KEEP', '0') == '1'                  # 12/25：
 
 
 PUSH = os.environ.get('DR_PUSH_CLOSE', '0') == '1'                    # 12/26 晚（預設關）：筆抬起後不先放盒、不再抓把手，直接用夾爪外殼把抽屜推回去；放筆入盒與收臂改成車開走之後邊走邊做（drawer_push.py）
+PUSH_NOLIFT = PUSH and os.environ.get('DR_PUSH_NOLIFT', '0') == '1'    # 12/26 晚（預設關）：同 drawer_push.NOLIFT
 PUSH_LEAD = float(os.environ.get('DR_PUSH_LEAD', '0.8'))              # 推完前這麼多秒先請監督送下一個導航目標（規劃要時間；推的時候底盤不吃導航）
 PUSH_DONE = float(os.environ.get('DR_PUSH_DONE', '0.006'))            # 離推的終點這麼近就算推完（尾端減速很慢，不等）
 PUSH_TO_S = 3.0
 PUSH_UP, PUSH_BACK, PUSH_VIA = 0.14, 0.06, 0.4                        # 推完轉去放盒：先抬高 0.14、退開 0.06 m，抬到 40 % 時間就開始轉（兩段最小急動疊加；離線底盤不動 env ≥ 16 mm）
 PUSH_UP_QD = 0.9
+PUSH_UP_T = float(os.environ.get('DR_PUSH_UP_T', '0.8'))              # 抬高退開那一下至少這麼多秒（0.8 s 的急動占整趟手臂急動約三成；車已經在開，慢一點不多花時間）
+PUSH_BIN_QD = float(os.environ.get('DR_PUSH_BIN_QD', '0'))            # 轉去放盒的關節峰速（rad/s；0＝同 PK.BIN_QD）
 
 
 class DrawerCtrl(PK.TablePickCtrl):
@@ -480,7 +483,7 @@ class DrawerCtrl(PK.TablePickCtrl):
         self._via = None
         self._bin_start(q, 'BIN_MOVE')
         if r_ <= 1e-4 and sm_ >= 0.02 and float(np.abs(qu - q0).max()) <= 1.2:
-            T1 = max(0.8, 1.875 * float(np.abs(qu - q0).max()) / PUSH_UP_QD); T2 = 1.875 * float(np.abs(self.bin_target - qu).max()) / PK.BIN_QD
+            T1 = max(PUSH_UP_T, 1.875 * float(np.abs(qu - q0).max()) / PUSH_UP_QD); T2 = 1.875 * float(np.abs(self.bin_target - qu).max()) / (PUSH_BIN_QD if PUSH_BIN_QD > 0.0 else PK.BIN_QD)
             self._via = dict(q_up=qu, T1=T1, T2=T2, lag=PUSH_VIA * T1)
             self.T_bm = PUSH_VIA * T1 + T2 + 0.3
         self._ev('pick_push_to_bin', via=self._via is not None, T=round(self.T_bm, 2))
@@ -698,6 +701,10 @@ class DrawerCtrl(PK.TablePickCtrl):
                 self._stop('carry_not_reached', carry_err_mm=round(ep * 1e3, 2))
             return
         super()._advance(q)                                          # handle 的 APPROACH／CLOSE；marker 其餘段（同圓柱）
+        if PUSH_NOLIFT and self.task == 'marker' and self.phase == 'LIFT' and getattr(self, 'push', None) is not None and not getattr(self, '_pushed', False):   # 夾住、理想連接已請求 ⇒ 不等抬升與確認
+            self.T_rel_s0 = np.linalg.inv(PK._T3(q[:3])) @ K.fk(q, 'link_tcp')
+            self._ev('pick_lifted', nolift=True, finger=None if self.finger_meas is None else [round(float(x), 5) for x in self.finger_meas])
+            self._goto('CARRY')
         if PUSH and self.task == 'marker' and self.phase == 'CARRY' and getattr(self, 'push', None) is not None and not getattr(self, '_pushed', False):   # 筆抬起確認 ⇒ 直接去推抽屜
             self._push_begin(q)
 
