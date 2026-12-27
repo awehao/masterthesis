@@ -96,6 +96,7 @@ PICK_LINE_SEND = float(os.environ.get('PICK_LINE_SEND', '1.2'))     # 離路線�
 PICK_LINE_MARGIN = float(os.environ.get('PICK_LINE_MARGIN', '0.14'))   # 併線曲線底盤離家具（中心 ≥ 0.30＋此值；CBF 0.42＋2 cm）   # Howard 11/19「茶几那個要移動中夾取 我要做整體速度最佳」：經過速度（m/s）；未設＝停車夾取
 RET_CLEAR = os.environ.get('B_RET_CLEAR', '0') == '1'                # 返回目標送出前清一次全域代價圖（同穿門 PASS_CLEAR 的 Nav2 標準復原）；規劃持續失敗 RET_CLEAR_RETRY_S 再清（最多 3 次）（s66：串接路線沿途行人標記殘留 ⇒ 抽屜→起點 no valid path 582 次）
 RET_CLEAR_RETRY_S = float(os.environ.get('B_RET_CLEAR_RETRY_S', '8.0'))
+RET_PRECLEAR = os.environ.get('D2_RET_PRECLEAR', '0') == '1'           # 12/28（預設關）：回程門關好、手一鬆開就先清代價圖，手退完（約 2 s 後）直接送終點目標。原本退完手才清、再等 1.2 s 才送，這段底盤照舊路線倒回關門站位約 20 cm（第 803 趟因此離家具 9.97 cm 被中止）
 DR_APP_DYAW = float(os.environ.get('B_DR_APP_DYAW', '0.30'))         # 抓把手接近開始的底盤偏航差上限（rad）
 DR_PRIOR = [float(x) for x in os.environ.get('B_DR_PRIOR', '-3.5,10.3,3.1416').split(',')]   # 選位完成前的粗目標（map；抽屜櫃前）
 PASS_CLEAR = os.environ.get('B_PASS_CLEAR', '1') == '1'           # Howard 11/18：不要中途點，讓全域規劃自己找出路
@@ -1184,6 +1185,9 @@ def main():
                 self.mask_on = True; self.event('shield_leaf_mask', on=True)
             if self.mask_on and ('"phase": "UNBIND"' in m.data or '"what": "pick_stop"' in m.data):
                 self.mask_on = False; self.event('shield_leaf_mask', on=False)
+                if RET_PRECLEAR and RET_CLEAR and getattr(self, 'dc', None) is not None and '"phase": "UNBIND"' in m.data and getattr(self, 'n_ret_clear', 0) == 0 and self._clr_cli.service_is_ready():
+                    self._clr_fut, self._t_preclr = self._clr_cli.call_async(self._clr_req()), self.now()
+                    self.event('return_costmap_preclear')
             if '"what": "pick_door_closed"' in m.data:
                 self.dc['closed'] = True
                 if DC_STOW_MOVE:
@@ -2001,6 +2005,8 @@ def main():
                     self.pick_tick(t)
                     g_ = self._via_goal(t, self.pick_goal if self.pick_goal is not None else PICK_PRIOR)
                 if RET_CLEAR and self.pick_ret:                       # 返回：清全域代價圖後等障礙層重標再送；送出後久無路徑 ⇒ 再清
+                    if getattr(self, 'n_ret_clear', 0) == 0 and getattr(self, '_t_preclr', None) is not None:   # 已經先清過 ⇒ 不再清、不再等（清後未滿 PASS_CLEAR_WAIT_S 仍等滿）；之後久無路徑照原規則再清
+                        self.n_ret_clear, self.t_ret_clear, self._clr_t = 1, t, self._t_preclr
                     n_rc_ = getattr(self, 'n_ret_clear', 0)
                     no_path_ = self.path_t is None or self.path_t < self.pass_t
                     if (n_rc_ == 0 or (n_rc_ < 4 and no_path_ and t - getattr(self, 't_ret_clear', t) >= RET_CLEAR_RETRY_S)) and self._clr_cli.service_is_ready():
