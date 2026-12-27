@@ -119,6 +119,19 @@ class DrawerCtrl(PK.TablePickCtrl):
             self.flow = dict(self.flow, v_line=0.06)                  # 抓取線速度照原本 0.06（_tls 只在有 _jqg 時讀 v_line）
         self._ev('pick_dr_start', T_grasp=[round(float(x), 4) for x in self.T_grasp[:3, 3]], pull=[round(float(x), 4) for x in self.pull[:2]], open_m=self.open_m)
 
+    RT_KIND = 'drawer'                                                # 邊走邊更新：把手
+
+    def _rt_ok(self):
+        return self.task == 'handle' and not getattr(self, 'close_mode', False) and self.phase in ('UNFOLD', 'APPROACH')
+
+    def _rt_moved(self):
+        """抽屜的淨空模型跟著平移（每差 2 mm 更新一次；模型重建有成本）。"""
+        l_ = getattr(self, '_rt_pose', None)
+        if l_ is None:
+            l_ = self._rt_pose = (float(D.POSE[0]), float(D.POSE[1]), float(D.YAW), np.zeros(2))
+        if float(np.hypot(*(self._rt_d - l_[3]))) >= 0.002:
+            self._rt_pose = (l_[0], l_[1], l_[2], self._rt_d.copy()); D.set_pose(l_[0] + float(self._rt_d[0]), l_[1] + float(self._rt_d[1]), l_[2])
+
     def _bg_window(self, qp, v_max=None):
         """底盤參考：自預測起點直線減速收斂到 app_prof base_goal（同 nav_window 到點後分支；偏航差取模、限 0.3 rad/s）。"""
         bg = np.asarray(self.app_prof['base_goal'], float); X, xi = [], []

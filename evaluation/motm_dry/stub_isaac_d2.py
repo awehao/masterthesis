@@ -42,6 +42,16 @@ Lg = np.load(os.path.join(RUN, 'log.npz'))['rows']; E4 = Lg[Lg[:, 1] == 4][-1]; 
 bodies = BM.arm_bodies(K); G_b = BM.arm_gravity(K, q_b, bodies)
 dq = lambda q9: Dst + (BM.arm_gravity(K, q9, bodies) - G_b) / 600.0   # noqa: E731
 Kc = np.array([[465.6028747558594, 0.0, 320.0], [0.0, 465.60284423828125, 240.0], [0.0, 0.0, 1.0]])
+# 12/26 深夜 里程誤差：STUB_ODO="前後比例,左右比例,轉角比例,拉回時間 s,抽樣編號[,開始時機]"（一倍標準差；0.01＝1%）。控制端拿到的底盤位置 qo 用「有誤差的車身速度」積分，
+#   再以時間常數慢慢拉回真值（＝地圖定位在修正；0＝不拉回）。相機看到的東西相對車身是真的 ⇒ 換到里程座標就跟著偏。開始時機：unbind＝開門放手之後（預設）、start＝一開始。空＝關＝原行為
+_odo = [x_ for x_ in os.environ.get('STUB_ODO', '').split(',') if x_]
+ODO = None if len(_odo) < 5 else dict(sx=float(_odo[0]), sy=float(_odo[1]), sg=float(_odo[2]), tau=float(_odo[3]), seed=int(_odo[4]), at=_odo[5] if len(_odo) > 5 else 'unbind')
+ARC_PHYS = os.environ.get('STUB_ARC', '1') == '1'
+LASER = None                                                          # 12/27 雷射修正里程（D2_LASER_ODO=1 且有里程誤差；預設關）：控制端看到的底盤位置改成雷射修正過的
+CYL_NEAR = os.environ.get('STUB_CYL_NEAR', '0') == '1'              # 手腕相機靠近時（深度 <0.4 m）圓柱中段在畫面裡就算看得到，最近 0.075 m（Isaac 38 趟：到合爪前約 0.5 s 都還量得到、偏差約 1 mm）；0＝原行為（上下緣都要在畫面裡、最近 0.12 m）
+HDL_NEAR = os.environ.get('STUB_HDL_NEAR', '0') == '1'
+BASECAM_STUB = os.environ.get('STUB_BASECAM', '0') == '1'            # 機身相機也量圓柱（同 Isaac：車頭前緣、朝前；2.5 Hz）
+T_BC = np.array([[0.0, 0.0, 1.0, 0.2606], [-1.0, 0.0, 0.0, 0.0325], [0.0, -1.0, 0.0, 0.3625], [0.0, 0.0, 0.0, 1.0]])   # 機身相機光學座標（底盤地面座標；自 Isaac 紀錄反推）
 rng = np.random.default_rng(20261117)
 _SC = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'experiments', os.environ.get('M8_SCENE_REG', '20261112_m8_house_scene.json'))))
 _TAB = next(f_ for f_ in _SC['furniture'] if f_['name'] == os.environ.get('CYL_FURN', 'coffee_table'))   # 12/16 後續研究 B：CYL_FURN＝放圓柱的家具（同 cyl_reach_map）；未設＝茶几
@@ -139,6 +149,13 @@ class Stub(Node):
                     self.boxes.append((n_, float(c_[0] - ex_[0]), float(c_[0] + ex_[0]), float(c_[1] - ex_[1]), float(c_[1] + ex_[1])))
         self.q = START.copy(); self.s = self.q[3:] - dq(self.q); self.pipe = [np.zeros(9) for _ in range(D)]
         self.phi, self.t, self.n = (phi0 if PHI_START is None else PHI_START), 0.0, 0
+        self.qo, self.odo_on, self.odo_log = self.q[:3].copy(), bool(ODO and ODO['at'] == 'start'), []
+        if ODO:
+            if os.environ.get('D2_LASER_ODO', '0') == '1':
+                global LASER
+                import odo_laser as _ODL
+                LASER = _ODL.LaserOdo(None, WN.SCAN_MIN, WN.SCAN_INC, seed=ODO['seed']); self.ql = self.qo.copy()
+            self.odo_rng = np.random.default_rng(1000 + ODO['seed']); self.odo_e = self.odo_rng.normal(0, 1, 3) * np.array([ODO['sx'], ODO['sy'], ODO['sg']])
         self.cmd, self.cmd_t, self.acmd, self.acmd_t = np.zeros(3), -1.0, np.zeros(6), -1.0
         self.out, self.n0, self.bind, self.end, self.abort = {}, None, None, False, None
         self.fing, self.last, self.stat, self.rows = 0.0089, None, dict(late=0, on_time=0), []
@@ -226,6 +243,8 @@ class Stub(Node):
             self.bind = 'pending'
         elif w == 'unbind':
             self.bind = 'released'                                    # 放手：門角不再跟手（保持當下）
+            if ODO and ODO['at'] == 'unbind':
+                self.odo_on = True
             self.unbind_req = c.get('req_n')
         elif w == 'attach_drawer' and DRAWER:
             if self.dr_contact:
@@ -266,27 +285,65 @@ class Stub(Node):
         s = Time(); s.sec = int(self.t); s.nanosec = int(round((self.t - int(self.t)) * 1e9))
         return s
 
+    def bo(self):
+        """控制端看到的底盤位置（沒開里程誤差＝真值）。"""
+        return self.ql if LASER is not None else self.qo if ODO else self.q[:3]
+
+    def odo_step(self, tw):
+        """里程誤差：真的車身速度 tw 乘上比例誤差、加隨機走動後積分；慢慢拉回真值。"""
+        if not self.odo_on:
+            self.qo = self.q[:3].copy(); return
+        v_ = float(np.hypot(tw[0], tw[1])); m_ = np.asarray(tw, float) * (1.0 + self.odo_e)
+        if v_ > 1e-6:
+            m_[:2] += self.odo_rng.normal(0, 1, 2) * np.array([ODO['sx'], ODO['sy']]) * math.sqrt(v_ / PHYS)   # 每走 1 m 標準差 s 公尺
+        c_, s_ = math.cos(self.qo[2]), math.sin(self.qo[2])
+        self.qo = self.qo + PHYS * np.array([c_ * m_[0] - s_ * m_[1], s_ * m_[0] + c_ * m_[1], m_[2]])
+        if ODO['tau'] > 0:
+            self.qo = self.qo + (self.q[:3] - self.qo) * PHYS / ODO['tau']
+
+    def T_ow(self):
+        """世界 → 里程座標。"""
+        return T3(self.bo()) @ np.linalg.inv(T3(self.q[:3]))
+
+    def cyl_seen_base(self):
+        """機身相機看不看得到圓柱（中心＋上下緣都在畫面內、深度 0.28–4 m；手臂擋住不算）。"""
+        Ti = np.linalg.inv(T3(self.q[:3]) @ T_BC)
+        for dz in (0.0, CYL_H / 2 - 0.01, -CYL_H / 2 + 0.01):
+            pc = (Ti @ np.r_[self.cyl_p + np.array([0, 0, dz]), 1.0])[:3]
+            if pc[2] < 0.28 or pc[2] > 4.0:
+                return False
+            u, v = (Kc @ (pc / pc[2]))[:2]
+            if not (5 < u < 635 and 5 < v < 475):
+                return False
+        return self.cyl_att is None and not self.in_bin
+
     def cyl_obs(self):
         """圓柱合成觀測（替身）：5 Hz；中心＋上下緣三點都在手腕相機視野內才有效；輸出圓柱中心在底盤座標（加 1 mm 雜訊）。"""
         if self.t < self.t_next_cyl - 1e-9:
             return
         self.t_next_cyl = self.t + 0.2; self.cyl_seq += 1
         Ti = np.linalg.inv(K.fk(self.q, W0.OPT)); ok = self.cyl_att is None and not self.in_bin
-        for dz in (0.0, CYL_H / 2 - 0.01, -CYL_H / 2 + 0.01):
+        near_ = CYL_NEAR and 0.075 <= float((Ti @ np.r_[self.cyl_p, 1.0])[2]) < 0.4
+        for dz in ((0.0,) if near_ else (0.0, CYL_H / 2 - 0.01, -CYL_H / 2 + 0.01)):
             pc = (Ti @ np.r_[self.cyl_p + np.array([0, 0, dz]), 1.0])[:3]
-            if pc[2] < 0.12 or pc[2] > 3.0:
+            if pc[2] < (0.075 if near_ else 0.12) or pc[2] > 3.0:
                 ok = False; break
             u, v = (Kc @ (pc / pc[2]))[:2]
             if not (5 < u < 635 and 5 < v < 475):
                 ok = False; break
-        data = [float(self.cyl_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.q[:3]]]
+        data = [float(self.cyl_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.bo()]]
         if ok:
             pw = self.cyl_p + rng.normal(0, 1e-3, 3)
             data += [float(x) for x in (np.linalg.inv(T3(self.q[:3])) @ np.r_[pw, 1.0])[:3]]
         else:
             data += [float('nan')] * 3
         data.append(self.t)
-        self.p_cyl.publish(Float64MultiArray(data=data))
+        zc_ = float((Ti @ np.r_[self.cyl_p, 1.0])[2])
+        self.p_cyl.publish(Float64MultiArray(data=data + [float('nan'), 0.0, zc_]))   # 第 11 欄偏航（圓柱沒有）、第 12 欄相機（0 手腕、1 機身）、第 13 欄相機到物體的深度
+        if BASECAM_STUB and self.cyl_seq % 2 == 0 and self.cyl_seen_base():
+            pb_ = (np.linalg.inv(T3(self.q[:3])) @ np.r_[self.cyl_p + rng.normal(0, 1e-3, 3), 1.0])[:3]
+            zb_ = float((np.linalg.inv(T3(self.q[:3]) @ T_BC) @ np.r_[self.cyl_p, 1.0])[2])
+            self.p_cyl.publish(Float64MultiArray(data=[float(self.cyl_seq), self.t, 1.0, *[float(x) for x in self.bo()], *[float(x) for x in pb_], self.t, float('nan'), 1.0, zb_]))
 
     def mk_obs(self):
         """筆合成觀測（替身）：5 Hz；筆兩端與中心都在手腕相機視野內才有效；輸出筆中心（底盤座標，1 mm 雜訊）＋筆軸偏航（底盤座標）。"""
@@ -302,7 +359,7 @@ class Stub(Node):
             u, v = (Kc @ (pc / pc[2]))[:2]
             if not (5 < u < 635 and 5 < v < 475):
                 ok = False; break
-        data = [float(self.cyl_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.q[:3]]]
+        data = [float(self.cyl_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.bo()]]
         if ok:
             pw = self.cyl_p + rng.normal(0, 1e-3, 3)
             data += [float(x) for x in (np.linalg.inv(T3(self.q[:3])) @ np.r_[pw, 1.0])[:3]]
@@ -381,16 +438,27 @@ class Stub(Node):
             return
         self.t_next_hdl = self.t + 0.2; self.hdl_seq += 1
         Ti = np.linalg.inv(K.fk(self.q, W0.OPT)); ok = self.dr_q < 0.01 and self.dr_att is None
-        b = DRS.SPEC['drawer']['handle']['bar']
-        for dl in (0.0, -b['length'] / 2 + 0.01, b['length'] / 2 - 0.01):
+        b = DRS.SPEC['drawer']['handle']['bar']; seen_, mid_ = float(b['length']), 0.0
+        if HDL_NEAR:                                                  # 近距：看得到半根以上就算；桿心＝看得到那一截的中間（同實際偵測 ⇒ 沿桿方向會偏）
+            dls_ = np.linspace(-b['length'] / 2, b['length'] / 2, 41); vis_ = []
+            for dl in dls_:
+                pc = (Ti @ np.r_[DRS.to_world(np.array(b['center'], float) + np.array([dl, 0.0, 0.0])), 1.0])[:3]
+                if 0.10 <= pc[2] <= 2.5:
+                    u, v = (Kc @ (pc / pc[2]))[:2]
+                    if 5 < u < 635 and 5 < v < 475:
+                        vis_.append(dl)
+            seen_ = (max(vis_) - min(vis_)) if vis_ else 0.0; mid_ = 0.5 * (max(vis_) + min(vis_)) if vis_ else 0.0; ok = ok and seen_ >= 0.5 * b['length']
+        for dl in (() if HDL_NEAR else (0.0, -b['length'] / 2 + 0.01, b['length'] / 2 - 0.01)):
             pc = (Ti @ np.r_[DRS.to_world(np.array(b['center'], float) + np.array([dl, 0.0, 0.0])), 1.0])[:3]
             if pc[2] < 0.4 or pc[2] > 2.5:
                 ok = False; break
             u, v = (Kc @ (pc / pc[2]))[:2]
             if not (5 < u < 635 and 5 < v < 475):
                 ok = False; break
-        data = [float(self.hdl_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.q[:3]]]
-        data += ([float(DRS.POSE[0]) + rng.normal(0, 0.002), float(DRS.POSE[1]) + rng.normal(0, 0.002), DRS.YAW + rng.normal(0, math.radians(0.3))] if ok else [float('nan')] * 3)
+        data = [float(self.hdl_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.bo()]]
+        Td_ = self.T_ow() @ T3([float(DRS.POSE[0]), float(DRS.POSE[1]), DRS.YAW])       # 抽屜位姿換到里程座標（沒開里程誤差＝原值）
+        y_ = math.atan2(Td_[1, 0], Td_[0, 0])
+        data += ([float(Td_[0, 3]) + mid_ * math.cos(y_) + rng.normal(0, 0.002), float(Td_[1, 3]) + mid_ * math.sin(y_) + rng.normal(0, 0.002), y_ + rng.normal(0, math.radians(0.3))] if ok else [float('nan')] * 3) + [seen_]
         self.p_hdl.publish(Float64MultiArray(data=data))
 
     def leaf_obs(self):
@@ -414,7 +482,7 @@ class Stub(Node):
                 uu, vv = (Kc @ (pc / pc[2]))[:2]
                 if not (LEAF_PX < uu < 640 - LEAF_PX and 5 < vv < 475):
                     ok = False; break
-        data = [float(self.leaf_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.q[:3]], (self.phi + rng.normal(0, math.radians(0.3))) if ok else float('nan')]
+        data = [float(self.leaf_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.bo()], (self.phi - (float(self.bo()[2]) - float(self.q[2])) + rng.normal(0, math.radians(0.3))) if ok else float('nan')]
         self.p_leaf.publish(Float64MultiArray(data=data))
 
     def door_contact(self):
@@ -437,7 +505,7 @@ class Stub(Node):
             u, v = (Kc @ (pc / pc[2]))[:2]
             if not (5 < u < 635 and 5 < v < 475):
                 ok = False; break
-        data = [float(self.obs_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.q[:3]]]
+        data = [float(self.obs_seq), self.t, 1.0 if ok else 0.0, *[float(x) for x in self.bo()]]
         if ok:
             Tn = T_true.copy(); Tn[:3, 3] += rng.normal(0, 1e-3, 3)
             data += [float(x) for x in (np.linalg.inv(T3(self.q[:3])) @ Tn).reshape(-1)]
@@ -463,7 +531,7 @@ class Stub(Node):
                 if b_ is None:
                     b_ = np.asarray(self.pipe[i_ + 1][:3], float) if i_ + 1 < len(self.pipe) else np.zeros(3)   # 替身管線先移位再取值 ⇒ 本步套用＝移位前的第 1 筆
                 kb_ += [float(x) for x in b_]
-            self.p_d2.publish(Float64MultiArray(data=[float(n), self.t, *[float(x) for x in self.q], self.phi, self.fing, self.fing, *[float(x) for x in self.s], *[float(x) for x in np.concatenate(self.pipe)], *kb_, float(self.ffor[0]), float(self.ffor[1])]))
+            self.p_d2.publish(Float64MultiArray(data=[float(n), self.t, *[float(x) for x in np.r_[self.bo(), self.q[3:]]], self.phi, self.fing, self.fing, *[float(x) for x in self.s], *[float(x) for x in np.concatenate(self.pipe)], *kb_, float(self.ffor[0]), float(self.ffor[1])]))
             if self.ex is not None:
                 WSY.drain(self.ex)
             else:
@@ -513,6 +581,15 @@ class Stub(Node):
                 self.tail_log.append(dict(t=round(self.t, 3), what='finger_hold_latched', finger=self.fing))
             cs, sn = math.cos(self.q[2]), math.sin(self.q[2])
             self.q[:3] += PHYS * np.array([cs * tw[0] - sn * tw[1], sn * tw[0] + cs * tw[1], tw[2]])
+            if ODO:
+                self.odo_step(tw)
+                if ARC_PHYS and isinstance(self.bind, dict):          # 12/27：門把是硬的，手離門軸的真實距離不會變 ⇒ 把真的底盤推回去（替身原本沒有這個限制，里程有誤差時會看不出問題）；里程計也量得到這一小段
+                    p_ = K.fk(self.q, 'link_tcp')[:2, 3]; r_ = float(np.hypot(*p_)); r0_ = self.bind.setdefault('r_true', r_); dv_ = p_ * (r0_ / r_ - 1.0); self.arc_push = max(getattr(self, 'arc_push', 0.0), abs(r0_ - r_)); self.arc_sum = getattr(self, 'arc_sum', 0.0) + abs(r0_ - r_)
+                    self.q[:2] += dv_; c1, s1 = math.cos(self.qo[2] - self.q[2]), math.sin(self.qo[2] - self.q[2]); self.qo[:2] += np.array([c1 * dv_[0] - s1 * dv_[1], s1 * dv_[0] + c1 * dv_[1]])
+                if LASER is not None:
+                    LASER.hold = isinstance(self.bind, dict) or self.dr_att is not None; self.ql = LASER.step(self.qo, PHYS, hand=K.fk(np.r_[0.0, 0.0, 0.0, self.q[3:9]], 'link_tcp')[:2, 3] if isinstance(self.bind, dict) else None)
+                if self.n % 5 == 0:
+                    self.odo_log.append([round(self.t, 3), *[round(float(x_), 5) for x_ in self.q[:3]], *[round(float(x_), 5) for x_ in self.bo()]])
             xb_ = XBIAS * min(max((self.t - XBIAS_T0) / XBIAS_RAMP, 0.0), 1.0) if XBIAS is not None else 0.0   # 外生偏差（替身核對用：模擬 Isaac 重力下垂比模型大；接近開始前後緩升）
             self.q[3:] = self.q[3:] + al * dead(tgt - self.q[3:] + dq(self.q) + xb_)
             if isinstance(self.bind, dict):
@@ -553,14 +630,14 @@ class Stub(Node):
             ck = Clock(); ck.clock = self.stamp(); self.p_clock.publish(ck)
             if self.n % 2 == 0:
                 m = Odometry(); m.header.stamp = self.stamp(); m.header.frame_id, m.child_frame_id = 'odom', 'base_footprint'
-                m.pose.pose.position.x, m.pose.pose.position.y = float(self.q[0]), float(self.q[1])
-                m.pose.pose.orientation.w, m.pose.pose.orientation.z = math.cos(self.q[2] / 2), math.sin(self.q[2] / 2)
+                qo_ = self.bo(); m.pose.pose.position.x, m.pose.pose.position.y = float(qo_[0]), float(qo_[1])
+                m.pose.pose.orientation.w, m.pose.pose.orientation.z = math.cos(qo_[2] / 2), math.sin(qo_[2] / 2)
                 m.twist.twist.linear.x, m.twist.twist.linear.y, m.twist.twist.angular.z = (float(x) for x in tw)
                 self.p_odom.publish(m)
                 js = JointState(); js.header.stamp = self.stamp(); js.name = WN.ARM + ['finger_joint1', 'finger_joint2']
                 js.position = [float(x) for x in self.q[3:]] + [self.fing, self.fing]; self.p_js.publish(js)
                 s_end = self.s + PHYS * sum(p_[3:] for p_ in self.pipe)
-                self.p_truth.publish(Float64MultiArray(data=[self.t, *[float(x) for x in self.q], *[float(x) for x in self.s], *[float(x) for x in s_end], *[float(x) for x in np.concatenate(self.pipe)]]))
+                self.p_truth.publish(Float64MultiArray(data=[self.t, *[float(x) for x in np.r_[self.bo(), self.q[3:]]], *[float(x) for x in self.s], *[float(x) for x in s_end], *[float(x) for x in np.concatenate(self.pipe)]]))
                 self.p_xs.publish(String(data='run'))
             if self.n % 10 == 0:
                 cy, sy = math.cos(self.q[2]), math.sin(self.q[2])
@@ -574,12 +651,14 @@ class Stub(Node):
                 m.angle_min, m.angle_max, m.angle_increment = WN.SCAN_MIN, WN.SCAN_MAX, WN.SCAN_INC
                 m.range_min, m.range_max = WN.RANGE_MIN, WN.RANGE_MAX
                 m.ranges = [float(x) for x in r]; self.p_scan.publish(m)
+                if LASER is not None:
+                    LASER.scan(r)
             self.rows.append([self.t, *self.q, self.phi, *tw, float(post), float(isinstance(self.bind, dict)), float(self.fing), *[float(x) for x in self.cyl_p], float(self.cyl_att is not None), float(self.dr_q) if DRAWER else 0.0])
             now = time.perf_counter()
             if now < tgt_w:
                 time.sleep(tgt_w - now)
             self.w_prev = max(now, tgt_w)
-        json.dump(dict(bin_objs=self.bin_objs, stage=self.stage, cyl=dict(xy0=CYL_XY.tolist(), seed=CYL_SEED, z0=CYL_Z0, end=self.cyl_p.tolist(), attached=self.cyl_att is not None),
+        json.dump(dict(odo=dict(cfg=ODO, e=[float(x_) for x_ in self.odo_e], arc_push=getattr(self, 'arc_push', None), arc_sum=getattr(self, 'arc_sum', None), log=self.odo_log) if ODO else None, bin_objs=self.bin_objs, stage=self.stage, cyl=dict(xy0=CYL_XY.tolist(), seed=CYL_SEED, z0=CYL_Z0, end=self.cyl_p.tolist(), attached=self.cyl_att is not None),
                        drawer=dict(q_end=self.dr_q, marker0=MK0.tolist(), marker_end=self.cyl_p.tolist(), marker_attached=self.cyl_att is not None) if DRAWER else None, tail_log=self.tail_log, stat=self.stat, wait_ctrl=self.sync.report(), wall_s=round(time.perf_counter() - self.w_all0, 1), n0=self.n0, abort=self.abort, end=self.end, phi_end_deg=math.degrees(self.phi)), open(OUT + '_stub.json', 'w'), indent=1)
         np.savez_compressed(OUT + '_stub.npz', rows=np.array(self.rows, float))
 

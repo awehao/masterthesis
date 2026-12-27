@@ -84,6 +84,7 @@ REF_LAG = float(os.environ.get('PICK_REF_LAG', '0'))                   # 12/26 �
 REF_TLAT = float(os.environ.get('PICK_REF_TLAT', '0.3'))              # 目標點側邊殘留的淡出時間（s）
 REF_KV = float(os.environ.get('PICK_REF_KV', '0.95'))                   #   參考速度＝這個方向上速度框允許的最大值 × 此值（框是車身兩軸各自的上限、輪子也是各管一軸 ⇒ 斜著走可以比較快）
 REF_VTOP = float(os.environ.get('PICK_REF_VTOP', '0.30'))               #   參考速率上限（m/s）：只有側向拉近、要追上時才會超過導航名目 0.26
+UPD_V = float(os.environ.get('PICK_UPD_V', '0.04'))                     # 邊走邊更新：抓取點與底盤停位一起平移的速度上限（m/s）；沒有收到更新 ⇒ 不作用
 PULL_RAW = os.environ.get('PICK_PULL_RAW', '1') == '1'                 # 12/27 拉近站位（flow_pull）的路徑方向用「推離家具之前」的視窗算；只在 REF_LAG 開著時有作用。離站位 0.30 m 外的點會被推離家具（最多 4 cm），交界的轉折讓那一點的方向轉 60 度、被拉回站位 0.29 m ⇒ 攔截追到它、車在合爪時倒退（隨機格局 121）
 JB_D1 = float(os.environ.get('PICK_JB_D1', '0.30'))                    # 關節內插展開：β 在離抓取站位此距離完成（>FLOW_D1 ⇒ 到站前手臂已在預抓點，到站即走抓取線；Howard 11/24「路過夾了就走」）
 FLOW_CLOSE_K = float(os.environ.get('PICK_FLOW_CLOSE_K', '0.6'))       # 照導航夾取：閉爪／確認段底盤限速倍率
@@ -938,6 +939,44 @@ class TablePickCtrl(P.DoorPassCtrl):
             c_.append(CARRY_V)
         return min(c_) if c_ else None
 
+    RT_KIND = 'cyl'                                                   # 邊走邊更新：這個控制器收哪一種目標的更新
+
+    def _rt_ok(self):
+        """現在能不能平移抓取點：只在合爪之前。"""
+        return type(self) is TablePickCtrl and self.phase == 'APPROACH'
+
+    def retarget(self, u):
+        """邊走邊更新：u['d']＝抓取點相對原封包的總平移（里程座標 x, y）。只記目標，實際平移由 _rt_step 每拍慢慢做。"""
+        if u.get('kind') == self.RT_KIND and self._rt_ok():
+            self._rt_g = np.asarray(u['d'], float)[:2].copy()
+
+    def _rt_step(self):
+        """接近段每拍：抓取點、底盤停位、照導航的抓取底盤位一起平移（≤UPD_V）；合爪後凍結。"""
+        g_ = getattr(self, '_rt_g', None)
+        if g_ is None:
+            return
+        if not self._rt_ok():
+            if not getattr(self, '_rt_end', False):
+                self._rt_end = True; self._ev('pick_retarget_end', kind=self.RT_KIND, d=[round(float(x_), 5) for x_ in getattr(self, '_rt_d', np.zeros(2))])
+            return
+        c_ = getattr(self, '_rt_d', np.zeros(2)); e_ = g_ - c_; n_ = float(np.hypot(*e_))
+        if n_ < 1e-6:
+            return
+        d_ = e_ * min(1.0, UPD_V * DT / n_); self._rt_d = c_ + d_
+        self.T_grasp = self.T_grasp.copy(); self.T_grasp[:2, 3] += d_
+        if getattr(self, '_bg', None) is not None:
+            self._bg = np.asarray(self._bg, float) + d_
+        if self.app_prof is not None and self.app_prof.get('base_goal') is not None:
+            b_ = list(self.app_prof['base_goal']); b_[0] += float(d_[0]); b_[1] += float(d_[1]); self.app_prof = dict(self.app_prof, base_goal=b_)
+        if self.flow is not None:
+            b_ = list(self.flow['b0']); b_[0] += float(d_[0]); b_[1] += float(d_[1]); self.flow = dict(self.flow, b0=b_)
+        self._rt_moved()
+        if self.t - getattr(self, '_rt_ev', -9.0) >= 1.0:
+            self._rt_ev = self.t; self._ev('pick_retarget', kind=self.RT_KIND, d_mm=[round(float(x_) * 1e3, 1) for x_ in self._rt_d], goal_mm=[round(float(x_) * 1e3, 1) for x_ in g_])
+
+    def _rt_moved(self):
+        pass
+
     def _solve(self, q):
         if self.phase in ('BIN_MOVE', 'BIN_REL', 'BIN_OPEN', 'BIN_DROP', 'BIN_STOW'):
             return self._solve_bin(q)
@@ -1199,6 +1238,8 @@ class TablePickCtrl(P.DoorPassCtrl):
     def step(self, t, q, phi_meas, finger_meas=None, finger_force=None):
         if finger_force is not None:
             self.finger_force = (float(finger_force[0]), float(finger_force[1]))
+        if self.n_step % NPH == 0 and getattr(self, '_rt_g', None) is not None:
+            self._rt_step()                                           # 邊走邊更新抓取點（沒收到更新 ⇒ 不執行）
         if self.n_step % NPH == 0 and self.phase == 'RETURN' and self.stop is None and not self.done:   # 返回完成判定（場景專用）
             ni = self.nav_in
             halted = ni is not None and not ni.get('stale') and bool(ni.get('halted'))

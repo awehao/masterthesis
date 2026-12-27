@@ -105,6 +105,13 @@ APP_SYNC_TRIG = float(os.environ.get('B_APP_SYNC_TRIG', '1.0'))      # 對齊版
 APP_SYNC_A = float(os.environ.get('B_APP_SYNC_A', '0.15'))            # 估到位時刻用的減速度（＝控制器 D2_BG_A）
 APP_SYNC_SETTLE = float(os.environ.get('B_APP_SYNC_SETTLE', '0.3'))   # TCP 到抓取線底後的保持（原 1.0）
 APP_SYNC_LINE = float(os.environ.get('B_APP_SYNC_LINE', '1.5'))       # 抓取線時長（原 T−2.5 到 T−1.0 ＝ 1.5 s）
+PICK_UPD = os.environ.get('D2_PICK_UPD', '0') == '1'                  # 12/27 邊走邊更新抓取點（預設關）：原本圓柱、抽屜把手都只在選位時量一次，之後 9–14 s 靠里程走過去（實機會偏 1.5–4 cm）；開 ⇒ 伸手途中兩台相機繼續量，抓取點和底盤停位一起平移到合爪
+PICK_UPD_KINDS = os.environ.get('D2_PICK_UPD_KINDS', 'cyl,drawer').split(',')   #   哪幾種目標要更新：cyl 圓柱、drawer 抽屜把手
+PICK_UPD_GATE = float(os.environ.get('D2_PICK_UPD_GATE', '0.04'))     #   離目前估計多遠以內才採用（m；機身相機偶爾認到別的東西）；沒量到的時間每多 1 s 放寬 1 cm
+PICK_UPD_GATE2 = float(os.environ.get('D2_PICK_UPD_GATE2', '0.012'))  #   收過 3 筆以後的界線（m；每多 1 s 沒量到放寬 1 cm；連續 3 筆都被擋 ⇒ 退回第一種界線，免得鎖在錯的地方）
+PICK_UPD_A = float(os.environ.get('D2_PICK_UPD_A', '0.7'))            #   新量測的權重（41 趟真的相機紀錄＋里程誤差模型比過 10 種濾法：0.7 最穩，最近 1 s 中位數落後 0.5 s）
+PICK_UPD_LEN = float(os.environ.get('D2_PICK_UPD_LEN', '0.17'))       #   抽屜把手看到的桿長短於這個（m；整根 0.20）⇒ 沿桿方向的中心不可信（會偏 4 cm），只用垂直桿的方向
+PICK_UPD_Z = float(os.environ.get('D2_PICK_UPD_Z', '0.20'))           #   手腕相機離圓柱多近以內不採用（m；實機深度相機太近量不到）
 APP_REL = os.environ.get('D2_APP_REL', '0') == '1'                      # 12/26 深夜 開門停位綁在把手的最新量測上：規劃停位後到開始伸手的幾秒內定位可能修正幾公分 ⇒ 原本停位（地圖座標）跟著偏、手臂伸到接近奇異 ⇒ 開門第一段被拒（lg_B2 停位離門 0.511 m，可行範圍 0.43–0.51）；預設關
 APP_SYNC_HIST = os.environ.get('B_APP_SYNC_HIST', '0') == '1'          # 12/26 車速紀錄從接手就開始記：原本認到把手後才記，晚認到（離目標 0.4–0.5 m）時紀錄是空的 ⇒ 車速被當成 0.05（實際 0.27）、伸手排成 9–10 s、插入時殼體離把手太近而停（替身 sm_C15Z_s1、lb_off_s1；Isaac 236 同樣算錯但沒出事）
 APP_TRIG = float(os.environ.get('B_APP_TRIG', '0.6'))          # 單一控制器：有效估計且離導航目標 ≤ 此距離 ⇒ 接近開始（加入 TCP 任務）
@@ -899,6 +906,9 @@ def main():
                 p_od = np.r_[p_od, (float(d[10]) + float(d[5]) + math.pi / 2) % math.pi - math.pi / 2]
             self.cyl_obs.append((float(d[9]), p_od))
             self.cyl_obs = self.cyl_obs[-30:]
+            if PICK_UPD and 'cyl' in PICK_UPD_KINDS and self.pick_app_t is not None and not self.pick_lifted and getattr(self, 'chain', 'cyl') == 'cyl' and (getattr(self, 'pick_box', None) or {}).get('est_od') is not None:
+                if not (len(d) >= 13 and d[11] < 0.5 and np.isfinite(d[12]) and d[12] < PICK_UPD_Z):   # 手腕相機太近 ⇒ 不採用
+                    self._pick_upd_in('cyl', self.pick_box['est_od'][:2], self.pick_app_t, float(d[9]), p_od[:2], int(d[11]) if len(d) >= 12 else 0)
 
         def _leaf_in(self, m):
             d = np.asarray(m.data, float)
@@ -1056,6 +1066,13 @@ def main():
                 return
             self.hdl_obs.append((float(d[1]), d[6:9].copy()))
             self.hdl_obs = self.hdl_obs[-30:]
+            u_ = (self.dr or {}).get('upd0') if PICK_UPD else None      # 邊走邊更新：把手桿中心（原點＋偏航 ⇒ 桿心；偏航的抖動不放大）
+            if u_ is not None and self.dr.get('stage') == 'wait_release':
+                c_, s_ = math.cos(float(d[8])), math.sin(float(d[8])); b_ = u_['bar']
+                p_ = np.array([d[6] + c_ * b_[0] - s_ * b_[1], d[7] + s_ * b_[0] + c_ * b_[1]])
+                if len(d) >= 10 and np.isfinite(d[9]) and d[9] < PICK_UPD_LEN:   # 太近、只看到半截桿 ⇒ 沿桿方向維持現在的估計
+                    q_ = u_['h0'] + (getattr(self, '_pu', {}).get('drawer') or dict(d=np.zeros(2)))['d']; p_ = p_ + np.array([c_, s_]) * float((q_ - p_) @ np.array([c_, s_]))
+                self._pick_upd_in('drawer', u_['h0'], u_['t'], float(d[1]), p_, -1)
 
         def _hdl_fuse(self, t):
             rec = [p_ for t_, p_ in self.hdl_obs if t - t_ <= 1.5][-5:]
@@ -1087,6 +1104,22 @@ def main():
                 return None, dict(why='far_from_ctrl', n=len(rec), q_vis_raw=round(qv_, 4))
             return qv_, dict(n=len(rec), spread_mm=round(spr_ * 1e3, 2))
 
+        def _pick_upd_in(self, kind, e0, t0, to_, p_, src):
+            """伸手途中的一筆量測（擷取時刻 to_、里程座標 p_、相機 src）⇒ 夠近現在的估計才收、平滑後＝新的位置；相對送出時的估計 e0 的總平移送給控制器。合爪以後控制器自己不收。"""
+            U_ = self.__dict__.setdefault('_pu', {}).setdefault(kind, dict(d=np.zeros(2), t=None, n=0, ok=0, rr=0, rej=0, ev=-9.0, end=None))
+            if U_['end'] is not None:                                  # 已經合爪
+                return
+            e_ = np.asarray(p_, float)[:2] - np.asarray(e0, float)[:2] - U_['d']; g_ = (PICK_UPD_GATE if U_['ok'] < 3 or U_['rr'] >= 3 else PICK_UPD_GATE2) + 0.01 * max(to_ - (U_['t'] or t0), 0.0)
+            if float(np.hypot(*e_)) > g_:
+                U_['rej'] += 1; U_['rr'] += 1; return
+            U_['ok'] += 1; U_['rr'] = 0; U_['t'] = to_; dn_ = U_['d'] + (1.0 if U_['ok'] == 1 else PICK_UPD_A) * e_
+            if float(np.hypot(*(dn_ - U_['d']))) < 3e-4:
+                return
+            U_['d'] = dn_; U_['n'] += 1
+            self.p_ho.publish(String(data=json.dumps(dict(what='pick_upd', upd=dict(kind=kind, d=[float(dn_[0]), float(dn_[1])], t_obs=to_)))))
+            if U_['n'] == 1 or to_ - U_['ev'] >= 1.0:
+                U_['ev'] = to_; self.event('pick_upd', kind=kind, d_mm=[round(float(x_) * 1e3, 1) for x_ in dn_], n=U_['ok'], src=int(src), rej=U_['rej'])
+
         def _cyl_fuse(self, t):
             rec = [p_ for t_, p_ in self.cyl_obs if t - t_ <= 1.0][-5:]
             if len(rec) < 5:
@@ -1097,6 +1130,13 @@ def main():
             return P_.mean(0)
 
         def _xs_in(self, m):
+            if PICK_UPD and '"what": "pick_retarget_end"' in m.data:   # 合爪：不再更新；記下控制器實際用的總平移（抽屜的後續動作照這個改）
+                try:
+                    e_ = json.loads(m.data); U_ = getattr(self, '_pu', {}).get(e_['kind'])
+                    if U_ is not None:
+                        U_['end'] = np.asarray(e_['d'], float)
+                except Exception:                                      # noqa: BLE001
+                    pass
             if '"what": "pick_lifted"' in m.data:
                 self.pick_lifted = True
             if '"what": "pick_binned"' in m.data:                      # 收納盒（每件一次）
@@ -1459,6 +1499,9 @@ def main():
                                   flow=dict(b0=[float(x) for x in sel['base'][:3]], v_cap=FLOW_V, r_turn=1.3, r_in=0.4))
                     dr['stage'] = 'wait_release'
                     self.event('dr_flow_sent', dist=round(dd_, 3), rd=round(rd_, 3))
+                    if PICK_UPD and 'drawer' in PICK_UPD_KINDS and dr.get('pose_vis'):   # 送出時的把手桿中心（里程座標）與它在抽屜座標裡的位置
+                        h_ = np.asarray(R_.D.handle_T(0.0), float)[:2, 3]; y_ = float(dr['pose_vis'][2]); v_ = h_ - np.asarray(dr['pose_vis'][:2], float)
+                        dr['upd0'] = dict(h0=h_.copy(), t=t, bar=(math.cos(y_) * v_[0] + math.sin(y_) * v_[1], -math.sin(y_) * v_[0] + math.cos(y_) * v_[1]))
             elif st == 'handle_nav' and DR_MOTM_V is not None:         # 移動中抓把手：近路線起點、偏航齊（或已停 1.5 s）⇒ 送封包（控制器沿路線帶過把手）
                 bs_ = np.asarray(dr['sel']['base_start'], float)
                 dist_ = float(np.hypot(*(self.b_od_now[:2] - bs_[:2])))
@@ -1554,6 +1597,12 @@ def main():
             elif st == 'wait_release' and 'pick_dr_released' in dr:
                 dr['q_open'] = float(dr['pick_dr_released'].get('q_open', R_.OPEN_M))
                 pre_ = dr.get('pre_obs')
+                e_ = (getattr(self, '_pu', {}).get('drawer') or {}).get('end') if PICK_UPD else None
+                if e_ is not None and dr.get('pose_vis'):              # 抽屜模型平移到合爪時量到的位置；先算好的觀察位一起平移
+                    p_ = dr['pose_vis'] = [float(dr['pose_vis'][0]) + float(e_[0]), float(dr['pose_vis'][1]) + float(e_[1]), float(dr['pose_vis'][2])]; R_.D.set_pose(*p_)
+                    self.event('dr_pose_updated', d_mm=[round(float(x_) * 1e3, 1) for x_ in e_])
+                    if pre_ is not None:
+                        pre_['shift'] = e_.copy()
                 if pre_ is not None and abs(dr['q_open'] - float(R_.OPEN_M)) <= 0.01 and not (pre_['done'] and pre_.get('sel') is None):
                     dr['box'] = pre_                                  # 實際開度與名目差 ≤1 cm ⇒ 用先算結果（未算完就等它）
                     self.event('dr_observe_precompute_used', done=bool(pre_['done']), q_open=round(dr['q_open'], 4))
@@ -1563,6 +1612,10 @@ def main():
                 self.event('dr_observe_select_start', q_open=dr['q_open'])
             elif st == 'obs_sel' and dr['box']['done']:
                 sel = dr['box']['sel']
+                e_ = dr['box'].pop('shift', None)
+                if sel is not None and e_ is not None:
+                    To_ = np.array(sel['T_obs'], float); To_[:2, 3] += e_; c_ = np.array(sel['c'], float); c_[:2] += e_; b_ = np.array(sel['base'], float); b_[:2] += e_
+                    sel = dr['box']['sel'] = dict(sel, T_obs=To_.tolist(), c=c_.tolist(), base=b_.tolist())
                 if sel is None:
                     self.event('dr_observe_unreachable', err=dr['box'].get('err')); self.abort('drawer_observe_unreachable'); return
                 g_new_ = self._dr_goal(sel['base'])

@@ -208,6 +208,22 @@ FABRIC = os.environ.get('D2_FABRIC', '0') == '1'                    # 12/26 模�
 WALK_FAST = os.environ.get('D2_WALK_FAST', '0') == '1'              # 同上：行人位置直接寫座標欄（原本的批次設定每步 1.2 ms）
 SPIN_FAST = os.environ.get('D2_SPIN_FAST', '0') == '1'              # 同上：收 ROS 訊息改成有訊息才處理（原本固定收 4 次，每步 1.4 ms）
 DET_LAT_S = float(os.environ.get('D2_DET_LAT', '0.05') or 0.05)      # 等待模式：影像偵測結果的固定延遲（模擬秒）
+_ODL = __import__('odo_laser') if os.environ.get('D2_LASER_ODO', '0') == '1' else None   # 12/27 雷射修正里程（D2_LASER_ODO；空＝關）
+import odo_err as _ODE                                               # noqa: E402  12/27 里程誤差（D2_ODO_ERR；空＝關＝原行為）
+ODO = _ODE.from_env()
+GRIP_F_STEPS, _GF = int(os.environ.get('GRIP_F_STEPS', '1')), dict(t=-1, n=0, log=[])
+
+
+def grip_over_(f):
+    """夾爪受力超過門檻：連續幾步了；到 GRIP_F_STEPS（或超過 5 倍門檻）才回 True。每一次都記下來。"""
+    k = _GF['step']
+    _GF['n'] = _GF['n'] + 1 if k == _GF['t'] + 1 else 1
+    _GF['t'] = k; _GF['log'].append([int(k), round(float(f), 2), _GF['n']])
+    if GRIP_F_STEPS > 1:
+        print('[grip_over] step %d %.1f N 連續 %d' % (k, f, _GF['n']), flush=True)
+    return _GF['n'] >= GRIP_F_STEPS or f > 5 * GRIP_F_ABORT_N
+
+
 SELFTEST = os.environ.get('D2_SELFTEST', '0') == '1'                # 新舊模式比對用：不接導航，底盤與手臂命令只由時間決定
 STEP_PROF = os.environ.get('D2_STEP_PROF', '0') == '1'               # 主迴圈分項計時（即時化剖析；不改任何行為）
 RENDER_EVERY = max(1, int(os.environ.get('D2_RENDER_EVERY', '1')))
@@ -853,9 +869,9 @@ def main():
         rgba = np.asarray(col)
         if dep.size == 0 or rgba.size == 0:
             return rej('empty_image')
-        T_fk = K.fk(hp['q'], W0.OPT)
+        T_fk = K.fk(hp['q'], W0.OPT); T_fw_ = T_fk if ODO is None else K.fk(hp['qt'], W0.OPT)   # 里程誤差開著：相機位姿照控制端以為的底盤算；跟算圖位姿的核對用真值
         return dict(t_obs=float(t_r) - T0, dep=dep[:, :, 0] if dep.ndim == 3 else dep, rgb=rgba[:, :, :3].astype(np.uint8), T_cam=T_fk, q=hp['q'], rf=rf,
-                    fk_vs_render_m=float(np.linalg.norm(T_fk[:3, 3] - hp['T_render'][:3, 3])), map_odom=hp['map_odom'], s=hp['s'])
+                    fk_vs_render_m=float(np.linalg.norm(T_fw_[:3, 3] - hp['T_render'][:3, 3])), map_odom=hp['map_odom'], s=hp['s'])
 
     def grab_b():                                                    # 機身相機（同一套算圖時刻狀態對齊；外參＝URDF 固定變換）
         fr = cam_b.get_current_frame()
@@ -874,9 +890,9 @@ def main():
         rgba = np.asarray(col)
         if dep.size == 0 or rgba.size == 0:
             return None
-        T_fk = T3(hp['q'][:3]) @ T_bcam
+        T_fk = T3(hp['q'][:3]) @ T_bcam; T_fw_ = T_fk if ODO is None else T3(hp['qt'][:3]) @ T_bcam
         return dict(t_obs=float(t_r) - T0, dep=dep[:, :, 0] if dep.ndim == 3 else dep, rgb=rgba[:, :, :3].astype(np.uint8), T_cam=T_fk, q=hp['q'], rf=rf,
-                    fk_vs_render_m=float(np.linalg.norm(T_fk[:3, 3] - hp['T_render_b'][:3, 3])), map_odom=hp['map_odom'], s=hp['s'], src='base')
+                    fk_vs_render_m=float(np.linalg.norm(T_fw_[:3, 3] - hp['T_render_b'][:3, 3])), map_odom=hp['map_odom'], s=hp['s'], src='base')
 
     exc = None
     scans = []
@@ -907,6 +923,8 @@ def main():
         _gc.freeze()                                                  # 既有物件移到永久代（之後回收不再掃；同控制伺服器 AHEAD_GC_FREEZE）
         gc_stat['frozen'] = _gc.get_freeze_count()
         print(f'[fc] gc.freeze：凍結 {gc_stat["frozen"]} 個物件', flush=True)
+    global ODO
+    ODO = ODO if _ODL is None else _ODL.wrap(ODO, SCAN_MIN, SCAN_INC)
     try:
         for k in range(n_steps):
             w_step0 = time.perf_counter()
@@ -918,10 +936,13 @@ def main():
             t_sim = float(world.current_time)
             node.t = t = t_sim - T0
             q, jp = q9()
+            if ODO is not None:
+                ODO.hold = bool((bound and not released) or dr_bound)   # 手抓著門把／抽屜把手：光達修正先不補
+            qc = q if ODO is None else np.r_[ODO.step(q[:3], DT, released, t, **({'hand': K.fk(np.r_[0.0, 0.0, 0.0, q[3:9]], 'link_tcp')[:2, 3] if (bound and not released and not dr_bound) else None} if hasattr(ODO, 'scan') else {})), q[3:]]   # 控制端拿到的底盤位置（里程誤差關著＝真值）；手抓著門把 ⇒ 給手在車子座標的位置（用門把定位）
             cam_need_ = RENDER_EVERY <= 4 or not CAM_POSE_WIN or (k % RENDER_EVERY) in (0, 1, RENDER_EVERY - 1, RENDER_EVERY - 2, RENDER_EVERY - 3)   # 即時化：相機世界位姿只在算圖前後幾步讀（影格只查算圖時刻的狀態；其他步不會被查）
             if cam_need_:
                 T_rend_ = (T_of(*[np.asarray(x)[0] for x in v_eef.get_world_poses()]) @ T_mount) if FABRIC else T_of(*cam.get_world_pose(camera_axes='ros'))
-            hist[int(round(t_sim / DT))] = dict(t_sim=t_sim, q=q.copy(), T_render=T_rend_ if cam_need_ else None, map_odom=node.map_odom, s=s.copy())
+            hist[int(round(t_sim / DT))] = dict(t_sim=t_sim, q=qc.copy(), qt=q.copy() if ODO is not None else None, T_render=T_rend_ if cam_need_ else None, map_odom=node.map_odom, s=s.copy())
             if cam_b is not None and cam_need_:
                 hist[int(round(t_sim / DT))]['T_render_b'] = (T_of(*[np.asarray(x)[0] for x in v_base.get_world_poses()]) @ T_bl_) if FABRIC else T_of(*cam_b.get_world_pose(camera_axes='ros'))
             if len(hist) > 300:
@@ -947,9 +968,9 @@ def main():
                 if bnd_w[0] > 0 and now_b < wb_:
                     time.sleep(wb_ - now_b); pace['bnd_guard_s'] = pace.get('bnd_guard_s', 0.0) + (wb_ - now_b)
                 bnd_w[0] = time.perf_counter()
-            node.p_d2.publish(Float64MultiArray(data=[float(n_now), float(t), *[float(x) for x in q], float(phi_now), float(jp[f1]), float(jp[f2]), *[float(x) for x in s], *[float(x) for x in np.concatenate(pipe)], *kb_, float(ffor['uflite_finger1']), float(ffor['uflite_finger2'])]))   # 控制伺服器（world_d2_node）每步狀態（尾端＝兩指接觸力）
+            node.p_d2.publish(Float64MultiArray(data=[float(n_now), float(t), *[float(x) for x in qc], float(phi_now), float(jp[f1]), float(jp[f2]), *[float(x) for x in s], *[float(x) for x in np.concatenate(pipe)], *kb_, float(ffor['uflite_finger1']), float(ffor['uflite_finger2'])]))   # 控制伺服器（world_d2_node）每步狀態（尾端＝兩指接觸力）
             if STEP_PROF: _sp_mark('st_pub')
-            cn_t, cwho, cn_b, cwho_b = contacts(split=True)
+            cn_t, cwho, cn_b, cwho_b = contacts(split=True); _GF['step'] = k
             cn = None if cn_t is None else max(cn_t, cn_b)
             if STEP_PROF: _sp_mark('st_contact')
             dq_deg = abs(math.degrees(phi_now - door_q0))
@@ -963,7 +984,7 @@ def main():
                     why = ('unexpected_contact', dict(force_n=round(cn, 4), who=cwho if cn_t >= cn_b else cwho_b))
                 elif post and cn_b > CONTACT_N:
                     why = ('base_contact', dict(force_n=round(cn_b, 4), who=cwho_b))
-                elif post and cn_t > GRIP_F_ABORT_N:
+                elif post and cn_t > GRIP_F_ABORT_N and grip_over_(cn_t):
                     why = ('gripper_force_over', dict(force_n=round(cn_t, 3), who=cwho, limit_n=GRIP_F_ABORT_N))
             if why is None and not post and dq_deg > DOOR_DEG:
                 why = ('door_moved', dict(door_deg=round(dq_deg, 4)))
@@ -1222,8 +1243,8 @@ def main():
                 m = Odometry()
                 m.header.stamp = node.stamp()
                 m.header.frame_id, m.child_frame_id = 'odom', 'base_footprint'
-                m.pose.pose.position.x, m.pose.pose.position.y = float(q[0]), float(q[1])
-                m.pose.pose.orientation.w, m.pose.pose.orientation.z = math.cos(q[2] / 2), math.sin(q[2] / 2)
+                m.pose.pose.position.x, m.pose.pose.position.y = float(qc[0]), float(qc[1])
+                m.pose.pose.orientation.w, m.pose.pose.orientation.z = math.cos(qc[2] / 2), math.sin(qc[2] / 2)
                 m.twist.twist.linear.x, m.twist.twist.linear.y, m.twist.twist.angular.z = float(ue[0]), float(ue[1]), float(ue[2])
                 node.p_odom.publish(m)
                 js = JointState()
@@ -1232,7 +1253,7 @@ def main():
                 js.position = [float(x) for x in q[3:]] + [float(jp[f1]), float(jp[f2])]
                 node.p_js.publish(js)
                 s_end = s + DT * sum(p_[3:] for p_ in pipe)
-                node.p_truth.publish(Float64MultiArray(data=[t, *[float(x) for x in q], *[float(x) for x in s], *[float(x) for x in s_end], *[float(x) for x in np.concatenate(pipe)]]))
+                node.p_truth.publish(Float64MultiArray(data=[t, *[float(x) for x in qc], *[float(x) for x in s], *[float(x) for x in s_end], *[float(x) for x in np.concatenate(pipe)]]))
                 node.p_state.publish(String(data='latched:' + latch['why'] if latch is not None else ('static' if static else 'run')))
             if STEP_PROF: _sp_mark('publish')
             if k % scan_every == 0:
@@ -1246,6 +1267,8 @@ def main():
                 node.p_scan.publish(m)
                 scan_min_log = float(whom[0])
                 scans.append(np.r_[t, q[:3], r])
+                if hasattr(ODO, 'scan'):
+                    ODO.scan(r, t)
             if STEP_PROF: _sp_mark('scan')
             # ---- 相機：持續取像（送偵測程序，不等結果）
             if DRAWER and getattr(node, 'dr_pose_vis', None) is not None and not getattr(node, '_dr_pose_set', False):
@@ -1321,13 +1344,14 @@ def main():
                 if rr.get('hdl') is not None:                          # 把手觀測：抽屜原點（世界＝里程）與偏航
                     h_ = rr['hdl']
                     node.p_hdl.publish(Float64MultiArray(data=[float(seq_r), float(f['t_obs']), 1.0 if h_.get('origin') is not None else 0.0, *[float(v) for v in f['q'][:3]],
-                                                               *([float(h_['origin'][0]), float(h_['origin'][1]), float(h_['yaw'])] if h_.get('origin') is not None else [float('nan')] * 3)]))
+                                                               *([float(h_['origin'][0]), float(h_['origin'][1]), float(h_['yaw'])] if h_.get('origin') is not None else [float('nan')] * 3), float((h_.get('info') or {}).get('seen_len') or float('nan'))]))   # 第 10 欄：看到多長的桿（m）
                     frames[-1]['hdl'] = dict(origin=None if h_.get('origin') is None else [round(float(v), 4) for v in h_['origin']], yaw=h_.get('yaw'), info=h_.get('info'))
                 if rr.get('cyl') is not None:                          # 圓柱觀測：底盤座標中心（擷取時刻底盤）
                     pc_ = rr['cyl']['p']
                     prel_ = None if pc_ is None else (np.linalg.inv(T3(f['q'][:3])) @ np.r_[pc_, 1.0])[:3]
                     yrel_ = [] if not DRAWER else [float('nan') if rr['cyl'].get('yaw') is None else float(rr['cyl']['yaw']) - float(f['q'][2])]   # 抽屜筆：第 11 欄＝筆軸偏航（底盤座標）
-                    node.p_cyl.publish(Float64MultiArray(data=[float(seq_r), float(f['t_obs']), 1.0 if pc_ is not None else 0.0, *[float(v) for v in f['q'][:3]], *([float(v) for v in prel_] if prel_ is not None else [float('nan')] * 3), float(t), *yrel_]))
+                    node.p_cyl.publish(Float64MultiArray(data=[float(seq_r), float(f['t_obs']), 1.0 if pc_ is not None else 0.0, *[float(v) for v in f['q'][:3]], *([float(v) for v in prel_] if prel_ is not None else [float('nan')] * 3), float(t), *(yrel_ or [float('nan')]),
+                                                               1.0 if f.get('src') == 'base' else 0.0, float('nan') if pc_ is None else float((np.linalg.inv(np.asarray(f['T_cam'], float)) @ np.r_[pc_, 1.0])[2])]))   # 第 12 欄相機（0 手腕、1 機身）、第 13 欄相機到物體的深度
                     frames[-1]['cyl'] = dict(p=None if pc_ is None else [round(float(v), 4) for v in pc_], yaw=rr['cyl'].get('yaw'), info=rr['cyl']['info'])
                 if seq_r <= 3 or seq_r % 25 == 0:
                     print(f"[fc] 影格 {seq_r} t_obs={f['t_obs']:.2f} valid={T_est is not None} {'' if T_est is not None else info.get('why') or info.get('cls')} 距離 {frames[-1]['eval_only']['range_m']} m 偵測 {ms:.0f} ms", flush=True)
@@ -1386,6 +1410,8 @@ def main():
     cols = ['t'] + [f'q{i}' for i in range(9)] + [f's{i}' for i in range(6)] + ['ux', 'uy', 'uw'] + [f'ua{i}' for i in range(6)] + ['uin_x', 'uin_y', 'uin_w'] + [f'uain{i}' for i in range(6)] + ['contact_n', 'door_deg', 'scan_min', 'step_wall_s', 'latched', 'd2_post', 'bound', 'finger1', 'finger2', 'phi']
     R = np.array(rows, float)
     np.savez_compressed(os.path.join(a.out, 'log.npz'), L=R, cols=np.array(cols))
+    if ODO is not None:
+        json.dump(ODO.dump(), open(os.path.join(a.out, 'odo.json'), 'w'))   # 里程誤差：每 5 步的真值與控制端位置
     np.savez_compressed(os.path.join(a.out, 'scans.npz'), S=np.array(scans, float), note=np.array('每列：t, 底盤 x y yaw, 360 道距離（inf＝無回波）；角度＝yaw＋SCAN_MIN＋i·SCAN_INC'))
     json.dump(clean(dict(K=Kr, cam=CAM, T_mount=T_mount, frames=frames)), open(os.path.join(a.out, 'frames_meta.json'), 'w'), ensure_ascii=False, indent=1)
     truth['T_handle_end'] = truth_handle().tolist()

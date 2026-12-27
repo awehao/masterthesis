@@ -154,6 +154,8 @@ def T3(p):
     return T
 
 
+LASER_ODO = os.environ.get('D2_LASER_ODO', '0') == '1'
+
 class WorldD2(Node):
     def __init__(self):
         super().__init__('motm_d2_world')
@@ -273,6 +275,10 @@ class WorldD2(Node):
                 self.ev('pick_app', app={k_: v_ for k_, v_ in d_['app'].items() if k_ not in ('T_grasp', 'T_obs')},
                         grasp_xyz=([round(float(x), 4) for x in np.asarray(d_['app'][T_k_], float)[:3, 3]] if T_k_ in d_['app'] else None), target=T_k_)   # 關門封包只帶門角（s85d KeyError）
             return
+        if d_.get('what') == 'pick_upd':                              # 邊走邊更新：抓取點平移（相對送出的封包；里程座標）⇒ 下一拍快照帶給控制器
+            if self.stage == 'run' and getattr(self, 'pick_app_sent', None) is not None:
+                runner.extra = dict(getattr(runner, 'extra', None) or {}, pick_upd=dict(d_['upd']))
+            return
         if d_.get('what') == 'app':                                   # 單一控制器：接近開始（觀測觸發；監督端送）
             if self.stage == 'run' and getattr(self, 'app_t0', None) is None and self.ho is not None:
                 self.app_t0 = self.t
@@ -330,6 +336,17 @@ class WorldD2(Node):
             m_, self.prop_hold = self.prop_hold[0], None
             self.p_grasp.publish(m_)
 
+    def _phi_hand(self, q9, phi_m):
+        """手抓著門把 ⇒ 門角＝抓住那一刻的量測值 − 手繞門軸轉過的角度（跟估計的底盤位置同一個來源）；沒抓著 ⇒ 量測值原樣回傳。"""
+        held = self.bindinfo is not None or (getattr(self, 'door_bound_ack', None) is not None and not getattr(self, 'door_releasing2', False))
+        if not held:
+            self._phi_ref = None
+            return phi_m
+        h = K.fk(q9, 'link_tcp')[:2, 3]; a = math.atan2(h[1], h[0])
+        if getattr(self, '_phi_ref', None) is None:
+            self._phi_ref = (a, phi_m)
+        return self._phi_ref[1] - ((a - self._phi_ref[0] + math.pi) % (2 * math.pi) - math.pi)
+
     def phi_bound(self, q9):
         b = self.bindinfo
         pH = (K.fk(q9, 'link_tcp') @ b['T_EH'])[:3, 3]
@@ -370,6 +387,8 @@ class WorldD2(Node):
         self._q_last = (n_new, q_new.copy())
         self.n, self.t = n_new, float(d[1])
         self.q, self.phi, self.fing = q_new, float(d[11]), (float(d[12]), float(d[13]))
+        if LASER_ODO:
+            self.phi = self._phi_hand(q_new, self.phi)
         self.s = d[14:20].copy()
         ah_ = self.__dict__.setdefault('arm_hist', [])               # 逐步實測（n、手臂關節、該訊息回報的設定點）：偏置觀測用（只用實測，不用前推）
         ah_.append((n_new, q_new[3:].tolist(), self.s.tolist()))
@@ -483,6 +502,9 @@ class WorldD2(Node):
 
     def _step(self):
         w = time.perf_counter()
+        if getattr(self, '_gc_idle', False) and self.n % 5 == 2:          # 12/27 CTRL_GC_IDLE：自動回收已關，拍與拍中間做小回收
+            import gc as _gc
+            _gc.collect(1)
         if getattr(self, '_gc_refreeze', False) and self.n % 1000 == 999:
             import gc as _gc
             _gc.freeze()
@@ -950,12 +972,16 @@ class WorldD2(Node):
 
 
 def main():
+    import ctrl_rt as _RT
+    _RT.bg_stdout(); _RT.lock_memory('世界節點')                          # 12/27：不等硬碟（CTRL_LOG_BG、CTRL_MLOCK，預設關）
     rclpy.init()
     w = WorldD2()
     if os.environ.get('D2W_GC_FREEZE', '1') == '1':                  # 11/24 RTF 1：第 121 趟控制伺服器處理拍首慢約 14 ms（快照送出後 35.9 ms 就到下一拍首 ⇒ not_ready）⇒ 既有物件移出回收追蹤，之後每 1000 步再凍結
         import gc as _gc
         _gc.collect(); _gc.freeze()
         w._gc_refreeze = True
+        if os.environ.get('CTRL_GC_IDLE', '0') == '1':
+            _gc.disable(); w._gc_idle = True
     ex_ = None
     if os.environ.get('D2W_ROS_EXEC', '1') == '1':                   # 常駐執行器（rclpy.spin_once(node) 每次都把節點加入再移出全域執行器；本節點每秒 100 則狀態）
         from rclpy.executors import SingleThreadedExecutor

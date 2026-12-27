@@ -13,6 +13,7 @@
 時間：送快照、工作程序開始／完成、執行器收到、提交步分別記（模擬步序號與牆鐘）；計算、通訊、8 步管線延遲分開。"""
 import json
 import math
+import resource as _RU
 import multiprocessing as mp
 import os
 import time
@@ -72,6 +73,11 @@ def _seg_entry(o, fm=None):
                 ready=bool(o.get('ready')), ready_ver=o.get('ready_ver'), stopped=bool(o.get('stopped')), abort=bool(o.get('abort')), done=bool(o.get('done')))
 
 
+def _ru_diff(a):
+    b = _RU.getrusage(_RU.RUSAGE_THREAD)
+    return [b.ru_nvcsw - a.ru_nvcsw, b.ru_nivcsw - a.ru_nivcsw, b.ru_majflt - a.ru_majflt, b.ru_minflt - a.ru_minflt]
+
+
 def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=None):
     """door＝door_ahead_open.DoorOpenPhase（可選）：抓持 READY 後在本程序內交接給開門執行層，之後同一套提前一拍協定。"""
     _GB = _GravBias()
@@ -105,6 +111,11 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
     if os.environ.get('AHEAD_GC_FREEZE') == '1':                      # 執行期最佳化（不改任何判定）：起跑前把既有物件移到永久代，減少第二代回收停頓
         _gc.collect()
         _gc.freeze()
+    _gci, _gc_ms = os.environ.get('CTRL_GC_IDLE', '0') == '1', []         # 12/27：1＝關掉自動回收，每拍送出結果後的空檔才做小回收（整批回收一次停 50–100 ms，會落在某一拍中間）
+    if _gci:
+        _gc.disable()
+    import ctrl_rt as _RT
+    _RT.bg_stdout(); _RT.lock_memory('控制')                              # 12/27：控制拍不等硬碟（CTRL_LOG_BG、CTRL_MLOCK，預設關）
     seg_prev, s_before, cfg_prev = None, None, None
     mode = 'grasp'
     k_tick, k_open = 0, 0
@@ -131,6 +142,8 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
             elif _n_msg % 1000 == 0:
                 _prof.dump_stats(_prof_path); _prof.enable()
         if msg is None:
+            if _gci and _gc_ms:
+                print('[worker] gc_idle n=%d 中位 %.2f 最大 %.2f ms' % (len(_gc_ms), float(np.median(_gc_ms)), max(_gc_ms)), flush=True)
             break
         op = msg[0]
         if op == 'call':                                              # 同步呼叫控制器方法（交接核對等）；呼叫端自己決定是否在時間帳內
@@ -159,6 +172,7 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
             continue
         _, snap = msg
         w_start = time.perf_counter()
+        c_start, r_start = time.thread_time(), _RU.getrusage(_RU.RUSAGE_THREAD)   # 診斷：本拍 CPU 時間、等待與缺頁次數
         try:
             q = np.asarray(snap['q'], float).copy()
             t_next = float(snap['t_next'])
@@ -196,6 +210,8 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
                 ctrl.path_ext(pa_, float(t_next))
             elif pa_ is not None and mode == 'pick' and pa_.get('kind') in ('observe', 'marker', 'dr_close', 'dr_close_vis', 'dr_push') and hasattr(ctrl, 'next_app'):   # 抽屜任務下一段（觀察位／夾筆）
                 ctrl.next_app(pa_, float(t_next))
+            if snap.get('pick_upd') is not None and mode == 'pick' and hasattr(ctrl, 'retarget'):   # 邊走邊更新抓取點（監督節點持續看相機）
+                ctrl.retarget(snap['pick_upd'])
             if snap.get('obj_detached') and mode == 'pick' and getattr(ctrl, 'obj_release', False):   # 車尾收納盒：執行端解除夾爪↔物體連接的回報（只對發出請求的控制器）
                 ctrl.obj_detached = True
             if snap.get('dr_unbound') and mode == 'pick' and hasattr(ctrl, 'dr_unbound'):   # 抽屜：執行端解除夾爪↔抽屜連接的回報
@@ -374,7 +390,7 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
                 if st_:
                     parts['stop_first'] = {k_: str(v_)[:300] for k_, v_ in st_.items() if k_ != 'escalations'}   # 首個拒絕原因
                     parts['stop_escalations'] = [{k_: str(v_)[:200] for k_, v_ in e_.items()} for e_ in (st_.get('escalations') or [])]   # 後續升級
-            out = dict(ver=snap['ver'], seg=seg, prop=prop, tail=tail, tail_src=tail_src, tail_mismatch=mism, w_start=w_start, w_done=time.perf_counter(), mode=mode, bind=bind, events=events, parts=parts, gc_n=_gc.get_count()[2] if _gc else None,
+            out = dict(ver=snap['ver'], seg=seg, prop=prop, tail=tail, tail_src=tail_src, tail_mismatch=mism, w_start=w_start, w_done=time.perf_counter(), cpu_ms=round((time.thread_time() - c_start) * 1e3, 2), nivcsw=_ru_diff(r_start), mode=mode, bind=bind, events=events, parts=parts, gc_n=_gc.get_count()[2] if _gc else None,
                        stop=ctrl.stop, abort=ctrl.abort, done=bool(getattr(ctrl, 'done', False)), phase=getattr(ctrl, 'phase', None), k_tick=k_tick, q_pred=qp.tolist(),
                        sigma=float(getattr(ctrl, 'sigma', float('nan'))) if mode == 'open' else None, stop_mode=getattr(ctrl, 'stop_mode', None) if mode == 'open' else None,
                        release=bool(getattr(ctrl, 'release', False)) if mode == 'pass' else False,
@@ -392,6 +408,10 @@ def _worker(conn, ctrl, S, nph, phi0, finger0, late_ticks, door=None, builder=No
             if tail is not None:                                      # 尾段打包成單一陣列（每列＝設定點 6＋底盤命令 3），減少傳輸
                 out['tail'] = np.array([np.r_[a_, b_] for a_, b_ in tail], float)
             conn.send(('seg', out))
+            if _gci:
+                w_g = time.perf_counter(); _gc.collect(1); _gc_ms.append((time.perf_counter() - w_g) * 1e3)
+                if len(_gc_ms) % 1000 == 0:
+                    print('[worker] gc_idle n=%d 中位 %.2f 最大 %.2f ms' % (len(_gc_ms), float(np.median(_gc_ms)), max(_gc_ms)), flush=True)
             if mode == 'grasp' and door is not None and ctrl.ready_now and ctrl.ready_ver is not None and ctrl.stop is None and ctrl.abort is None:
                 _pb = door.prebuild(ctrl, qj)                         # 空檔預建（下一快照到達前）；交接拍再以該拍預測構型重設依賴構型的兩項
                 print('[worker] prebuild_ms %s at k_tick %s' % (_pb, k_tick), flush=True)
@@ -585,7 +605,7 @@ class AheadRunner:
                 rec.update(ver=o['ver'], comm_in_ms=round((o['w_start'] - p['w_send']) * 1e3, 3), compute_ms=round((o['w_done'] - o['w_start']) * 1e3, 2),
                            comm_out_ms=round((got[2] - o['w_done']) * 1e3, 3), roundtrip_ms=round(rt_ms, 2), steps_since_send=int(n - p['n_send']), tail_src=o['tail_src'], tail_mismatch=o['tail_mismatch'])
                 rec.update(mode=o.get('mode'), events=o.get('events') or None, sigma=o.get('sigma'), stop_mode=o.get('stop_mode'), parts=o.get('parts'))
-                rec.update(stop=o.get('stop'), phase=o.get('phase'))
+                rec.update(stop=o.get('stop'), phase=o.get('phase'), cpu_ms=o.get('cpu_ms'), nivcsw=o.get('nivcsw'))
                 self.events += [dict(e, n=int(n)) for e in (o.get('events') or [])]
                 if rt_ms <= self.deadline_ms and o['seg'] is not None and o['abort'] is None and o['tail'] is not None:
                     self.seg, self.j = o['seg'], 0
