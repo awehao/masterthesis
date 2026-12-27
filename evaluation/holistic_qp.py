@@ -55,6 +55,9 @@
     （p_servo 增益 4：MotM 伺服到 0.2 s 近處點時 1.5 收斂太慢；到達門檻 1.0 mm／0.5°、遲滯 2.0 mm／1.0°：關抽屜重夾需要更準的停位，m14s）。
     逐拍紀錄（HOL_LOG）改背景執行緒寫入：Isaac 試跑 426／427 控制拍內同步寫檔、整拍 71–102 ms 逾時（H 解算 4–6 ms）；不影響任何控制量。
     E0 結果：38/40 格成功（80 次嘗試）；任務失敗以底盤對茶几淨空核對為主（29 次）＝本條與第 6 條「無避障項」的直接後果，照實報告。
+ 17. 對照「底盤、手臂各自控制」（HOL_SPLIT＝1，12/27）：底盤速度固定為導航控制器（手臂保持）的解，QP 只解手臂；手臂把底盤當下的速度當已知量扣掉。
+    兩邊同時在動，但底盤不會為了手調整、手臂伸不到時底盤也不知道。同類做法：Burgess-Limerick 等 2024（底盤反應式控制＋手臂另外伺服）；
+    不是重現其底盤控制器。參考、感知、狀態機、停止核對與其他方法共用。
 回傳格式同 GMPCResult：u_opt（本拍底盤）、u_arm_seq（第一列＝本拍手臂設定點速度；其後為自本拍以 a_arm·dt 有界減速到 0 的延續，
 只供需要序列的呼叫端；執行端停止尾段核對照常）、delta_xi_all（同樣的減速延續）。
 """
@@ -82,6 +85,7 @@ W_BREF = float(os.environ.get('HOL_WB', '1.0'))           # 底盤跟隨共同�
 K_BREF = float(os.environ.get('HOL_KB', '1.0'))           # 底盤參考位姿誤差比例增益（1/s）
 K_BREF_STILL = float(os.environ.get('HOL_KB_STILL', '3.0'))  # 參考靜止時的底盤位姿誤差增益（SPCOMP）
 SPCOMP = os.environ.get('HOL_SPCOMP', '0') == '1'           # 變體：低階關節控制器用本研究設定點模型（τ＝phys_dt/α、靜態偏移 bias/α）把 q̇ 換成設定點（檔頭第 12 條）
+SPLIT = os.environ.get('HOL_SPLIT', '0') == '1'             # 對照「底盤、手臂各自控制」：底盤照導航解，手臂自己伺服（檔頭第 17 條；預設關）
 MOTM = os.environ.get('HOL_MOTM', '0') == '1'               # MotM 架構（Burgess-Limerick 2023，建立在 Holistic 上）：非接觸段末端伺服到視窗末參考（靜止抓取位姿）、不加前饋（檔頭第 13 條）
 MOTM_LA = int(os.environ.get('HOL_MOTM_LA', '4'))           # MotM 伺服目標在參考視窗的步數（預設 4＝0.2 s）
 RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
@@ -268,7 +272,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
         c[:3] += -2.0 * w_b * u_ref
     # 底盤框：速度框（呼叫端已套階段框）∩ 對上一筆加速度框；rel ⇒ 固定為導航 hold 解
     up_b = np.asarray(xi_prev, float)
-    if rel:
+    if rel or SPLIT:                                                  # SPLIT：底盤照導航解，不參與末端任務
         lb_b = ub_b = np.asarray(r_hold.u_opt, float)
     else:
         da_b = np.asarray(cfg.a_max, float) * dt
@@ -330,7 +334,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
                                    arm_check=dict(fallback=None, failed=False, seq_consistent=True, finite=True, max_violation=0.0, solver='holistic', joint_task=True, hold_status=r_hold.status))
     if arr:                                                         # 到達停止：不解 QP；底盤與手臂在加速度框內減速到 0 並保持
         qd = sp_cmd(np.zeros(ARM_N)) if SPCOMP else np.clip(up_a + np.clip(-up_a, -da, da), lb_a, ub_a)   # SPCOMP：關節目標速度 0（設定點拉到保持目前實測位置）
-        u_b = np.asarray(r_hold.u_opt, float) if rel else np.clip(up_b + np.clip(-up_b, -np.asarray(cfg.a_max, float) * dt, np.asarray(cfg.a_max, float) * dt), lb_b, ub_b)
+        u_b = np.asarray(r_hold.u_opt, float) if (rel or SPLIT) else np.clip(up_b + np.clip(-up_b, -np.asarray(cfg.a_max, float) * dt, np.asarray(cfg.a_max, float) * dt), lb_b, ub_b)
         U_arm = _decel(qd, da, N); U_b = _decel(u_b, np.asarray(cfg.a_max, float) * dt, N)
         lg.put(t=round(time.time(), 3), rel=rel, arr=True, e=round(ep_, 4), er=round(er_, 4), ub=np.round(u_b, 3).tolist(), qd=np.round(qd, 3).tolist(), ms=round((time.perf_counter() - w0) * 1e3, 2))
         return dataclasses.replace(r_hold, u_opt=u_b, delta_xi_all=U_b - np.asarray(xi_ref_win, float)[:N], status='solved', arm_mode='active', u_arm_seq=U_arm,
@@ -352,14 +356,14 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
     qd_j = np.clip(x[3:9], lb_a, ub_a)
     qd = sp_cmd(qd_j)
     act = 'as_is'
-    if not rel:                                                     # 共同硬體限制：輪加速度（對上一筆命令的變化量等比縮放；WB-MPC 在求解器內含輪級列）
+    if not rel and not SPLIT:                                       # 共同硬體限制：輪加速度（對上一筆命令的變化量等比縮放；WB-MPC 在求解器內含輪級列）
         Wm = GR.wheel_matrix(cfg)
         dwm = float(np.abs(Wm @ (u_b - up_b)).max()) / float(cfg.wheel_radius)   # 輪角速度變化（r·ω＝W·u）
         lim_a = 0.95 * float(cfg.wheel_a_max) * dt                   # 留 5%（執行端核對同上限，h13s 超 1%）
         if dwm > lim_a > 0:
             u_b = up_b + (u_b - up_b) * (lim_a / dwm)
             act = 'wheel_acc_scaled'
-    if not rel:
+    if not rel and not SPLIT:
         w = GR.wheel_speeds(u_b, cfg)
         wm = float(np.abs(w).max())
         if wm > float(cfg.wheel_w_max) > 0:
@@ -376,7 +380,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
            nu=round(float(np.linalg.norm(nu[:3])), 4), nuff=round(float(np.linalg.norm(nu_ff[:3])), 4),
            ev=np.round(e_s[:3], 4).tolist(), dref=np.round((TN[:3, 3] - T0[:3, 3]), 4).tolist(), vff=np.round(nu_ff[:3], 4).tolist(), pb=[round(float(X_now[0, 2]), 4), round(float(X_now[1, 2]), 4)], wb=round(float(locals().get('w_b', 0.0)), 3), act=act, ms=round(ms, 2))
     return dataclasses.replace(r_hold, u_opt=u_b, delta_xi_all=U_b - xr, status='solved', arm_mode='active', u_arm_seq=U_arm,
-                               accept_action=(r_hold.accept_action if rel else act),
+                               accept_action=(r_hold.accept_action if (rel or SPLIT) else act),
                                arm_check=dict(fallback=None, failed=False, seq_consistent=True, finite=True, max_violation=0.0, solver='holistic',
                                               et=et, slack=float(np.linalg.norm(x[9:])), hold_status=r_hold.status))
 
