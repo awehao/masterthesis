@@ -92,7 +92,11 @@ cmd_prepare() {
       # add a file the run has already written) and bloats it for no benefit.
       EXC=( ':(exclude)evaluation/bags' ':(exclude)evaluation/results'
             ':(exclude)evaluation/logs' ':(exclude)build' ':(exclude)install'
-            ':(exclude)log' )
+            ':(exclude)log'
+            # 12/27：暫存區裡有幾千個 Isaac 紀錄檔時，每條路線的差異檔有 1.5 GB，
+            # 六條車道同時寫 ⇒ 記憶體壓力過高，整個 VS Code（連同批次）被系統關掉。
+            ':(exclude)evaluation/runs' ':(exclude)evaluation/experiments'
+            ':(exclude)*.npz' ':(exclude)*.mp4' ':(exclude)*.png' ':(exclude)*.pptx' )
       git diff --binary -- . "${EXC[@]}" > "$dir/git.diff" 2>/dev/null
       git diff --cached --binary -- . "${EXC[@]}" > "$dir/git.staged.diff" 2>/dev/null ) || true
 
