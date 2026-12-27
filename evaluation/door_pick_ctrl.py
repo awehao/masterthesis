@@ -37,6 +37,7 @@ FINGER_EMPTY = float(os.environ.get('PICK_FINGER_EMPTY', '0.0015'))   # 手指�
 LIFT_M, T_LIFT = float(os.environ.get('PICK_LIFT_M', '0.05')), 1.2
 T_CARRY = 3.0
 PICK_CARRY = os.environ.get('PICK_CARRY', '1') == '1'                 # Howard 11/18「夾到東西沒有收手臂，伸出來很危險」⇒ 預設收臂（理想連接後收臂不再滑落）
+TURN_FIX = os.environ.get('PICK_TURN_FIX', '0') == '1'                # 12/27：停在站位上原地轉向也要轉得動（同 FACE_TURN_FIX 的遲滯帶問題）：停車操作等底盤停穩時、移動中沒夾到退回重夾時；0＝原行為
 FACE_TURN_FIX = float(os.environ.get('DC_SEEK_TURN', '0')) > 0        # 12/26：停下後原地轉向（門扇、抽屜把手）在偏航平順開著時也要真的轉得動；0＝原行為
 FACE_DR = [float(x) for x in os.environ.get('B_DR_PRIOR', '-3.5,10.3,3.1416').split(',')] if (os.environ.get('D2_CHAIN') == '1' and os.environ.get('D2_DRAWER') == '1') else None   # 抽屜櫃前粗目標（同監督 DR_PRIOR；地圖≈里程）
 MERGE_V_HI = float(os.environ.get('PICK_MERGE_V_HI', '0.20'))       # 併線段速度上限（進來的速度更低就維持；近家具另有 near_v 限速）
@@ -1037,7 +1038,11 @@ class TablePickCtrl(P.DoorPassCtrl):
             if lag_:
                 P.YREF_RESET = 9.0                                    # 這一段車頭本來就會依距離離開鎖定角度（最多 70°）⇒ 不能因為「離實際車頭太遠」重設（重設當拍導引跳 20°）
             db0_, yg_ = P.YREF_DB, getattr(self, '_turn_yaw', None)   # 12/26 原地轉向（face_xy）：參考視窗每拍都從目前車頭重畫 ⇒ 偏航平順的遲滯帶（4.6°）把它當成小擺動、車轉 0.3° 就停 ⇒ 這一段目標直接用最終車頭、不用遲滯
-            if yg_ is not None and src == 'base_goal' and self.phase == 'RETURN' and P.YREF_WN > 0.0:
+            pw_ = TURN_FIX and src == 'base_goal' and self.app_prof is not None and self.app_prof.get('base_goal') is not None and (
+                getattr(self, '_park_hold_arm', False) or (type(self) is TablePickCtrl and self.phase == 'APPROACH' and not self.flow and self.motm is None))
+            if pw_:                                                   # 12/27 快速模擬 e1_NS 兩趟：等停穩時車頭差 56–64° 就不動、12 s 逾時後邊轉邊伸手擠到茶几；e1_NP_A4：退回重夾時差 49° 不轉、手差 6 cm 到不了
+                yg_ = float(self.app_prof['base_goal'][2])
+            if yg_ is not None and src == 'base_goal' and (self.phase == 'RETURN' or pw_) and P.YREF_WN > 0.0:
                 X = [XO.from_xytheta(float(Xk[0, 2]), float(Xk[1, 2]), float(qp[2]) + (yg_ - float(qp[2]) + math.pi) % (2 * math.pi) - math.pi) for Xk in X]
                 P.YREF_DB = 0.0
             try:

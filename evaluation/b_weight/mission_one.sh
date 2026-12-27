@@ -79,7 +79,7 @@ case $k in
   C) ARGS=(PRESET=candidate_b_weight);;            # 12/20 候選基準（同 K12c，走 PRESET）
   # 12/27 晚 整機協調比較（Howard「新版 原版 跟holistic跟停車操作 比較成功率等等」）：四組都用新版設定（導航避障、感知、任務順序一樣），只換底盤和手臂怎麼配合。原版＝O
   NM) ARGS=(PRESET=smooth);;                        # 新版：全身預測控制器，移動中操作
-  NS) ARGS=(PRESET=smooth PICK_FLOW=0 PICK_PATH=0 DR_PATH=0 B_APP_SYNC=0 D2_BG_CONT=0 PASS_STOW_MOVE=0 D2_BIN_MOVE=0 DR_STOW_MOVE=0 DC_STOW_MOVE=0 PARK_STRICT=1);;   # 停車操作：停穩才動手臂、收好才開車
+  NS) ARGS=(PRESET=smooth PICK_FLOW=0 PICK_PATH=0 DR_PATH=0 B_APP_SYNC=0 D2_BG_CONT=0 PASS_STOW_MOVE=0 D2_BIN_MOVE=0 DR_STOW_MOVE=0 DC_STOW_MOVE=0 DR_PUSH_CLOSE=0 DR_PUSH_NOLIFT=0 PARK_STRICT=1);;   # 停車操作：停穩才動手臂、收好才開車
   NH) ARGS=(PRESET=smooth HOLISTIC=1 HOL_SPCOMP=1 HOL_MOTM=1 HOL_K=4 HOL_ARR_MM=1.0 HOL_ARR_DEG=0.5 HOL_ARR_OUT_MM=2.0 HOL_ARR_OUT_DEG=1.0);;   # Holistic（Haviland 2022）＋移動中操作架構，設定同 11/30 E0
   NP) ARGS=(PRESET=smooth HOLISTIC=1 HOL_SPLIT=1 HOL_SPCOMP=1 HOL_MOTM=1 HOL_K=4 HOL_ARR_MM=1.0 HOL_ARR_DEG=0.5 HOL_ARR_OUT_MM=2.0 HOL_ARR_OUT_DEG=1.0);;   # 底盤、手臂各自控制：底盤照導航走，手臂自己伺服
   *) echo "未知組 $k"; exit 1;;
