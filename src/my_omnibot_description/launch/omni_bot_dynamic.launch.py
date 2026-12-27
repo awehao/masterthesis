@@ -398,8 +398,17 @@ def generate_launch_description():
     nav_nodes = [
         Node(package='nav2_map_server', executable='map_server', name='map_server',
              output='screen', parameters=[configured_nav_params]),
+        # AMCL_ROBUST=1（12/27，預設關＝原本）：定位在行人多的時候會跳到幾公尺外（Gazebo 120 趟 4 次）。
+        # 原因是 recovery_alpha_fast=0.1 會把粒子隨機撒到整張地圖。改成：不撒點（起點已知，Nav2 預設就是 0）、
+        # 用濾掉行人的光達（/scan_filtered，追蹤節點在 odom 座標算，不依賴定位）、大多數粒子都對不上的光束略過。
         Node(package='nav2_amcl', executable='amcl', name='amcl',
-             output='screen', parameters=[configured_nav_params]),
+             output='screen', parameters=[configured_nav_params] + (
+                 [{'recovery_alpha_slow': 0.0, 'recovery_alpha_fast': 0.0,
+                   'scan_topic': '/scan_filtered',
+                   'laser_model_type': 'likelihood_field_prob', 'do_beamskip': True,
+                   'beam_skip_distance': 0.5, 'beam_skip_threshold': 0.3,
+                   'beam_skip_error_threshold': 0.9}]
+                 if os.environ.get('AMCL_ROBUST', '0') == '1' else [])),
         # EKF: fuse /odom (smooth) + /amcl_pose (beam-skip, jumps rejected)
         # -> stable map->odom. beam-skip cleans AMCL's input, EKF smooths output.
         Node(package='robot_localization', executable='ekf_node', name='ekf_global',
