@@ -672,6 +672,27 @@ class DoorPassCtrl:
                 return dict(why='clearance', bad=bad, at={k: round(float(c[k]), 4) for k in KEYS}, who={k: str((c.get('who') or {}).get(k)) for k in bad}), n
         return None, n
 
+    def _sweep_c(self, Qs):
+        """C 版淨空夠快，直接在控制程序裡逐點核（不派給計算池，少掉派工與等待）；取樣點、順序、判準同計算池版（含推抽屜時每點各自的抽屜開度）。"""
+        X = self._sweep_X(Qs)
+        ds = sys.modules.get('drawer_scene') if X.shape[1] > 10 else None
+        q0, n = (None if ds is None else float(ds.Q_OPEN[0])), 0
+        try:
+            for x in X:
+                if ds is not None:
+                    ds.set_open(float(x[10]))
+                c = CF.clear_door_fast(x, self.T_WH0)
+                n += 1
+                for k in KEYS:
+                    self.clear_min[k] = min(self.clear_min[k], float(c[k]))
+                bad = [k for k in KEYS if c[k] < W.THR[k]]
+                if bad:
+                    return dict(why='clearance', bad=bad, at={k: round(float(c[k]), 4) for k in KEYS}, who={k: str((c.get('who') or {}).get(k)) for k in bad}), n
+        finally:
+            if ds is not None:
+                ds.set_open(q0)
+        return None, n
+
     def _sweep(self, q, u, extra, j0, u_from, rec):
         """同一停法前推到停穩（候選 extra＝1：本拍命令一拍後減速）；逐取樣點核全身淨空與設定點限位。回 (違反 dict 或 None, 取樣數)。"""
         Q, _, _ = XE.stop_traj_exit(q, self.s, self.pipe, u, u_from, j0, self.cfg, extra, rec=rec)
@@ -683,7 +704,7 @@ class DoorPassCtrl:
                 if prev is not None and float(np.abs(qs - prev).max()) < 1e-7:
                     continue
                 prev = qs; Qs.append(qs)
-            r_ = self._sweep_pooled(Qs)
+            r_ = self._sweep_c(Qs) if (getattr(CF, 'c_impl', None) is not None and CF.c_impl() is not None) else self._sweep_pooled(Qs)
             if r_ is not None:
                 return r_
         n, prev = 0, None

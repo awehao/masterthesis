@@ -19,6 +19,7 @@ K_HOLD = 2.0                                                         # 1/s：底
 HOLD_V = np.array([0.02, 0.02, 0.05])                                # 保持命令上限（m/s, m/s, rad/s）
 HOLD_DEAD = 1e-5                                                     # 保持命令死區（數值零）
 ACC_BLEND = __import__('os').environ.get('CSTOP_ACC_BLEND', '0') == '1'   # 停法有界過渡（預設關＝原行為）
+CSTOP_C = os.environ.get('CSTOP_C', '0') == '1'                       # 12/27：向前模擬（sim）用 C 版（cstop_c.c；逐式相同、差在捨入級；一次 16 → 0.3 ms）。載入或編譯失敗 ⇒ 照用 Python 版
 ARM_CMD_SETTLE = 0.005
 
 
@@ -44,7 +45,20 @@ class CStop:
         self._bias0 = np.asarray(P['bias0'] if P.get('bias0') is not None else self.cfg.arm_model.bias, float).copy()   # 原始偏置（未含 δ）：δ 只在 set_delta 扣一次
         self.lim_lo, self.lim_hi = np.asarray(P['lim_lo'], float), np.asarray(P['lim_hi'], float)     # r2：設定點限位（同執行層）
         self.q_lo, self.q_hi = np.asarray(P['q_lo'], float), np.asarray(P['q_hi'], float)             # 關節限位（同閉鏈手臂驗收）
+        self._c = None                                               # C 版（第一次用時建）
         self.set_ref(P['Xd'])
+
+    def c_sim(self):
+        """C 版物件；建不起來 ⇒ None（只試一次）。"""
+        if self._c is None:
+            try:
+                import sys
+                import door_cstop_c as DC
+                self._c = DC.CSim(self, sys.modules[__name__])
+            except Exception as e:                                    # noqa: BLE001
+                self._c = False
+                print('[cstop] C 版不能用，照用 Python 版：%r' % e, flush=True)
+        return self._c or None
 
     def set_delta(self, d):
         """B2：δ 進設定點目標，同時修正模型的穩態偏置（同執行層）。"""
@@ -150,6 +164,15 @@ class CStop:
         hold>0：先提交候選命令 u_first 共 hold 拍（σ 照常前進），之後才以本停法減速（候選提交前核對用）。
         停穩（r2）＝命令與管線為零，且預測手臂／底盤／偏航／門（參考門角）速率低於 STOP_STILL、連續 hold_s——與執行層停止驗收同門檻。
         回 dict(ok, X(取樣構型＋參考門角), why, n_ticks)；self._cl＝取樣點最大預測閉鏈偏差。"""
+        if CSTOP_C and self.c_sim() is not None:
+            r = self._c.sim(st, max_ticks)
+            if r is not None:
+                if emit is not None and r['ok']:                      # 整段一次算完 ⇒ 對半分給兩組核對程序
+                    m = (len(r['X']) + 1) // 2
+                    emit(0, r['X'][:m])
+                    if m < len(r['X']):
+                        emit(m, r['X'][m:])
+                return r
         XO = self.XO
         NPH, DT = XO.NPH, XO.DT
         SS = XO.STOP_STILL
@@ -235,6 +258,12 @@ def _serve(conn):
     if _pp:
         import cProfile
         _pr = cProfile.Profile()
+    if CSTOP_C:                                                      # 12/27：C 函式庫與開門控制器模組在程式啟動時就載入，不要等到交接那一拍（第一次約 10–20 ms）
+        try:
+            import door_cstop_c as _DC, door_open_exec_ctrl  # noqa: F401
+            _DC.lib()
+        except Exception:                                             # noqa: BLE001（載入失敗 ⇒ 之後照用 Python 版）
+            pass
     conn.send(('ready',))
     while True:
         try:
@@ -246,6 +275,8 @@ def _serve(conn):
         try:
             if msg[0] == 'init':
                 cs = CStop(msg[1])
+                if CSTOP_C:
+                    cs.c_sim()                                        # 先編譯、載入，不要等到第一拍
                 conn.send(('init_ok',))
             else:
                 _, ver, st = msg

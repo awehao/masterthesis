@@ -180,6 +180,12 @@ class DoorExitCtrl:
 
     # ---- 淨空
     def finger_bar(self, q9, phi):
+        import door_clear_door_fast as _CF
+        g = _CF.c_impl() if hasattr(_CF, 'c_impl') else None             # 12/27 C 版（CLEAR_C=1）
+        if g is not None:
+            v = g.finger_bar(q9, phi, self.T_WH_bind, self.finger_q)
+            if v is not None:
+                return v
         _, bar = PG.handle_shapes(W.handle_pose(self.T_WH_bind, phi))
         d = np.inf
         for n in ('uflite_finger1', 'uflite_finger2'):

@@ -238,6 +238,8 @@ GI_REFRESH = 64                                                       # 每隔�
 # （後續研究：求解過長，2026-12-14；預設 0＝原程式逐行不變）同一個 QP 的較快組裝／求解路徑：
 #   運動鏈常數預算、手臂平滑項用快取的 DᵀD、TCP 代價一次矩陣乘、GI 取列不經稀疏切片、OSQP 建構的演算法檢查快取。
 #   只改計算方式不改問題；與原路徑的差異只有浮點捨入（solve_speed/replay.py 對實跑擷取逐筆核對狀態、退回原因與解）。
+HOLD_LOG, HOLD_DUMP, HOLD_DUMP_MS = os.environ.get('HOLD_LOG'), os.environ.get('HOLD_DUMP'), float(os.environ.get('HOLD_DUMP_MS', '10'))
+HOLD_GI_FIRST = os.environ.get('HOLD_GI_FIRST', '0') == '1'     # 只解底盤的輔助問題先用對偶作用集法（驗過才用），沒過走原本 OSQP；只影響作用模式外層的 hold 解
 WB_FAST = os.environ.get('WB_FAST', '0') == '1'
 WB_PAR = os.environ.get('WB_PAR', '0') == '1'                        # hold 底盤問題與耦合問題並行（見 GMPC.solve 外層）
 GI_WARM = os.environ.get('GI_WARM', '0') == '1'                      # （求解加速續，2026-12-15；需 WB_FAST）GI 暖啟動：以上一次同形狀耦合 QP 的最後作用集為起點（先解等式子問題、逐一剔除負乘子直到對偶可行），再照原 GI 迭代；同一個嚴格凸 QP、唯一解，差異只有容差內的捨入；預設關＝原路徑不變
@@ -1798,14 +1800,14 @@ class GMPC:
             import dataclasses as _dc
             par_ = WB_PAR and not arm.get('body_obst')
             if par_:                                                  # WB_PAR：hold 問題在背景執行緒（OSQP 求解時釋放 GIL）與耦合問題同時算；兩者互不依賴，取用順序與判定同下方原流程
-                fut_ = _hold_pool().submit(self.solve, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm={'mode': 'hold'}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
+                fut_ = _hold_pool().submit(self.solve, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm={'mode': 'hold', 'aux': True}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
                 try:
                     r_par, e_par = self.solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm=dict(arm, _inner=True), xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows), None
                 except Exception as e_:                               # noqa: BLE001  耦合問題的例外延到 hold 判定之後才拋（原流程 hold 煞停時根本不解耦合問題）
                     r_par, e_par = None, e_
                 r_hold = fut_.result()
             else:
-                r_hold = self.solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm={'mode': 'hold'}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
+                r_hold = self.solve(X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, arm={'mode': 'hold', 'aux': True}, xi_prev2=xi_prev2, cost_ref=cost_ref, u0_rows=u0_rows)
             N_ = self.cfg.N
             def _fb(why, coupled_status=None, qp=None):
                 U_s, ck = arm_stop_sequence(arm, N_, self.cfg.dt)
@@ -2325,6 +2327,15 @@ class GMPC:
                                        dump=dict(P=P_sp, q=np.asarray(q_vec, float).copy(), A=A_total, l=np.asarray(lb_total, float).copy(), u=np.asarray(ub_total, float).copy(), marks=list(locals().get('_rm', [])), info=dict(qp_info)))
                 if gx is not None:
                     res = SimpleNamespace(x=gx, y=gy, info=SimpleNamespace(status='solved'))
+        aux_ = (not n_arm and arm is not None and arm.get('aux'))
+        t_ax = time.perf_counter()
+        if aux_ and HOLD_GI_FIRST:
+            wh_ = getattr(self, '_gi_ws_hold', None)
+            gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, max_steps=200, warm=(wh_[1], wh_[2]) if (WB_FAST and wh_ is not None and wh_[0] == A_total.shape) else None)
+            if gx is not None:
+                if gi.get('act') is not None:
+                    self._gi_ws_hold = (A_total.shape, list(gi['act']), list(gi['sgn']))
+                res = SimpleNamespace(x=gx, y=gy, info=SimpleNamespace(status='solved'))
         if res is None:
             t_os = time.perf_counter()
             tdl_ = arm.get('t_deadline') if (n_arm and arm is not None) else None
@@ -2360,6 +2371,12 @@ class GMPC:
                 if gi_ok:
                     res = SimpleNamespace(x=np.asarray(gx, float), y=gy, info=SimpleNamespace(status='solved'))
         solve_time = time.perf_counter() - t0
+        if aux_ and HOLD_LOG:
+            ms_ = (time.perf_counter() - t_ax) * 1e3
+            with open(HOLD_LOG, 'a') as f_:
+                f_.write('%.2f %s %s %s %s\n' % (ms_, getattr(res.info, 'iter', 'gi'), str(res.info.status).replace(' ', '_'), A_total.shape[0], A_total.shape[1]))
+            if HOLD_DUMP and ms_ > HOLD_DUMP_MS:
+                np.savez(os.path.join(HOLD_DUMP, 'h_%d_%.0f.npz' % (os.getpid(), time.time() * 1e3)), P=P_sp.toarray(), q=np.asarray(q_vec, float), A=A_total.toarray(), l=np.asarray(lb_total, float), u=np.asarray(ub_total, float), x=np.asarray(res.x), ms=ms_)
 
         status = res.info.status
         # 'maximum iterations reached' often returns a usable (sub-optimal) solution.

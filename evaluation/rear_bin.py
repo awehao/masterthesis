@@ -45,6 +45,11 @@ def bin_dist(qf, T=None, cap=np.inf):
     DOC = WB.DOC
     qf = np.asarray(qf, float)
     c, R, hs = box_world(qf[:3])
+    g = CF0.c_impl() if T is None and hasattr(CF0, 'c_impl') else None   # 12/27 C 版（CLEAR_C=1）
+    if g is not None:
+        r = g.bin_dist(qf, c, R, hs, cap)
+        if r is not None:
+            return r
     if T is None:
         T = CF0.fk_all(qf, list(DOC.ARM_LINKS))
     lb = []

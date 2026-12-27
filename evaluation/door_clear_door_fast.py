@@ -17,6 +17,15 @@ import os as _os
 SELF_REUSE = _os.environ.get('CF_SELF_REUSE', '0') == '1'
 REUSE_RHO, REUSE_TOL = 0.8, 0.001
 _SC = {}
+CLEAR_C = _os.environ.get('CLEAR_C', '0') == '1'                    # 12/27：1＝用 C 版（clear_c.c；同式、差在浮點捨入，17 倍快）；編不出來自動用回本檔的 Python 版
+
+
+def c_impl():
+    if not CLEAR_C:
+        return None
+    import sys as _sys
+    import door_clear_c as _CC
+    return _CC.get(_sys.modules[__name__])
 
 
 def reuse_bound(key, qa, fq):
@@ -102,6 +111,16 @@ def _near(sh, qf):
 def clear_door_fast(x, T_WH0):
     qf, phi = np.asarray(x[:9], float), float(x[9])
     fq = WB.FINGER_Q
+    g = c_impl()
+    if g is not None:
+        sc = reuse_bound('self', qf[3:9], fq)
+        r = g.clear(x, T_WH0, fq, do_self=sc is None)
+        if r is not None:
+            if sc is None:
+                reuse_store('self', qf[3:9], fq, r['self'])
+            else:
+                r['self'] = sc
+            return r
     sh, leaf = WB._static()
     Rp = WB.Rz4(-phi)[:3, :3]
     leaf_p = (leaf[0], Rp @ leaf[1], Rp, leaf[3])
@@ -155,6 +174,14 @@ def clear_door_fast(x, T_WH0):
 def clear_door_fast_multi(x, T_WH0, fqs):
     """CLOSE 段等多組手指開度：逐組與 clear_door_fast（FINGER_Q＝該組）同式計算後各項取最小（who 取第一組，同抓持控制器原本兩工作合併的規則）。
     只共用與手指開度無關的部分（正向運動學、門扇／立柱／橫桿幾何、非手指連桿的世界點雲），每組的剪枝與距離計算各自獨立 ⇒ 與逐組呼叫逐值相同。"""
+    g = c_impl()
+    if g is not None:
+        rs = [g.clear(x, T_WH0, fq) for fq in fqs]
+        if all(r is not None for r in rs):
+            out = rs[0]
+            for r in rs[1:]:
+                out = {k: (min(out[k], r[k]) if k != 'who' else out[k]) for k in out}
+            return out
     qf, phi = np.asarray(x[:9], float), float(x[9])
     sh, leaf = WB._static()
     Rp = WB.Rz4(-phi)[:3, :3]
@@ -205,3 +232,6 @@ def clear_door_fast_multi(x, T_WH0, fqs):
         r = dict(env=env, base=bc, self=sc, shell_bar=shell, who=dict(env=who, base=bwho))
         out = r if out is None else {k: (min(out[k], r[k]) if k != 'who' else out[k]) for k in out}
     return out
+
+
+c_impl()                                                              # 載入時就編譯、備好（不要拖到控制拍裡才做）
