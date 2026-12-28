@@ -22,6 +22,8 @@ QD = float(os.environ.get('DR_PUSH_QD', '0.85'))                      # 關節�
 NOLIFT = os.environ.get('DR_PUSH_NOLIFT', '0') == '1'                  # 12/26 晚（預設關）：夾住筆後不先直抬（PICK_LIFT_M，任務設定 10 cm）、不停下確認，直接走「抬過面板」那段（省約 1.5 s；途中照樣每拍檢查筆有沒有掉）
 LIFT_M = float(os.environ.get('PICK_LIFT_M', '0.05'))
 ENV_MIN, BASE_MIN, SELF_MIN, LIM_MIN = 0.010, 0.06, 0.0058, 0.08      # 選位門檻（執行門檻 env／self 5 mm、底盤 20 mm）
+LAGS = tuple(float(x) for x in os.environ.get('DR_PUSH_LAGS', '').split(',') if x)   # 12/28（空＝關，原行為）：選推法時，車子照計畫晚這麼多秒也要過（快速模擬 f6_NM_B9u、Isaac 933／935：車慢約半秒 ⇒ 手臂自身間距掉到 1–4 mm 而中止）；都沒過的才照原來的挑法
+KB = float(os.environ.get('DR_PUSH_KB', '0.55'))                      # 照原來的走法都經不起車子慢一點 ⇒ 改成底盤在前 55 % 就走到位（夾筆時站得近、手臂縮著，抬過面板時要先退開；只有 LAGS 開著才會用到）
 V_EXIT = 0.2                                                          # 評分用：底盤多靠近出口 1 m 省多少時間（s）＝1/V_EXIT
 
 
@@ -83,6 +85,7 @@ class PushPath:
         self.b0 = np.asarray(b0, float)[:3].copy(); b2 = np.asarray(plan['b2'], float)[:3]
         self.db = np.r_[b2[:2] - self.b0[:2], (b2[2] - self.b0[2] + math.pi) % (2 * math.pi) - math.pi]
         self.To, self.Tp = float(plan['To']), float(plan['Tp'])
+        self.kb = float(plan.get('kb', 1.0))                          # 底盤在整段的前多少比例就走完（1＝原行為：平均分配在整段）
 
     def tcp(self, t):
         r = t / self.To; m = mj((r - 0.2) / 0.6)
@@ -93,7 +96,7 @@ class PushPath:
         return T
 
     def base(self, t):
-        return self.b0 + mj(t / (self.To + self.Tp)) * self.db
+        return self.b0 + mj(t / (self.kb * (self.To + self.Tp))) * self.db
 
     def pxz(self, T):
         d = np.asarray(T, float)[:2, 3] - self.o
@@ -127,34 +130,46 @@ def select_push(T_lift, b0, q0, q_open, exit_xy=None, n=18):
     ex = None if exit_xy is None else np.asarray(exit_xy, float)[:2]
     sg = 0.0 if ex is None else float(np.sign((ex - b0[:2]) @ nn))   # 出口在櫃子的哪一側
     ye = 0.0 if ex is None else (math.atan2(*(ex - b0[:2])[::-1]) - b0[2] + math.pi) % (2 * math.pi) - math.pi
-    for back in (0.0, 0.05):
-        for la in (0.2, 0.1, 0.0):
-            for dy in ((0.35, 0.0) if abs(ye) > 0.35 else (0.0,)):
-                if la == 0.0 and dy > 0.0 and back > 0.0:
-                    continue
-                b2 = np.r_[b0[:2] + back * pu + la * sg * nn, b0[2] + dy * float(np.sign(ye))]
-                plan = dict(flip=fl, q_open=float(q_open), b2=[float(x) for x in b2], To=T_OVER, Tp=T_PUSH, x1=0.0)
-                P = PushPath(T_lift, b0, plan); prev = q0.copy(); T = P.To + P.Tp; mn = dict(env=9.0, base=9.0, self=9.0, lim=9.0); qd = 0.0; bad = None; tp = 0.0
-                for t in np.linspace(0.0, T, n + 1):
-                    q, r, sm = DFK.ik_closure_fc(P.tcp(t), P.base(t), prev); q = np.asarray(q, float); q = prev + ((q - prev + math.pi) % (2 * math.pi) - math.pi)
-                    if r > 1e-4 or sm < 0.02:
-                        bad = 'ik'; break
-                    if t > 0.0:
-                        qd = max(qd, float(np.abs(q - prev).max()) / (t - tp))
-                    D.set_open(P.open_est(P.pxz(P.tcp(t))[0]) if t > P.To else P.q_open0)
-                    c = CF.clear_door_fast(np.r_[P.base(t), q, math.radians(85.0)], M._T_WH0)
-                    mn = dict(env=min(mn['env'], float(c['env'])), base=min(mn['base'], float(c['base'])), self=min(mn['self'], float(c['self'])), lim=min(mn['lim'], float(min((q - lo).min(), (hi - q).min()))))
-                    if NOLIFT and P.tcp(t)[2, 3] < T_lift[2, 3] + 0.03 and float(c['env']) >= 0.0065:   # 剛離開夾住的高度：手指離抽屜底板本來就只有約 9 mm（執行門檻 5 mm），不拿選位門檻擋
-                        mn['env'] = max(mn['env'], ENV_MIN)
-                    if mn['env'] < ENV_MIN or mn['base'] < BASE_MIN or mn['self'] < SELF_MIN or mn['lim'] < LIM_MIN:
-                        bad = min((mn['env'] - ENV_MIN, 'env'), (mn['base'] - BASE_MIN, 'base'), (mn['self'] - SELF_MIN, 'self'), (mn['lim'] - LIM_MIN, 'lim'))[1]; break
-                    prev, tp = q, t
-                if bad is not None:
-                    why[bad] = why.get(bad, 0) + 1; continue
-                k = max(1.0, 1.08 * qd / QD)                          # 取樣較粗，峰速多抓 8 %
-                J = k * T + (0.0 if ex is None else float(np.hypot(*(b2[:2] - ex))) / V_EXIT)
-                if best is None or J < best['J']:
-                    best = dict(plan, To=round(k * P.To, 3), Tp=round(k * P.Tp, 3), J=J, qd=round(qd / k, 3), env=round(mn['env'], 4), self=round(mn['self'], 4), base=round(mn['base'], 4), lim=round(mn['lim'], 3), back=back, side=la * sg, dyaw=round(b2[2] - b0[2], 3))
+    for kb in ((1.0, KB) if LAGS else (1.0,)):
+        if best is not None and best['robust']:
+            break
+        for back in (0.0, 0.05):
+            for la in (0.2, 0.1, 0.0):
+                for dy in ((0.35, 0.0) if abs(ye) > 0.35 else (0.0,)):
+                    if la == 0.0 and dy > 0.0 and back > 0.0:
+                        continue
+                    b2 = np.r_[b0[:2] + back * pu + la * sg * nn, b0[2] + dy * float(np.sign(ye))]
+                    plan = dict(flip=fl, q_open=float(q_open), b2=[float(x) for x in b2], To=T_OVER, Tp=T_PUSH, x1=0.0, **({} if kb == 1.0 else dict(kb=kb)))
+                    P = PushPath(T_lift, b0, plan); T = P.To + P.Tp
+
+                    def walk(lag):                                        # 整段走一遍（底盤晚 lag 秒）：回傳（哪裡不合格, 各項最小值, 關節峰速）
+                        prev = q0.copy(); mn = dict(env=9.0, base=9.0, self=9.0, lim=9.0); qd = 0.0; bad = None; tp = 0.0
+                        for t in np.linspace(0.0, T, (n if lag == 0.0 else 2 * n) + 1):   # 晚到的那幾遍取密一倍：窄的地方只有零點幾秒
+                            q, r, sm = DFK.ik_closure_fc(P.tcp(t), P.base(t - lag), prev); q = np.asarray(q, float); q = prev + ((q - prev + math.pi) % (2 * math.pi) - math.pi)
+                            if r > 1e-4 or sm < 0.02:
+                                bad = 'ik'; break
+                            if t > 0.0:
+                                qd = max(qd, float(np.abs(q - prev).max()) / (t - tp))
+                            D.set_open(P.open_est(P.pxz(P.tcp(t))[0]) if t > P.To else P.q_open0)
+                            c = CF.clear_door_fast(np.r_[P.base(t - lag), q, math.radians(85.0)], M._T_WH0)
+                            mn = dict(env=min(mn['env'], float(c['env'])), base=min(mn['base'], float(c['base'])), self=min(mn['self'], float(c['self'])), lim=min(mn['lim'], float(min((q - lo).min(), (hi - q).min()))))
+                            if NOLIFT and P.tcp(t)[2, 3] < T_lift[2, 3] + 0.03 and float(c['env']) >= 0.0065:   # 剛離開夾住的高度：手指離抽屜底板本來就只有約 9 mm（執行門檻 5 mm），不拿選位門檻擋
+                                mn['env'] = max(mn['env'], ENV_MIN)
+                            if mn['env'] < ENV_MIN or mn['base'] < BASE_MIN or mn['self'] < SELF_MIN or mn['lim'] < LIM_MIN:
+                                bad = min((mn['env'] - ENV_MIN, 'env'), (mn['base'] - BASE_MIN, 'base'), (mn['self'] - SELF_MIN, 'self'), (mn['lim'] - LIM_MIN, 'lim'))[1]; break
+                            prev, tp = q, t
+                        return bad, mn, qd
+                    bad, mn, qd = walk(0.0)
+                    if bad is not None:
+                        why[bad] = why.get(bad, 0) + 1; continue
+                    k = max(1.0, 1.08 * qd / QD)                          # 取樣較粗，峰速多抓 8 %
+                    J = k * T + (0.0 if ex is None else float(np.hypot(*(b2[:2] - ex))) / V_EXIT)
+                    if LAGS and (best is None or not best['robust'] or J < best['J']):
+                        robust = all(walk(g_)[0] is None for g_ in LAGS)
+                    else:
+                        robust = not LAGS
+                    if best is None or (robust, kb == 1.0, -J) > (best['robust'], best.get('kb', 1.0) == 1.0, -best['J']):
+                        best = dict(plan, robust=robust, To=round(k * P.To, 3), Tp=round(k * P.Tp, 3), J=J, qd=round(qd / k, 3), env=round(mn['env'], 4), self=round(mn['self'], 4), base=round(mn['base'], 4), lim=round(mn['lim'], 3), back=back, side=la * sg, dyaw=round(b2[2] - b0[2], 3))
     D.set_open(float(q_open))
     if best is None:
         select_push.why = why

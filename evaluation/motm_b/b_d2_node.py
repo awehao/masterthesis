@@ -1717,7 +1717,7 @@ def main():
                     self.event('dr_push_none', why=str(DP_.select_push.why), err=dr['push_box'].get('err'), ms=round(dr['push_box']['ms'], 1))
                 else:
                     self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=dict(kind='dr_push', plan=pl_)))))
-                    self.event('dr_push_plan', ms=round(dr['push_box']['ms'], 1), plan={k_: pl_[k_] for k_ in ('To', 'Tp', 'side', 'back', 'dyaw', 'env', 'self', 'qd', 'b2')})
+                    self.event('dr_push_plan', ms=round(dr['push_box']['ms'], 1), plan={k_: pl_[k_] for k_ in ('To', 'Tp', 'side', 'back', 'dyaw', 'env', 'self', 'qd', 'b2', 'robust', 'kb') if k_ in pl_})
 
         def _via_goal(self, t, g_):
             """取物路線途經點：還有未到的途經點 ⇒ 送它（地圖座標，朝向指向下一點）；底盤到 0.35 m 內就換下一點（不停，原導航照常規劃與避障）。"""

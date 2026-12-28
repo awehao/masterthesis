@@ -26,6 +26,7 @@ NPH, PHYS, DT, D_STEPS = P.NPH, P.PHYS, P.DT, P.D_STEPS
 _T3, _log_R, _exp_R = P._T3, P._log_R, P._exp_R
 PHI_GOAL = math.radians(float(os.environ.get('DC_PHI_GOAL_DEG', '2.0')))
 PHI_TOL = math.radians(float(os.environ.get('DC_PHI_TOL_DEG', '1.0')))
+LEAF_VTOL = float(os.environ.get('DC_LEAF_VTOL', '0'))                 # 12/28 快速模擬 f6_NM_B2t（0＝關）：關門時門扇被追蹤器偏一點地認成移動障礙（只出現 2 拍），避障把底盤推離弧線、閉鏈偏差 8.2 mm 而中止 ⇒ 門扇附近、速度跟門扇那一點相差在此以內（m/s）的也當成門扇；站著或走動的行人不符合，照樣避
 CL_R_TOL = float(os.environ.get('DC_CL_R_TOL', '0.008'))             # 共轉停止軌跡閉鏈半徑容差（m）
 T_SWING_MIN = float(os.environ.get('DC_T_SWING_MIN', '3.0'))          # 共轉時長下限（s）；實際時長在綁定瞬間依輪速／輪加速度上限算（Howard 11/20：不寫死 14 s）
 SWING_V_FRAC, SWING_A_FRAC = float(os.environ.get('DC_SWING_V_FRAC', '0.8')), float(os.environ.get('DC_SWING_A_FRAC', '0.3'))   # 留給追蹤與停止軌跡的餘裕
@@ -126,6 +127,15 @@ class DoorCloseCtrl(PK.TablePickCtrl):
                 self._sw = (V, Tr, d / V + Tr, d)
                 return self._sw[2]
         return max(T_SWING_MIN, 1.875 * d / om_max, math.sqrt(5.774 * d / al_max))
+
+    @staticmethod
+    def _leaf_like(o, p, ue, un, w, width):
+        """障礙物是不是正在轉的門扇：離門扇 0.35 m 內、在門扇長度範圍，且速度跟門扇上那一點一致。"""
+        r = float(p @ ue)
+        if LEAF_VTOL <= 0.0 or abs(w) * r < LEAF_VTOL or abs(float(p @ un)) > 0.35 or not (-0.05 <= r <= width + 0.10):   # 門扇那一點太慢 ⇒ 跟站著的人分不出來，不排除
+            return False
+        v = np.array([float(o.get('vx', 0.0)), float(o.get('vy', 0.0))]) - w * r * un
+        return float(np.hypot(*v)) <= LEAF_VTOL
 
     def _phi_ref(self, t_abs):
         if getattr(self, '_sw', None) is not None:
@@ -317,10 +327,13 @@ class DoorCloseCtrl(PK.TablePickCtrl):
                 dd_ = self.door_geom; h_ = np.asarray(dd_['hinge'], float)[:2]; u_ = np.asarray(dd_['dir'], float)[:2]; u_ = u_ / max(float(np.linalg.norm(u_)), 1e-9)
                 c_, s_ = math.cos(-float(self.phi_now)), math.sin(-float(self.phi_now))
                 ue_ = np.array([c_ * u_[0] - s_ * u_[1], s_ * u_[0] + c_ * u_[1]]); un_ = np.array([-ue_[1], ue_[0]])
+                w_leaf_ = -(self._phi_ref(t_eff + DT) - self._phi_ref(t_eff - DT)) / (2.0 * DT)   # 門扇角速度（世界 z 向，rad/s）
                 keep_ = []
                 for o_ in obs:
                     p_ = np.array([float(o_['x']), float(o_['y'])]) - h_
                     if abs(float(p_ @ un_)) <= 0.15 and -0.05 <= float(p_ @ ue_) <= float(dd_['w']) + 0.10:
+                        continue
+                    if self._leaf_like(o_, p_, ue_, un_, w_leaf_, float(dd_['w'])):
                         continue
                     keep_.append(o_)
                 obs = keep_
