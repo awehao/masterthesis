@@ -56,7 +56,8 @@ NOPATH_RECOVER = os.environ.get('B_NOPATH_RECOVER', '1') == '1'       # 穿門�
 NOPATH_S = float(os.environ.get('B_NOPATH_S', '4.0'))
 HANDLE_LOOK = float(os.environ.get('B_HANDLE_LOOK', '0'))              # 12/28 快速模擬 f2_NM_A5：為了讓行人從左邊斜切到門前，門把從沒進過畫面，停在門前乾等到時限 ⇒ 離停位剩這麼多公尺還沒看過門把，就先開到門把正前方看一眼（0＝關）
 HANDLE_LOOK_BACK = (1.3, 1.8)                                          # 看門把的位置：門把正前方幾公尺（看不到就輪流換）
-HANDLE_LOOK_TEST = os.environ.get('B_HANDLE_LOOK_TEST', '0') == '1'    # 測試用：開始找門把之前，把看到的門把都當作沒看到
+HANDLE_LOOK_V0 = float(os.environ.get('B_HANDLE_LOOK_V0', '0.22'))     # 看完門把後排伸手時間用的最低車速（m/s）
+HANDLE_LOOK_TEST = int(os.environ.get('B_HANDLE_LOOK_TEST', '0'))      # 測試用：1＝開始找門把之前看到的都當作沒看到；2＝要在看門把的位置停滿 2 秒才算看到
 NOPATH_LOST_S = float(os.environ.get('B_NOPATH_LOST_S', '0'))          # 12/28 第 915 趟：穿門走到一半，規劃器開始一直回「找不到路」640 s（原補救只管從頭就沒路）⇒ 規劃器連續失敗滿這麼多秒就清全域代價圖、重送目標；0＝關（原行為）
 HO_LEAD = int(os.environ.get('B_HO_LEAD', '3'))
 HO_T0 = float(os.environ.get('B_HO_T0', '0') or 0)                   # 12/26 模擬加速：>0 ⇒ 在這個模擬時刻交權出發（每趟相同；行人相位用 D2_WALKER_T0 對齊到要比較的那一趟）；0＝原本（啟動好就出發）
@@ -900,7 +901,7 @@ def main():
             d = np.array(m.data, float)
             rec = dict(seq=int(d[0]), t_obs=float(d[1]), valid=bool(d[2] > 0.5), t_rx=round(self.now(), 3), t_proc=float(d[22]) if len(d) > 22 else None)
             self.obs_log.append(rec)
-            if HANDLE_LOOK_TEST and self.hlook is None:
+            if HANDLE_LOOK_TEST and (self.hlook is None or (HANDLE_LOOK_TEST == 2 and self.now() - self.hlook['t_in'] < 2.0)):
                 return
             if rec['valid'] and self.prior is not None:
                 T_mo = self.tf2d('map', 'odom')
@@ -2178,7 +2179,7 @@ def main():
                         app = dict(T=Tapp, T_b=max(1.5, Tapp - 1.5), t_l0=max(0.5, Tapp - APP_T_LINE), d_line=APP_D_LINE, t_settle=1.0, s_final=float(os.environ.get('B_S_FINAL', '0.0015')))
                         if APP_SYNC and dl_ is None:                   # 對齊：底盤延續當下速率、等減速到點的時刻 t_arr ＝ TCP 抓取線到底時刻
                             dt_s_ = max(hs_[-1][0] - hs_[0][0], 1e-3)
-                            v0_s_ = float(np.clip(np.linalg.norm(hs_[-1][1][:2] - hs_[0][1][:2]) / dt_s_, 0.05, 0.26))
+                            v0_s_ = float(np.clip(np.linalg.norm(hs_[-1][1][:2] - hs_[0][1][:2]) / dt_s_, 0.05 if self.hlook is None else HANDLE_LOOK_V0, 0.26))   # 剛去看過門把：車在轉向或剛起步，當下車速偏低但很快加速 ⇒ 估計到點時間不能照當下速度（快速模擬 f4_NM_A5t：0.10 m/s ⇒ 伸手排成 10.3 s、車 4 s 就到，中止）
                             sd_ = v0_s_ * v0_s_ / (2.0 * APP_SYNC_A)
                             t_arr_ = ((dist_ - sd_) / v0_s_ + v0_s_ / APP_SYNC_A) if dist_ > sd_ else math.sqrt(2.0 * dist_ / APP_SYNC_A)
                             Tapp = max(APP_T_MIN, t_arr_ + APP_SYNC_SETTLE)
