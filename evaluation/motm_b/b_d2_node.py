@@ -54,6 +54,7 @@ HEAD_NEAR = 1.0                                                       # 離終�
 HEAD_DOOR_R = float(os.environ.get('HEAD_DOOR_R', '0.0'))            # 回程關門前：門口中心這麼近就不給偏航（原導航行為）；s140d：撤了仍在門扇尖端停 6.5 s ⇒ 非偏航造成，預設關
 NOPATH_RECOVER = os.environ.get('B_NOPATH_RECOVER', '1') == '1'       # 穿門後：送出目標 NOPATH_S 秒仍無新路徑 ⇒ 清全域代價圖＋丟目前途經點
 NOPATH_S = float(os.environ.get('B_NOPATH_S', '4.0'))
+NOPATH_LOST_S = float(os.environ.get('B_NOPATH_LOST_S', '0'))          # 12/28 第 915 趟：穿門走到一半，規劃器開始一直回「找不到路」640 s（原補救只管從頭就沒路）⇒ 規劃器連續失敗滿這麼多秒就清全域代價圖、重送目標；0＝關（原行為）
 HO_LEAD = int(os.environ.get('B_HO_LEAD', '3'))
 HO_T0 = float(os.environ.get('B_HO_T0', '0') or 0)                   # 12/26 模擬加速：>0 ⇒ 在這個模擬時刻交權出發（每趟相同；行人相位用 D2_WALKER_T0 對齊到要比較的那一趟）；0＝原本（啟動好就出發）
 READY_FILE = os.environ.get('B_READY_FILE', '')                       # 12/26 快速啟動：導航定位與清代價圖做完才會出現的檔案（監督節點可以先開著等）；空＝原本
@@ -739,6 +740,11 @@ def main():
             self.create_subscription(Float64MultiArray, '/far/truth', self._truth, 20)
             self.create_subscription(Float64MultiArray, '/far/handle_obs', self._obs, 20)
             self.create_subscription(Path, '/plan', self._plan_in, 5)
+            self._npf_t0, self._npf_n, self._npf_seen = None, 0, {}
+            if NOPATH_LOST_S > 0:                                     # 規劃器每次的成敗（Nav2 動作狀態：4 成功、6 失敗；只聽、不改導航程式）
+                from action_msgs.msg import GoalStatusArray
+                from rclpy.qos import DurabilityPolicy as _DP, QoSProfile as _QP, ReliabilityPolicy as _RP
+                self.create_subscription(GoalStatusArray, '/compute_path_to_pose/_action/status', self._plan_status, _QP(depth=5, reliability=_RP.RELIABLE, durability=_DP.TRANSIENT_LOCAL))
             self.create_subscription(String, '/task/conditions_ack', self._ack, 20)
             self.create_subscription(String, '/task/region_status', self._rstat, 20)
             self.create_subscription(Float64MultiArray, '/task/gmpc_pred', self._pred, 20)
@@ -834,6 +840,20 @@ def main():
         def _truth(self, m):
             a_ = np.array(m.data, float)
             self.truth = dict(t=a_[0], q=a_[1:10], s=a_[10:16], s_end=a_[16:22], pipe=a_[22:94].reshape(8, 9))
+
+        def _plan_status(self, m):
+            for s_ in sorted(m.status_list, key=lambda x: (x.goal_info.stamp.sec, x.goal_info.stamp.nanosec)):
+                id_ = bytes(s_.goal_info.goal_id.uuid)
+                if s_.status not in (4, 6) or id_ in self._npf_seen:
+                    continue
+                self._npf_seen[id_] = 1
+                if s_.status == 4:
+                    self._npf_t0, self._npf_n = None, 0
+                else:
+                    self._npf_n += 1
+                    self._npf_t0 = self.now() if self._npf_t0 is None else self._npf_t0
+            if len(self._npf_seen) > 400:
+                self._npf_seen = dict(list(self._npf_seen.items())[-200:])
 
         def _plan_in(self, m):
             self.path_t = self.now()
@@ -2025,6 +2045,11 @@ def main():
                             dropped_ = (nm_, [round(float(x), 3) for x in vv_[0][:2]]); vv_.pop(0); break
                     self.pass_t = t
                     self.event('no_path_recover', dropped=dropped_, goal=[round(float(x), 3) for x in g_[:2]])
+                if NOPATH_LOST_S > 0 and self._npf_t0 is not None and t - self._npf_t0 >= NOPATH_LOST_S and t - getattr(self, '_np_clr_t', -99.0) > NOPATH_S + 4.0 and self._clr_cli.service_is_ready():
+                    self._np_clr_t = t                                    # 走到一半路不見：清全域代價圖（等障礙層重標 PASS_CLEAR_WAIT_S 後重送同一目標）；途經點不丟（之後仍沒路由上面的規則處理）
+                    self._clr_fut, self._clr_t, self.pass_t = self._clr_cli.call_async(self._clr_req()), t, t
+                    self.event('path_lost_recover', n_fail=self._npf_n, lost_s=round(t - self._npf_t0, 2), goal=[round(float(x), 3) for x in g_[:2]])
+                    self._npf_t0, self._npf_n = None, 0
                 g_chg_ = getattr(self, '_g_last', None) is None or float(np.hypot(g_[0] - self._g_last[0], g_[1] - self._g_last[1])) > 0.01 or abs(g_[2] - self._g_last[2]) > 0.01
                 if (g_chg_ or self.path_t is None or self.path_t < self.pass_t) and t - self.t_pass_pub >= 1.0:   # 目標改變 ⇒ 立即重送（s38：選位 0.2 s 完成，舊粗目標的路徑晚到蓋過 path_t ⇒ 新目標沒送出）
                     self.pub_goal(g_[:2], g_[2]); self.t_pass_pub = t; self._g_last = list(g_)

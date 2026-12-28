@@ -105,10 +105,11 @@ def _det_worker(conn, fdir):
         elif m_.get('table') is not None:                                # 茶几圓柱體深度偵測（同一張影格；幾何法、不讀真值）
             try:
                 import cyl_detect as CD_
+                K_cyl_ = np_.asarray(m_['K'], float) - np_.array([[0, 0, 0.5], [0, 0, 0.5], [0, 0, 0]]) * (os.environ.get('CYL_HALF_PX', '0') == '1')   # 12/28：模擬相機的像素中心在 u＋0.5（cx＝寬／2），反投影少了半格 ⇒ 圓柱在 2.3 m 外左右偏 2.4 mm
                 if SEG_ is not None:
-                    p_c, i_c = SV_.cyl(m_['dep'], m_['K'], m_['T_cam'], _sm('cylinder')) if _sm('cylinder') is not None else (None, dict(why='no_mask', src='seg'))
+                    p_c, i_c = SV_.cyl(m_['dep'], K_cyl_, m_['T_cam'], _sm('cylinder')) if _sm('cylinder') is not None else (None, dict(why='no_mask', src='seg'))
                 else:
-                    p_c, i_c = CD_.detect(m_['dep'], m_['K'], m_['T_cam'], m_['table'])
+                    p_c, i_c = CD_.detect(m_['dep'], K_cyl_, m_['T_cam'], m_['table'])
                 cyl_ = dict(p=None if p_c is None else np_.asarray(p_c, float), info=i_c)
             except Exception as e_:                              # noqa: BLE001
                 cyl_ = dict(p=None, info=dict(why='exception', err=repr(e_)[:200]))
@@ -799,6 +800,8 @@ def main():
     s = q_s[3:].copy()                                                # 手臂設定點
     pipe = [np.zeros(9) for _ in range(D_STEPS)]
     latch, contact_max, clock_bad, step_wall = None, dict(n=0.0, who=None), 0, []
+    CLOCK_TEST_K = int(os.environ.get('D2_CLOCK_TEST_K', '-1'))
+    CLOCK_RETRY = int(os.environ.get('D2_CLOCK_RETRY', '0'))          # 模擬時間沒前進時最多重走幾次；0＝原行為
     w_all0 = w_prev = time.perf_counter()
     t_done, scan_min_log = None, float('nan')
     n_steps = int(round((a.static_s if static else a.sim_limit_s) / DT))
@@ -1383,8 +1386,19 @@ def main():
             if STEP_PROF: _sp_mark('sleep')
             st0 = float(world.current_time)
             rnd_ = ((k + 1) % RENDER_EVERY == 0 or (k + 1) % RENDER_EVERY >= RENDER_EVERY - RENDER_BURST + 1 if RENDER_BURST > 1 else (k + 1) % RENDER_EVERY == 0) if RENDER_EVERY > 1 else True
+            if k == CLOCK_TEST_K:                                         # 只供測試：故意暫停模擬，確認 D2_CLOCK_RETRY 接得回來
+                import omni.timeline as _otl
+                _otl.get_timeline_interface().pause()
             world.step(render=rnd_)   # 物理每步；繪圖在下一次讀相機前連續 RENDER_BURST 步（第七十七趟：每 10 步單繪 ⇒ 深度與彩色幀錯位、門把中心觀測不到 2758 次）
             if STEP_PROF: _sp_mark('step_render' if rnd_ else 'step_phys')
+            if CLOCK_RETRY and float(world.current_time) - st0 < 0.5 * DT:   # 12/28 第 855、885 趟：world.step 走了但時間、車、手臂都沒動，控制端把同一步當三步處理 ⇒ 程式出錯。記下模擬器狀態並重走同一步（狀態沒變，重走不影響結果）
+                n_rt_, st_ = 0, dict(playing=bool(world.is_playing()), stopped=bool(world.is_stopped()))
+                while float(world.current_time) - st0 < 0.5 * DT and n_rt_ < CLOCK_RETRY and not world.is_stopped():
+                    if not world.is_playing():                        # 被暫停（例如視窗裡按到空白鍵）⇒ 繼續播放
+                        import omni.timeline as _otl
+                        _otl.get_timeline_interface().play()
+                    world.step(render=rnd_); n_rt_ += 1
+                ev('clock_retry', k=k, n=n_rt_, ok=bool(float(world.current_time) - st0 >= 0.5 * DT), **st_)
             if abs((float(world.current_time) - st0) - DT) > 1e-9:
                 clock_bad += 1
             sw = time.perf_counter() - w_step0

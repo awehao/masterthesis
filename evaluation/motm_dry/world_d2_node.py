@@ -39,6 +39,7 @@ PARK_TOL_M_W, PARK_TOL_YAW_W = float(os.environ.get('PARK_TOL_M', '0.03')), floa
 PARK_SETTLE_S_W, PARK_WAIT_MAX_S_W = float(os.environ.get('PARK_SETTLE_S', '0.3')), float(os.environ.get('PARK_WAIT_MAX_S', '12.0'))
 FS_PRED_GOAL = os.environ.get('D2_FS_PRED_GOAL', '1') == '1'         # 首段預測底盤＝接近封包的抓取底盤位（停止）
 FS_RETRY_LEAD = float(os.environ.get('D2_FS_RETRY_LEAD', '0.5'))
+SKIP_SAME_N = os.environ.get('D2_SKIP_SAME_N', '0') == '1'           # 12/28：同一步狀態重複送來就略過；預設關＝原行為
 FS_ASYNC_IK = os.environ.get('D2_FS_ASYNC_IK', '0') == '1'           # 12/14 求解過長：首段預測 IK 在規劃程序算（主迴圈不同步卡住）；預設關＝原路徑
 SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後續研究 B1：'table'＝茶几段起點（穿門後客廳、臂已收、門已開；起點交權直接建穿門控制器的行駛段）；空＝原本（從門開始）
 END_AT = os.environ.get('D2_END_AT', '')                             # 12/15 B1：控制事件名（如 pick_stowed）一出現就收尾（段落評估）；空＝原本
@@ -381,6 +382,9 @@ class WorldD2(Node):
         if self.stage == 'end' or len(d) < 20 + 9 * D_STEPS:
             return
         n_new = int(round(d[0])); q_new = d[2:11].copy()
+        if SKIP_SAME_N and getattr(self, '_q_last', None) is not None and n_new <= self._q_last[0]:   # 12/28：同一步的狀態又送來（模擬時間沒前進）⇒ 不重複推進執行段
+            self.meta['same_n_skipped'] = self.meta.get('same_n_skipped', 0) + 1
+            return
         if getattr(self, '_q_last', None) is not None and n_new > self._q_last[0]:   # 實測速率（起點交權的靜止判準用）
             dt_ = (n_new - self._q_last[0]) * PHYS; dq_ = (q_new - self._q_last[1]) / dt_
             self.meas_rate = dict(base=float(np.hypot(dq_[0], dq_[1])), yaw=abs(float(dq_[2])), arm=float(np.abs(dq_[3:]).max()))
