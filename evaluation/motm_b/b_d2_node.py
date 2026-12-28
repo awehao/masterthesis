@@ -57,7 +57,7 @@ NOPATH_S = float(os.environ.get('B_NOPATH_S', '4.0'))
 HANDLE_LOOK = float(os.environ.get('B_HANDLE_LOOK', '0'))              # 12/28 快速模擬 f2_NM_A5：為了讓行人從左邊斜切到門前，門把從沒進過畫面，停在門前乾等到時限 ⇒ 離停位剩這麼多公尺還沒看過門把，就先開到門把正前方看一眼（0＝關）
 HANDLE_LOOK_BACK = (1.3, 1.8)                                          # 看門把的位置：門把正前方幾公尺（看不到就輪流換）
 HANDLE_LOOK_V0 = float(os.environ.get('B_HANDLE_LOOK_V0', '0.22'))     # 看完門把後排伸手時間用的最低車速（m/s）
-HANDLE_LOOK_TEST = int(os.environ.get('B_HANDLE_LOOK_TEST', '0'))      # 測試用：1＝開始找門把之前看到的都當作沒看到；2＝要在看門把的位置停滿 2 秒才算看到
+HANDLE_LOOK_TEST = int(os.environ.get('B_HANDLE_LOOK_TEST', '0'))      # 測試用：1＝開始找門把之前看到的都當作沒看到；2＝車停滿 2 秒才算看到
 NOPATH_LOST_S = float(os.environ.get('B_NOPATH_LOST_S', '0'))          # 12/28 第 915 趟：穿門走到一半，規劃器開始一直回「找不到路」640 s（原補救只管從頭就沒路）⇒ 規劃器連續失敗滿這麼多秒就清全域代價圖、重送目標；0＝關（原行為）
 HO_LEAD = int(os.environ.get('B_HO_LEAD', '3'))
 HO_T0 = float(os.environ.get('B_HO_T0', '0') or 0)                   # 12/26 模擬加速：>0 ⇒ 在這個模擬時刻交權出發（每趟相同；行人相位用 D2_WALKER_T0 對齊到要比較的那一趟）；0＝原本（啟動好就出發）
@@ -1866,14 +1866,14 @@ def main():
                     return
                 k_ = 0
             else:
-                if float(np.linalg.norm(self.cur_map[:2] - np.asarray(L_['goal'], float))) > 0.15:
-                    L_['t_in'] = t
+                if float(np.linalg.norm(self.cur_map[:2] - L_['p'])) > 0.03:      # 還在動 ⇒ 重新計時（用「停住」判斷，不看離目標多近：導航差 17–27 cm 就算到點，f5_NM_A1s、B9s）
+                    L_['p'], L_['t_in'] = self.cur_map[:2].copy(), t
                 if t - L_['t_in'] < 4.0 and t - L_['t'] < 40.0:
                     return
                 k_ = L_['k'] + 1
             y_ = float(self.prior['yaw']); b_ = HANDLE_LOOK_BACK[k_ % len(HANDLE_LOOK_BACK)]
             g_ = [float(self.h_xy[0]) - b_ * math.cos(y_), float(self.h_xy[1]) - b_ * math.sin(y_)]
-            self.hlook = dict(k=k_, goal=g_, t=t, t_in=t)
+            self.hlook = dict(k=k_, goal=g_, t=t, t_in=t, p=self.cur_map[:2].copy())
             self.goal_xy = g_; self.t_goal_set = t; self.pub_goal(g_, y_); self.t_goal_pub = t
             self.event('handle_look', k=k_, goal=[round(x_, 3) for x_ in g_], at=[round(float(x_), 3) for x_ in self.cur_map[:3]])
 
