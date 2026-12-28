@@ -54,6 +54,9 @@ HEAD_NEAR = 1.0                                                       # 離終�
 HEAD_DOOR_R = float(os.environ.get('HEAD_DOOR_R', '0.0'))            # 回程關門前：門口中心這麼近就不給偏航（原導航行為）；s140d：撤了仍在門扇尖端停 6.5 s ⇒ 非偏航造成，預設關
 NOPATH_RECOVER = os.environ.get('B_NOPATH_RECOVER', '1') == '1'       # 穿門後：送出目標 NOPATH_S 秒仍無新路徑 ⇒ 清全域代價圖＋丟目前途經點
 NOPATH_S = float(os.environ.get('B_NOPATH_S', '4.0'))
+HANDLE_LOOK = float(os.environ.get('B_HANDLE_LOOK', '0'))              # 12/28 快速模擬 f2_NM_A5：為了讓行人從左邊斜切到門前，門把從沒進過畫面，停在門前乾等到時限 ⇒ 離停位剩這麼多公尺還沒看過門把，就先開到門把正前方看一眼（0＝關）
+HANDLE_LOOK_BACK = (1.3, 1.8)                                          # 看門把的位置：門把正前方幾公尺（看不到就輪流換）
+HANDLE_LOOK_TEST = os.environ.get('B_HANDLE_LOOK_TEST', '0') == '1'    # 測試用：開始找門把之前，把看到的門把都當作沒看到
 NOPATH_LOST_S = float(os.environ.get('B_NOPATH_LOST_S', '0'))          # 12/28 第 915 趟：穿門走到一半，規劃器開始一直回「找不到路」640 s（原補救只管從頭就沒路）⇒ 規劃器連續失敗滿這麼多秒就清全域代價圖、重送目標；0＝關（原行為）
 HO_LEAD = int(os.environ.get('B_HO_LEAD', '3'))
 HO_T0 = float(os.environ.get('B_HO_T0', '0') or 0)                   # 12/26 模擬加速：>0 ⇒ 在這個模擬時刻交權出發（每趟相同；行人相位用 D2_WALKER_T0 對齊到要比較的那一趟）；0＝原本（啟動好就出發）
@@ -786,6 +789,7 @@ def main():
             self.stopped, self.done_sent, self.aborted = None, False, None
             self.events, self.ticks, self.obs_log, self.acks, self.plans, self.retrs, self.rstat_log = [], [], [], [], [], [], []
             self.prior = None; self.plan = None; self.region = None; self.plan_ver = 0; self.T_est = None
+            self.hlook = None                                            # 找門把（B_HANDLE_LOOK）
             self.req = None; self.t_rp_try = -9.0; self.plan_pending = False
             self.goal_xy = None; self.t_goal_pub = -9.0; self.t_goal_set = 0.0
             self.qtr = None; self.qtr_next = None; self.t_retr = -9.0; self.n_retr_fail = 0; self.v_active = V_CANDS[0]; self.ua_hist = [[0.0] * 6, [0.0] * 6]; self.n_deadline = 0
@@ -896,6 +900,8 @@ def main():
             d = np.array(m.data, float)
             rec = dict(seq=int(d[0]), t_obs=float(d[1]), valid=bool(d[2] > 0.5), t_rx=round(self.now(), 3), t_proc=float(d[22]) if len(d) > 22 else None)
             self.obs_log.append(rec)
+            if HANDLE_LOOK_TEST and self.hlook is None:
+                return
             if rec['valid'] and self.prior is not None:
                 T_mo = self.tf2d('map', 'odom')
                 if T_mo is None:
@@ -1851,6 +1857,25 @@ def main():
             m.pose.position.x, m.pose.position.y = float(xy[0]), float(xy[1]); m.pose.orientation.z, m.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
             self.p_goal.publish(m)
 
+        def _handle_look(self, t):
+            """快到門前還沒看過門把：先開到門把正前方看一眼；看到後估計成立，原流程會重新規劃並換回抓取停位。"""
+            L_ = self.hlook
+            if L_ is None:
+                if float(np.linalg.norm(self.cur_map[:2] - np.asarray(self.goal_xy, float))) > HANDLE_LOOK:
+                    return
+                k_ = 0
+            else:
+                if float(np.linalg.norm(self.cur_map[:2] - np.asarray(L_['goal'], float))) > 0.15:
+                    L_['t_in'] = t
+                if t - L_['t_in'] < 4.0 and t - L_['t'] < 40.0:
+                    return
+                k_ = L_['k'] + 1
+            y_ = float(self.prior['yaw']); b_ = HANDLE_LOOK_BACK[k_ % len(HANDLE_LOOK_BACK)]
+            g_ = [float(self.h_xy[0]) - b_ * math.cos(y_), float(self.h_xy[1]) - b_ * math.sin(y_)]
+            self.hlook = dict(k=k_, goal=g_, t=t, t_in=t)
+            self.goal_xy = g_; self.t_goal_set = t; self.pub_goal(g_, y_); self.t_goal_pub = t
+            self.event('handle_look', k=k_, goal=[round(x_, 3) for x_ in g_], at=[round(float(x_), 3) for x_ in self.cur_map[:3]])
+
         def pub_task(self, heading, box, region=None):
             self.task_ver += 1
             d_ = dict(task='b_capture', ver=self.task_ver, frame='map', stamp=self.now(), t_eff_s=0.5, valid_s=0.5, heading=float(heading), box=[[float(x) for x in r] for r in box])
@@ -2117,6 +2142,8 @@ def main():
                     self.goal_xy, self.goal_ver = gxy.tolist(), self.plan_ver
                     self.prior['yaw'] = float(pl['yaw']); self.t_goal_set = t; self.pub_goal(self.goal_xy, self.prior['yaw']); self.t_goal_pub = t
                     self.event('goal_grasp_pose', goal=[round(float(x), 4) for x in gxy], yaw=round(float(pl['yaw']), 4), a_w=pl['a_w'], sb_c=rg['sb_c'], plan_ver=self.plan_ver)
+                if HANDLE_LOOK > 0 and self.mode == 'NAV' and self.T_est is None and self.app_sent is None and self.plan is not None and self.goal_ver == self.plan_ver and self.stopped is None:
+                    self._handle_look(t)
                 if APP_SYNC_HIST and self.app_sent is None and getattr(self, "cur_map", None) is not None:
                     self._xy_hist_s = [h for h in getattr(self, '_xy_hist_s', []) if t - h[0] <= 0.6] + [(t, self.cur_map[:3].copy())]
                 if self.mode == 'APPROACH' and self.app_sent is None and self.goal_xy is not None and self.ref is not None and self.stopped is None:
