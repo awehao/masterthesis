@@ -55,7 +55,7 @@ def one(a):
 
 if __name__ == '__main__':
     N, NS = int(sys.argv[1]), int(sys.argv[2]); F = [r['run'] for r in map(json.loads, open(M + '後續研究/E_整機協調比較/新情況40種_1228/isaac.jsonl')) if r['group'] == 'NM' and r['verdict'].startswith('OK')]; F = [f for f in F if 'drawer_pose' in O.times(M + 'evaluation/runs/m8house_d2_unified_%d/' % f)][:N]; t0 = time.time()
-    with Pool(2) as p: R = p.map(one, [(r, 9000 + 10 * r + k, n) for n in sys.argv[3:] for r in F for k in range(NS)], chunksize=1)
+    with Pool(2) as p: R = p.map(one, [(r, int(os.environ.get("SEED0", 9000)) + 10 * r + k, n) for n in sys.argv[3:] for r in F for k in range(NS)], chunksize=1)
     print('| 做法 | 圓柱 標準差／最大／超過 5 mm | 抽屜把手 標準差／最大／超過 5 mm | 每張 ms | 影格數 |\n|---|---|---|---|---|')
     for n in sys.argv[3:]:
         X = np.array([r[2:] for r in R if r[1] == n]); f = lambda A: '%.1f／%.1f／%d' % (np.sqrt((A ** 2).sum(1).mean() / 2), np.hypot(*A.T).max(), (np.hypot(*A.T) > 5).sum()); print('| %s | %s | %s | %.2f | %.0f |' % (n, f(X[:, :2]), f(X[:, 2:4]), X[:, 4].mean(), np.median(X[:, 5])))
