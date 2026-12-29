@@ -156,6 +156,7 @@ def T3(p):
 
 
 LASER_ODO = os.environ.get('D2_LASER_ODO', '0') == '1'
+STILL_B = 0.03 if LASER_ODO else 0.003                                    # 12/30 起點交權前判「車停著」的速率門檻：光達修正讓靜止時的估計位置每秒抖約 5 mm，用 0.003 會判成在動、不等第一筆計算（第 1259、1261 趟沒接上）
 
 class WorldD2(Node):
     def __init__(self):
@@ -924,7 +925,7 @@ class WorldD2(Node):
         ph = FCA.best_phase(self.rx_steps)
         mr_ = getattr(self, 'meas_rate', None)
         static_ = (bool(self.ho.get('unified')) and float(np.abs(np.asarray(self.pipe)).max()) <= 1e-9
-                   and mr_ is not None and mr_['base'] < 0.003 and mr_['yaw'] < 0.003 and mr_['arm'] < 0.002)   # 起點交權前整機靜止：在途管線全零＋實測速率（既有停穩判準；Codex 20261117_181645）
+                   and mr_ is not None and mr_['base'] < STILL_B and mr_['yaw'] < STILL_B and mr_['arm'] < 0.002)   # 起點交權前整機靜止：在途管線全零＋實測速率（既有停穩判準；Codex 20261117_181645）
         wait_ = ISAAC and static_ and (time.perf_counter() - self.prep['w']) < 1.0
         ok, rec = runner.commit_takeover(0, extra_ok=extra, why_not=None if extra else 'state_mismatch', wait_ok=wait_)
         if not ok and rec.get('why') == 'waiting':                    # Isaac 起點交權：第一段結果未到（c：狀態訊息成批到達，準備→交權只隔 3.9 ms 牆鐘）⇒ 順延一整拍（維持相位），交權前整機靜止、不影響物理
