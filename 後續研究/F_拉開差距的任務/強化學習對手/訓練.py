@@ -3,12 +3,13 @@
 每 2 分鐘用固定的一批題目考一次（照平均值出招、不加隨機），記在 log.jsonl，存最好的一份。"""
 import copy, json, math, os, sys, time
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+torch.set_num_threads(int(os.environ.get('OMP_NUM_THREADS', '1')))
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H)
 from 環境 import Env, DT
-out, seed, mins = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]); C = dict(B=1024, batch=4096, upd=4, buf=2_000_000, lr=3e-4, gam=0.98, tau=0.005, hid=512, warm=50, ev=120, dev='cuda')
+out, seed, mins = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]); C = dict(B=1024, batch=4096, upd=4, buf=2_000_000, lr=3e-4, gam=0.98, tau=0.005, hid=512, warm=50, ev=120, rs=0.3, evB=1024, mode='abs', dev='cuda')
 C.update({k: type(C[k])(float(v)) if not isinstance(C[k], str) else v for k, v in (a.split('=') for a in sys.argv[4:])})
 os.makedirs(out, exist_ok=True); torch.manual_seed(seed); np.random.seed(seed); dev = C['dev']
-env = Env(H + '/軌跡.npz', H + '/鏈.npz', int(C['B']), dev, seed); ev = Env(H + '/軌跡.npz', H + '/鏈.npz', 1024, dev, 999); no, na = env.nobs, 3
+env = Env(H + '/軌跡.npz', H + '/鏈.npz', int(C['B']), dev, seed, mode=C['mode']); ev = Env(H + '/軌跡.npz', H + '/鏈.npz', int(C['evB']), dev, 999, mode=C['mode']); no, na = env.nobs, 3
 def mlp(i, o): h = int(C['hid']); return nn.Sequential(nn.Linear(i, h), nn.LayerNorm(h), nn.ReLU(), nn.Linear(h, h), nn.LayerNorm(h), nn.ReLU(), nn.Linear(h, h), nn.ReLU(), nn.Linear(h, o))
 pi, q1, q2 = mlp(no, 2 * na).to(dev), mlp(no + na, 1).to(dev), mlp(no + na, 1).to(dev); t1, t2 = copy.deepcopy(q1), copy.deepcopy(q2)
 la = torch.tensor(math.log(0.1), device=dev, requires_grad=True); op = torch.optim.Adam(pi.parameters(), C['lr']); oq = torch.optim.Adam([*q1.parameters(), *q2.parameters()], C['lr']); ol = torch.optim.Adam([la], C['lr'])
@@ -37,9 +38,9 @@ if __name__ == '__main__':
     follow = lambda oo: None
     while time.time() - T0 < mins * 60:
         with torch.no_grad():
-            a = torch.rand(env.B, 3, device=dev) * 2 - 1 if it < C['warm'] else act(o)[0]
+            a = (torch.rand(env.B, 3, device=dev) * 2 - 1) * (.3 if C['mode'] == 'nav' else 1) if it < C['warm'] else act(o)[0]
             r, d, e, _ = env.step(a); o2 = env.obs(); i = torch.arange(ptr, ptr + env.B, device=dev) % N
-            for b, x in zip(buf, (o, a, r[:, None], o2, (d | e)[:, None].float())): b[i] = x
+            for b, x in zip(buf, (o, a, C['rs'] * r[:, None], o2, (d | e)[:, None].float())): b[i] = x
             ptr = (ptr + env.B) % N; size = min(size + env.B, N); m = d | e
             if m.any(): env.reset(m); o2 = env.obs()
             o = o2; it += 1

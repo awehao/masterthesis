@@ -56,8 +56,8 @@ def rotlog(R):                                               # 轉動差 → 轉
 
 
 class Env:
-    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None):
-        z = np.load(clips); self.dev, self.B, self.use_obs = dev, B, obs
+    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs'):
+        z = np.load(clips); self.dev, self.B, self.use_obs, self.mode = dev, B, obs, mode
         t = lambda a, d=torch.float32: torch.tensor(a, dtype=d, device=dev)
         self.Q, self.T = t(z['Q']), t(z['T']); keep = np.ones(len(z['n']), bool)
         if runs is not None: keep &= np.isin(z['run'], runs)
@@ -66,7 +66,7 @@ class Env:
         # 段落抽樣：每種段落機率一樣（長度、數量不同也不偏）
         w = np.array([1.0 / (self.name == a).sum() for a in self.name]); self.w = t(w / w.sum())
         self.ch = Chain(chain, dev); self.g = torch.Generator(device=dev); self.g.manual_seed(seed)
-        self.lo, self.hi = t(U_LO), t(U_HI); self.am = t(A_MAX) * DT; self.W = t([[0, 1, L_W], [-1, 0, L_W], [0, -1, L_W], [1, 0, L_W]])
+        self.lo, self.hi = t(U_LO), t(U_HI); self.am, self.dA = t(A_MAX) * DT, t((0.20, 0.20, 0.5)); self.W = t([[0, 1, L_W], [-1, 0, L_W], [0, -1, L_W], [1, 0, L_W]])
         self.qlo, self.qhi = QLO.to(dev), QHI.to(dev); self.ang = torch.arange(NRAY, device=dev) * (2 * math.pi / NRAY)
         self.S = {k: torch.zeros(B, *s, device=dev) for k, s in dict(q=(9,), ub=(3,), ub_p=(3,), va=(6,), va_p=(6,), o=(NOBS, 5), k=()).items()}
         self.c = torch.zeros(B, dtype=torch.long, device=dev); self.reset(torch.ones(B, dtype=torch.bool, device=dev))
@@ -110,12 +110,20 @@ class Env:
             _, Qr = self.ref(k); d = Qr[:, :2] - q[:, :2]; L.append(torch.stack([c * d[:, 0] + s * d[:, 1], -s * d[:, 0] + c * d[:, 1], wrap(Qr[:, 2] - q[:, 2])], -1) * 3)
         self._ray2 = getattr(self, '_ray', None); self._ray = self.rays(); r0 = self._ray if self._ray2 is None else self._ray2
         r0 = torch.where(S['k'][:, None] == 0, self._ray, r0)                                   # 剛重設的沒有上一圈
-        left = (self.n[self.c] - 1 - S['k'].long()).clamp(0, 60)[:, None] / 60.0                # 段落還剩幾拍（3 s 內）
+        left = (self.n[self.c] - 1 - S['k'].long()).clamp(0, 20)[:, None] / 20.0                # 段落還剩幾拍（1 s 內看得到，跟控制器拿到的參考一樣長）
         return torch.cat(L + [left, q[:, 3:] / 3, S['va'], S['ub'] * 3, self._ray, (self._ray - r0) * 10], -1)
+
+    def nav(self):
+        """底盤直接追參考的速度（本體座標）：不學時的對照，也是 mode='nav' 的底。"""
+        q = self.S['q']; T1 = self.ref(1)[1]; T0 = self.ref(0)[1]; d = T1[:, :3] - T0[:, :3]; er = T0[:, :3] - q[:, :3]; d = torch.cat([d[:, :2], wrap(d[:, 2:3])], -1); er = torch.cat([er[:, :2], wrap(er[:, 2:3])], -1)
+        v = d / DT + 1.5 * er; c, s = torch.cos(q[:, 2]), torch.sin(q[:, 2]); return torch.stack([c * v[:, 0] + s * v[:, 1], -s * v[:, 0] + c * v[:, 1], v[:, 2]], -1)
 
     def step(self, act):
         """act 在 [-1, 1]。回傳 obs, 分數, 結束, 資訊。"""
-        S = self.S; q = S['q']; u = torch.where(act >= 0, act * self.hi, -act * self.lo); u = S['ub'] + (u - S['ub']).clamp(-self.am, self.am)
+        S = self.S; q = S['q']
+        if self.mode == 'nav': u = torch.maximum(torch.minimum(self.nav() + act * self.dA, self.hi), self.lo)       # 導航給的底盤速度＋策略的修正
+        else: u = torch.where(act >= 0, act * self.hi, -act * self.lo)                                               # 策略直接給底盤速度（N²M² 的做法）
+        u = S['ub'] + (u - S['ub']).clamp(-self.am, self.am)
         w = (u @ self.W.T).abs().max(-1).values / R_W; u = u * (W_MAX / w.clamp(min=W_MAX))[:, None]
         ub = 0.4 * S['ub'] + 0.6 * u                                                           # 執行端的命令斜坡
         c, s = torch.cos(q[:, 2]), torch.sin(q[:, 2]); vb = torch.stack([c * ub[:, 0] - s * ub[:, 1], s * ub[:, 0] + c * ub[:, 1], ub[:, 2]], -1)
