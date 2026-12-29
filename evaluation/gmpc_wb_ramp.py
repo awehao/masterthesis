@@ -757,6 +757,34 @@ def _rot_err_world_batch(Rc, Rd):
     return np.einsum('mij,mj->mi', Rc, w)
 
 
+WB_EULER = os.environ.get('WB_EULER', '')                                 # 12/30 傳統 MPC 對手（預設空＝關）：夾爪姿態誤差用三個角度（ZYX／XYZ／ZYZ，繞自身軸）相減
+
+
+def _eul_batch(R, kind):
+    """旋轉矩陣 (M,3,3) → 三個角度 (M,3)。"""
+    if kind == 'ZYX':
+        return np.stack([np.arctan2(R[:, 1, 0], R[:, 0, 0]), np.arcsin(np.clip(-R[:, 2, 0], -1.0, 1.0)), np.arctan2(R[:, 2, 1], R[:, 2, 2])], axis=1)
+    if kind == 'XYZ':
+        return np.stack([np.arctan2(-R[:, 1, 2], R[:, 2, 2]), np.arcsin(np.clip(R[:, 0, 2], -1.0, 1.0)), np.arctan2(-R[:, 0, 1], R[:, 0, 0])], axis=1)
+    if kind == 'ZYZ':
+        return np.stack([np.arctan2(R[:, 1, 2], R[:, 0, 2]), np.arccos(np.clip(R[:, 2, 2], -1.0, 1.0)), np.arctan2(R[:, 2, 1], -R[:, 2, 0])], axis=1)
+    raise ValueError(f'WB_EULER={kind!r}')
+
+
+def _eul_err_batch(Rc, Rd, kind):
+    """回 (三個角度的差 (M,3)，取 ±π)、(世界角速度→三個角度變化率的矩陣 (M,3,3))。靠近失效方向時矩陣會變得很大，這就是這種寫法的缺點，不另外處理（只擋除以零）。"""
+    a, d = _eul_batch(Rc, kind), _eul_batch(Rd, kind)
+    e = (d - a + math.pi) % (2.0 * math.pi) - math.pi
+    M = len(a); ax = {'X': np.array([1.0, 0, 0]), 'Y': np.array([0, 1.0, 0]), 'Z': np.array([0, 0, 1.0])}
+    def rot(c, t):
+        o, z, C, S = np.ones(M), np.zeros(M), np.cos(t), np.sin(t)
+        r = {'X': [o, z, z, z, C, -S, z, S, C], 'Y': [C, z, S, z, o, z, -S, z, C], 'Z': [C, -S, z, S, C, z, z, z, o]}[c]
+        return np.stack(r, axis=1).reshape(M, 3, 3)
+    W1 = np.tile(ax[kind[0]], (M, 1)); R1 = rot(kind[0], a[:, 0]); W2 = R1 @ ax[kind[1]]; W3 = (R1 @ rot(kind[1], a[:, 1])) @ ax[kind[2]]   # ω＝[W1 W2 W3]·角度變化率
+    G = np.stack([W1, W2, W3], axis=2); det = np.linalg.det(G); k = np.abs(det) < 1e-6; G[k] += 1e-6 * np.eye(3)
+    return e, np.linalg.inv(G)
+
+
 def _pose_jac(X_ref, e, h=1e-7):
     """∂(x, y, θ)/∂e 於 e（中央差分；θ 差取 wrap）。"""
     J = np.zeros((3, 3))
@@ -2158,6 +2186,8 @@ class GMPC:
                 Tc_, J_ = FastChain.of(Kk, tcp).fk_jac_batch(QF_)
                 Td_ = T_seq[1:N + 1]
                 EK_ = np.hstack([Td_[:, :3, 3] - Tc_[:, :3, 3], _rot_err_world_batch(Tc_[:, :3, :3], Td_[:, :3, :3])])
+                if WB_EULER:
+                    EK_[:, 3:], Gi_ = _eul_err_batch(Tc_[:, :3, :3], Td_[:, :3, :3], WB_EULER); J_ = J_.copy(); J_[:, 3:] = Gi_ @ J_[:, 3:]
                 LL_ = np.zeros((N, 6, nz + n_arm))
                 if not rel_base:
                     BK_ = _pose_jac_batch(Xr_, e_nom)
@@ -2181,6 +2211,8 @@ class GMPC:
                 Tc, J = FastChain.of(Kk, tcp).fk_jac(qf)
                 Td = T_seq[k + 1]
                 ek = np.r_[Td[:3, 3] - Tc[:3, 3], _rot_err_world(Tc[:3, :3], Td[:3, :3])]
+                if WB_EULER:
+                    e_, Gi_ = _eul_err_batch(Tc[None, :3, :3], Td[None, :3, :3], WB_EULER); ek[3:] = e_[0]; J = J.copy(); J[3:] = Gi_[0] @ J[3:]
                 L = np.zeros((6, nz + n_arm))
                 if not rel_base:
                     Bk = _pose_jac(X_ref_win[k + 1], e_nom[k])              # ∂(x,y,θ)/∂e（X_ref·exp(e)；含 SE(2) 右 Jacobian）
