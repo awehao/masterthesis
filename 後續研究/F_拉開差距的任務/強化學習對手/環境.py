@@ -110,7 +110,8 @@ class Env:
             _, Qr = self.ref(k); d = Qr[:, :2] - q[:, :2]; L.append(torch.stack([c * d[:, 0] + s * d[:, 1], -s * d[:, 0] + c * d[:, 1], wrap(Qr[:, 2] - q[:, 2])], -1) * 3)
         self._ray2 = getattr(self, '_ray', None); self._ray = self.rays(); r0 = self._ray if self._ray2 is None else self._ray2
         r0 = torch.where(S['k'][:, None] == 0, self._ray, r0)                                   # 剛重設的沒有上一圈
-        return torch.cat(L + [q[:, 3:] / 3, S['va'], S['ub'] * 3, self._ray, (self._ray - r0) * 10], -1)
+        left = (self.n[self.c] - 1 - S['k'].long()).clamp(0, 60)[:, None] / 60.0                # 段落還剩幾拍（3 s 內）
+        return torch.cat(L + [left, q[:, 3:] / 3, S['va'], S['ub'] * 3, self._ray, (self._ray - r0) * 10], -1)
 
     def step(self, act):
         """act 在 [-1, 1]。回傳 obs, 分數, 結束, 資訊。"""
@@ -134,7 +135,7 @@ class Env:
         db = (Qr[:, :2] - qn[:, :2]).norm(dim=-1); dy = wrap(Qr[:, 2] - qn[:, 2]).abs(); end = S['k'] >= self.n[self.c] - 1
         r = 0.3 * torch.exp(-(ep / 0.02) ** 2) + 0.2 * torch.exp(-(ep / 0.1) ** 2) + 0.2 * torch.exp(-(er / 0.1) ** 2) \
             - 2.0 * (jb / self.am).pow(2).mean(-1) * 0.05 - 0.5 * ja.pow(2).mean(-1) - 0.5 * lim.clamp(min=0) - 0.3 * (0.10 - d).clamp(min=0) / 0.10 \
-            - 0.10 * (db - 0.10).clamp(0, 1) / 0.1 - 0.05 * dy.clamp(max=1)
+            - 0.10 * db.clamp(max=1) / 0.1 - 0.10 * dy.clamp(max=1)
         lost = ep > 0.5; r = r - 10.0 * hit - 10.0 * lost + end * 5.0 * (torch.exp(-(ep / 0.01) ** 2) + torch.exp(-(db / 0.05) ** 2))
         dead = hit | lost
         return r, dead, end & ~dead, dict(ep=ep, er=er, hit=hit, lost=lost, db=db, ja=ja, jb=jb, d=d)

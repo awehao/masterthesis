@@ -39,7 +39,7 @@ if __name__ == '__main__':
         with torch.no_grad():
             a = torch.rand(env.B, 3, device=dev) * 2 - 1 if it < C['warm'] else act(o)[0]
             r, d, e, _ = env.step(a); o2 = env.obs(); i = torch.arange(ptr, ptr + env.B, device=dev) % N
-            for b, x in zip(buf, (o, a, r[:, None], o2, d[:, None].float())): b[i] = x
+            for b, x in zip(buf, (o, a, r[:, None], o2, (d | e)[:, None].float())): b[i] = x
             ptr = (ptr + env.B) % N; size = min(size + env.B, N); m = d | e
             if m.any(): env.reset(m); o2 = env.obs()
             o = o2; it += 1
