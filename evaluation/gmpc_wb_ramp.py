@@ -58,6 +58,7 @@ Stacked into OSQP standard form  l ≤ A_total z ≤ u.
 from __future__ import annotations
 
 import math
+import threading
 import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -243,7 +244,50 @@ HOLD_GI_FIRST = os.environ.get('HOLD_GI_FIRST', '0') == '1'     # 只解底盤�
 WB_FAST = os.environ.get('WB_FAST', '0') == '1'
 WB_PAR = os.environ.get('WB_PAR', '0') == '1'                        # hold 底盤問題與耦合問題並行（見 GMPC.solve 外層）
 GI_WARM = os.environ.get('GI_WARM', '0') == '1'                      # （求解加速續，2026-12-15；需 WB_FAST）GI 暖啟動：以上一次同形狀耦合 QP 的最後作用集為起點（先解等式子問題、逐一剔除負乘子直到對偶可行），再照原 GI 迭代；同一個嚴格凸 QP、唯一解，差異只有容差內的捨入；預設關＝原路徑不變
+GI_WARM_MAP = os.environ.get('GI_WARM_MAP', '0') == '1'              # （開門求解變慢，2026-12-29；需 GI_WARM）限制列數或障礙順序變了，照「哪一類、哪一個障礙（看位置）、第幾步」把上一拍的作用集對應到新的列，不再整個作廢改冷啟動；同一個嚴格凸 QP、唯一解、照樣過 KKT 核對；預設關＝原路徑不變
 _DTD_CACHE = {}
+_TLS = threading.local()                                             # _build_cbf_horizon 最後一次每列是（第幾個障礙, 第幾步）
+
+
+class _RowKeys:
+    """一個 QP 的限制列 ⇄ 不受列數影響的鍵。blk＝[(名稱, 起, 迄, 每列的子鍵或 None＝用列內順序)]；obs＝障礙位置 (n,2)。"""
+    def __init__(self, obs):
+        self.blk, self.obs = [], np.array([[float(o['x']), float(o['y'])] for o in obs], float).reshape(-1, 2)
+
+    def add(self, name, a, b, sub=None):
+        if b > a:
+            self.blk.append((name, a, b, sub))
+
+    def keys(self, act, sgn):
+        out = []
+        for i, s_ in zip(act, sgn):
+            for nm, a, b, sub in self.blk:
+                if a <= i < b:
+                    out.append((nm, i - a if sub is None else sub[i - a], s_)); break
+        return out, self.obs
+
+    def rows(self, ks, tol=0.15):
+        """舊鍵 → 這一題的 (列, 符號)；對不到的略過。障礙用最近位置配對（tol 公尺內、一對一）。"""
+        ks, obs0 = ks
+        B = {nm: (a, b, sub, None if sub is None else {k_: j for j, k_ in enumerate(sub)}) for nm, a, b, sub in self.blk}
+        om = {}
+        if len(obs0) and len(self.obs):
+            D_ = np.hypot(obs0[:, None, 0] - self.obs[None, :, 0], obs0[:, None, 1] - self.obs[None, :, 1])
+            for i in sorted({k_[0] for nm, k_, _ in ks if nm == 'cbf'}, key=lambda i: D_[i].min()):
+                j = int(np.argmin(D_[i]))
+                if D_[i, j] <= tol:
+                    om[i] = j; D_[:, j] = np.inf
+        idx, sg = [], []
+        for nm, k_, s_ in ks:
+            if nm not in B:
+                continue
+            a, b, sub, d_ = B[nm]
+            if nm == 'cbf':
+                k_ = (om.get(k_[0], -1), k_[1])
+            j = (k_ if k_ < b - a else None) if d_ is None else d_.get(k_)
+            if j is not None:
+                idx.append(a + j); sg.append(s_)
+        return idx, sg
 _HOLD_POOL = []
 
 
@@ -1754,6 +1798,8 @@ def _build_cbf_horizon(cfg          : GMPCConfig,
     if cfg.cbf_prune_range > 0.0 and len(keep_rows) < n_rows:
         idx = np.array(sorted(keep_rows), dtype=int)
         A, l_vec, u_vec = A[idx], l_vec[idx], u_vec[idx]
+    if GI_WARM_MAP:
+        _TLS.cbf_rows = [(r_ // rows_per_obs, steps[r_ % rows_per_obs]) for r_ in sorted(keep_rows)]
     return sparse.csr_matrix(A), l_vec, u_vec, h_now
 
 
@@ -1950,6 +1996,9 @@ class GMPC:
 
         # 5. Constraints (velocity + acceleration)
         A_total, lb_total, ub_total = _build_constraints(cfg, xi_ref_win, xi_prev)
+        rk_ = _RowKeys(obstacles or []) if GI_WARM_MAP else None
+        if rk_ is not None:
+            rk_.add('b0', 0, len(lb_total)); nb0_ = len(lb_total)
         # 5a.（候選）底盤位置硬界限：只在 δξ 欄，之後的鬆弛欄與手臂欄補零時一併補上；hold 與耦合問題都含
         if cfg.base_box is not None:
             A_box, l_box, u_box = _build_box_rows(cfg.base_box, X_ref_win, Phi, Gamma, e0, N)
@@ -2038,6 +2087,9 @@ class GMPC:
                     format='csc',
                 )
 
+                if rk_ is not None:
+                    n1_ = len(lb_total); rk_.add('b1', nb0_, n1_)
+                    rk_.add('cbf', n1_, n1_ + len(l_cbf), list(_TLS.cbf_rows)); rk_.add('eps', n1_ + len(l_cbf), n1_ + len(l_cbf) + n_slack)
                 # CBF rows (already shaped to Nm + n_slack columns)
                 A_total  = sparse.vstack([A_total, A_cbf], format='csc')
                 lb_total = np.concatenate([lb_total, l_cbf])
@@ -2223,6 +2275,8 @@ class GMPC:
                     lb_total = np.concatenate([lb_total, np.array(bk_lb)])
                     ub_total = np.concatenate([ub_total, np.full(len(bk_rows), np.inf)])
                     _rm.append(('base_door_keepout', len(lb_total) - len(bk_rows), len(lb_total)))
+                    if rk_ is not None:
+                        rk_.add('keepout', len(lb_total) - len(bk_rows), len(lb_total), [k_ for k_, _ in bk_log])
                 arm_info['base_keepout'] = bk_log
             if ct_Lr:                                           # 姿態管道：|姿態誤差 逐軸| ≤ e_rot（同一線性化，不加鬆弛）
                 Acr, rcr = np.vstack(ct_Lr), np.concatenate(ct_rr)
@@ -2306,6 +2360,27 @@ class GMPC:
         res, qp_info = None, None
         hold_fb = None
         P_sp = sparse.csc_matrix(P_dense)
+        if rk_ is not None:                                          # 其餘的列：手臂框、閉鏈管道等固定列數的用列內順序；還沒列到的歸到相鄰的「其他」
+            if n_arm:
+                for nm_, a_, b_ in _rm[1:]:
+                    if nm_ != 'base_door_keepout':
+                        rk_.add(nm_, a_, b_)
+            rk_.blk.sort(key=lambda b_: b_[1]); e_, more_ = 0, []
+            for nm_, a_, b_, _s in rk_.blk + [('_end', len(lb_total), len(lb_total), None)]:
+                if a_ > e_:
+                    more_.append(('rest%d' % len(more_), e_, a_, None))
+                e_ = max(e_, b_)
+            rk_.blk += more_
+
+        def _warm(ws_):
+            if ws_ is None:
+                return None
+            if rk_ is not None:
+                return rk_.rows(ws_[3])
+            return (ws_[1], ws_[2]) if ws_[0] == A_total.shape else None
+
+        def _keep(gi_):
+            return (A_total.shape, list(gi_['act']), list(gi_['sgn'])) + ((rk_.keys(gi_['act'], gi_['sgn']),) if rk_ is not None else ())
         if n_arm:
             qp_info = dict(solver='osqp', gi_why='disabled', gi_ms=0.0, osqp_ms=None, asm_ms=None)
             t_asm = time.perf_counter() - t_arm0
@@ -2314,9 +2389,9 @@ class GMPC:
                 if GI_WARM and WB_FAST:                         # GI 暖啟動：上一次同形狀耦合 QP 的最後作用集（形狀不同 ⇒ 冷啟動）
                     ws_ = getattr(self, '_gi_ws', None)
                     gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, deadline=arm.get('t_deadline'),
-                                                warm=(ws_[1], ws_[2]) if (ws_ is not None and ws_[0] == A_total.shape) else None)
+                                                warm=_warm(ws_))
                     if gx is not None and gi.get('act') is not None:
-                        self._gi_ws = (A_total.shape, list(gi['act']), list(gi['sgn']))
+                        self._gi_ws = _keep(gi)
                 else:
                     gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, deadline=arm.get('t_deadline'))
                 qp_info = dict(solver='gi' if gx is not None else 'osqp', gi_why=gi.get('why'), gi_ms=(time.perf_counter() - t_gi) * 1e3, osqp_ms=None, gi_steps=gi.get('steps'), asm_ms=t_asm * 1e3)
@@ -2331,10 +2406,10 @@ class GMPC:
         t_ax = time.perf_counter()
         if aux_ and HOLD_GI_FIRST:
             wh_ = getattr(self, '_gi_ws_hold', None)
-            gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, max_steps=200, warm=(wh_[1], wh_[2]) if (WB_FAST and wh_ is not None and wh_[0] == A_total.shape) else None)
+            gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, max_steps=200, warm=_warm(wh_) if WB_FAST else None)
             if gx is not None:
                 if gi.get('act') is not None:
-                    self._gi_ws_hold = (A_total.shape, list(gi['act']), list(gi['sgn']))
+                    self._gi_ws_hold = _keep(gi)
                 res = SimpleNamespace(x=gx, y=gy, info=SimpleNamespace(status='solved'))
         if res is None:
             t_os = time.perf_counter()
