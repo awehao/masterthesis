@@ -940,8 +940,8 @@ def main():
             node.t = t = t_sim - T0
             q, jp = q9()
             if ODO is not None:
-                ODO.hold = bool((bound and not released) or dr_bound)   # 手抓著門把／抽屜把手：光達修正先不補
-            qc = q if ODO is None else np.r_[ODO.step(q[:3], DT, released, t, **({'hand': K.fk(np.r_[0.0, 0.0, 0.0, q[3:9]], 'link_tcp')[:2, 3] if (bound and not released and not dr_bound) else None} if hasattr(ODO, 'scan') else {})), q[3:]]   # 控制端拿到的底盤位置（里程誤差關著＝真值）；手抓著門把 ⇒ 給手在車子座標的位置（用門把定位）
+                ODO.hold = bool((bound and not released) or dr_bound)   # 手抓著門把／抽屜把手：光達修正先不補（抽屜：LASER_LINE=1 ⇒ 用滑軌定位，方向用視覺估的）
+            qc = q if ODO is None else np.r_[ODO.step(q[:3], DT, released, t, **({'hand': K.fk(np.r_[0.0, 0.0, 0.0, q[3:9]], 'link_tcp')[:2, 3] if ((bound and not released and not dr_bound) or (dr_bound and _ODL.LaserOdo.LINE and getattr(node, '_dr_pose_set', False))) else None, 'line': np.asarray(DRS_.PULL, float)[:2] if (dr_bound and _ODL.LaserOdo.LINE and getattr(node, '_dr_pose_set', False)) else None} if hasattr(ODO, 'scan') else {})), q[3:]]   # 控制端拿到的底盤位置（里程誤差關著＝真值）；手抓著門把 ⇒ 給手在車子座標的位置（用門把定位）
             cam_need_ = RENDER_EVERY <= 4 or not CAM_POSE_WIN or (k % RENDER_EVERY) in (0, 1, RENDER_EVERY - 1, RENDER_EVERY - 2, RENDER_EVERY - 3)   # 即時化：相機世界位姿只在算圖前後幾步讀（影格只查算圖時刻的狀態；其他步不會被查）
             if cam_need_:
                 T_rend_ = (T_of(*[np.asarray(x)[0] for x in v_eef.get_world_poses()]) @ T_mount) if FABRIC else T_of(*cam.get_world_pose(camera_axes='ros'))

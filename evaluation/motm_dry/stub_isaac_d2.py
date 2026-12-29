@@ -586,8 +586,14 @@ class Stub(Node):
                 if ARC_PHYS and isinstance(self.bind, dict):          # 12/27：門把是硬的，手離門軸的真實距離不會變 ⇒ 把真的底盤推回去（替身原本沒有這個限制，里程有誤差時會看不出問題）；里程計也量得到這一小段
                     p_ = K.fk(self.q, 'link_tcp')[:2, 3]; r_ = float(np.hypot(*p_)); r0_ = self.bind.setdefault('r_true', r_); dv_ = p_ * (r0_ / r_ - 1.0); self.arc_push = max(getattr(self, 'arc_push', 0.0), abs(r0_ - r_)); self.arc_sum = getattr(self, 'arc_sum', 0.0) + abs(r0_ - r_)
                     self.q[:2] += dv_; c1, s1 = math.cos(self.qo[2] - self.q[2]), math.sin(self.qo[2] - self.q[2]); self.qo[:2] += np.array([c1 * dv_[0] - s1 * dv_[1], s1 * dv_[0] + c1 * dv_[1]])
+                if ARC_PHYS and DRAWER and self.dr_att is not None:      # 12/30：抽屜只會沿滑軌動 ⇒ 手的左右位置真的不會變，把真的底盤推回去（替身原本沒有這個限制，里程有誤差時看不出拉抽屜的問題）；里程計也量得到這一小段
+                    p_ = K.fk(self.q, 'link_tcp')[:2, 3]; u_ = np.asarray(DRS.PULL, float)[:2]; n_ = np.array([-u_[1], u_[0]]) / np.hypot(*u_)
+                    if getattr(self, '_ln0', None) is None: self._ln0 = float(p_ @ n_)
+                    dv_ = -(float(p_ @ n_) - self._ln0) * n_; self.q[:2] += dv_; c1, s1 = math.cos(self.qo[2] - self.q[2]), math.sin(self.qo[2] - self.q[2]); self.qo[:2] += np.array([c1 * dv_[0] - s1 * dv_[1], s1 * dv_[0] + c1 * dv_[1]])
+                else:
+                    self._ln0 = None
                 if LASER is not None:
-                    LASER.hold = isinstance(self.bind, dict) or self.dr_att is not None; self.ql = LASER.step(self.qo, PHYS, hand=K.fk(np.r_[0.0, 0.0, 0.0, self.q[3:9]], 'link_tcp')[:2, 3] if isinstance(self.bind, dict) else None)
+                    ln_ = LASER.LINE and self.dr_att is not None; LASER.hold = isinstance(self.bind, dict) or self.dr_att is not None; self.ql = LASER.step(self.qo, PHYS, hand=K.fk(np.r_[0.0, 0.0, 0.0, self.q[3:9]], 'link_tcp')[:2, 3] if (isinstance(self.bind, dict) or ln_) else None, line=np.asarray(DRS.PULL, float)[:2] if ln_ else None)   # LASER_LINE：抓著抽屜時用滑軌定位
                 if self.n % 5 == 0:
                     self.odo_log.append([round(self.t, 3), *[round(float(x_), 5) for x_ in self.q[:3]], *[round(float(x_), 5) for x_ in self.bo()]])
             xb_ = XBIAS * min(max((self.t - XBIAS_T0) / XBIAS_RAMP, 0.0), 1.0) if XBIAS is not None else 0.0   # 外生偏差（替身核對用：模擬 Isaac 重力下垂比模型大；接近開始前後緩升）

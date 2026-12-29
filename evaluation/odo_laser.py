@@ -23,18 +23,19 @@ class LaserOdo:
     HOLD = os.environ.get('LASER_HOLD', '1') == '1'                       # 12/27：手抓著固定的東西（門把、抽屜把手）時先不補修正：光達位置每秒會晃幾 mm，閉鏈時晃動會直接變成手跟把手的誤差（快速模擬 B8 關門 r_dev 8–10 mm 失敗）
     ARC = os.environ.get('LASER_ARC', '1') == '1'                         # 12/27：手抓著門把時用門把定位：手離門軸（控制端座標的原點）的距離固定 ⇒ 每一步把估計位置拉回那個圓上；沿門開關方向與車頭角度用光達慢慢補（TAU_ARC）。停住不補時，關門 9 秒輪子誤差會累積到 20–30 mm
     TAU_ARC = 1.0
+    LINE = os.environ.get('LASER_LINE', '0') == '1'                       # 12/30：手抓著抽屜把手時用滑軌定位：抽屜只會沿拉的方向動 ⇒ 每一步把手拉回「抓住那一刻的位置＋拉的方向」那條直線（左右不會跑）；沿滑軌方向與車頭角度用光達慢慢補（TAU_ARC）。關＝0：抓著時只靠輪子（原行為）
     TAU, SIGMA = 0.20, 0.015                                              # 補進去要多久（s）；每道雷射加的雜訊（m，一倍標準差）
 
     def __init__(self, base, amin, inc, seed=0, skip=((0.0, 0.0, 1.05),)):
         """base＝odo_err.OdoErr 或 None（輪子里程完美）；skip＝不拿來比對的圓（門扇掃過的範圍）。"""
         self.base, self.so, self.rng = base, ScanOdo(amin, inc, skip=skip), np.random.default_rng(7000 + seed)
-        self.C, self.Ct, self.qw, self.n, self.log, self.ms = np.eye(3), np.eye(3), None, 0, [], []; self.hold, self.t_rel = False, 1e9; self.r0 = None       # C：輪子里程座標 → 修正後座標（現在用的）；Ct：最新一張掃描算出來的
+        self.C, self.Ct, self.qw, self.n, self.log, self.ms = np.eye(3), np.eye(3), None, 0, [], []; self.hold, self.t_rel = False, 1e9; self.r0 = None; self.h0 = None       # C：輪子里程座標 → 修正後座標（現在用的）；Ct：最新一張掃描算出來的
 
-    def step(self, q, dt, begin=False, t=None, hand=None):
-        """hand＝手在車子座標的平面位置 (x, y)，只在手抓著門把時給（其他時候 None）。"""
+    def step(self, q, dt, begin=False, t=None, hand=None, line=None):
+        """hand＝手在車子座標的平面位置 (x, y)，只在手抓著門把或抽屜把手時給（其他時候 None）；line＝抽屜拉的方向（控制端座標的單位向量 x, y，視覺估的），只在抓著抽屜時給。"""
         qw = np.asarray(q, float)[:3].copy() if self.base is None else self.base.step(q, dt, begin, t)
         # 往最新修正量靠一小步。以車子所在位置為中心換算，免得一點點角度差在離原點 10 m 的地方變成一大段平移
-        hd = self.HOLD and self.hold; arc = hd and self.ARC and hand is not None; self.t_rel = 0.0 if hd else self.t_rel + dt; k_ = min(dt / self.TAU_ARC, 1.0) if arc else 0.0 if hd else min(dt / (self.TAU_REL if self.t_rel < self.T_REL else self.TAU), 1.0)
+        hd = self.HOLD and self.hold; lin = hd and self.LINE and hand is not None and line is not None; arc = hd and self.ARC and hand is not None and line is None; self.t_rel = 0.0 if hd else self.t_rel + dt; k_ = min(dt / self.TAU_ARC, 1.0) if (arc or lin) else 0.0 if hd else min(dt / (self.TAU_REL if self.t_rel < self.T_REL else self.TAU), 1.0)
         self.qw = qw; W = _T(qw); now = self.C @ W; d = _q(np.linalg.inv(now) @ (self.Ct @ W)) * k_; now = now @ _T(d)
         if arc:
             h = now[:2, 2] + now[:2, :2] @ np.asarray(hand, float)[:2]; r = float(np.hypot(*h))
@@ -44,6 +45,13 @@ class LaserOdo:
                 now[:2, 2] += h * (self.r0 / r - 1.0)
         else:
             self.r0 = None
+        if lin:
+            h = now[:2, 2] + now[:2, :2] @ np.asarray(hand, float)[:2]
+            if self.h0 is None:
+                self.h0 = h.copy()                                        # 抓住那一刻手在哪（之後左右不變）
+            n_ = np.array([-float(line[1]), float(line[0])]); n_ = n_ / np.hypot(*n_); now[:2, 2] -= float((h - self.h0) @ n_) * n_
+        else:
+            self.h0 = None
         self.C = now @ np.linalg.inv(W); qc = _q(now)
         qc[2] = qw[2] + (qc[2] - qw[2] + math.pi) % (2 * math.pi) - math.pi; self.n += 1
         if t is not None and self.n % 5 == 0:
