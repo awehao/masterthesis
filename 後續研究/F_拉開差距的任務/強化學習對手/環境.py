@@ -56,8 +56,8 @@ def rotlog(R):                                               # 轉動差 → 轉
 
 
 class Env:
-    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs'):
-        z = np.load(clips); self.dev, self.B, self.use_obs, self.mode = dev, B, obs, mode
+    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6):
+        z = np.load(clips); self.dev, self.B, self.use_obs, self.mode, self.w_near = dev, B, obs, mode, w_near
         t = lambda a, d=torch.float32: torch.tensor(a, dtype=d, device=dev)
         self.Q, self.T = t(z['Q']), t(z['T']); keep = np.ones(len(z['n']), bool)
         if runs is not None: keep &= np.isin(z['run'], runs)
@@ -142,7 +142,7 @@ class Env:
         d = ((S['o'][..., :2] - qn[:, None, :2]).norm(dim=-1) - S['o'][..., 2]).min(-1).values - R_BODY; hit = d < 0
         db = (Qr[:, :2] - qn[:, :2]).norm(dim=-1); dy = wrap(Qr[:, 2] - qn[:, 2]).abs(); end = S['k'] >= self.n[self.c] - 1
         r = 0.3 * torch.exp(-(ep / 0.02) ** 2) + 0.2 * torch.exp(-(ep / 0.1) ** 2) + 0.2 * torch.exp(-(er / 0.1) ** 2) \
-            - 2.0 * (jb / self.am).pow(2).mean(-1) * 0.05 - 0.5 * ja.pow(2).mean(-1) - 0.5 * lim.clamp(min=0) - 0.3 * (0.10 - d).clamp(min=0) / 0.10 \
+            - 2.0 * (jb / self.am).pow(2).mean(-1) * 0.05 - 0.5 * ja.pow(2).mean(-1) - 0.5 * lim.clamp(min=0) - self.w_near * ((0.30 - d).clamp(min=0) / 0.30) ** 2 \
             - 0.10 * db.clamp(max=1) / 0.1 - 0.10 * dy.clamp(max=1)
         lost = ep > 0.5; r = r - 10.0 * hit - 10.0 * lost + end * 5.0 * (torch.exp(-(ep / 0.01) ** 2) + torch.exp(-(db / 0.05) ** 2))
         dead = hit | lost
