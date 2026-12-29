@@ -1,6 +1,6 @@
 """從看到到抓住，光達修正的位置漂多少；比幾種「關鍵影格怎麼放」的做法（離線重播 40 趟沒加誤差的真實軌跡與光達，輪子加假設誤差、每道光達加 1.5 cm 雜訊）。
 想法：每張關鍵影格是用「那一張掃描」的估計放上去的，那一張自己就有 1–3 mm 的隨機誤差，之後對到它的都跟著偏 ⇒ 改用最近幾張平均的位置放，或放密一點讓誤差互相抵消。
-12/30 看結果前定：看圓柱（抓前 14 秒 → 抓住）和抽屜把手（算出把手位置 → 抓住）平面漂移的標準差、超過 5 mm 的趟數、每張掃描耗時。用法：比.py <趟數> <每趟抽幾組> <做法…>"""
+12/30 看結果前定：看圓柱（抓前 14 秒 → 抓住）和抽屜把手（算出把手位置 → 抓住）平面漂移的標準差、超過 5 mm 的趟數、每張掃描耗時。第二批（12/30 06:50，跑之前定）：直接對到更遠（3 m）、更多張舊影格，少一點一張接一張；圓柱超過 5 mm 的組數要減半（80 組 18→9 以下）而且抽屜沒變差才採用，採用前再換一批亂數確認。用法：比.py <趟數> <每趟抽幾組> <做法…>"""
 import sys, os, json, math, time, numpy as np
 from multiprocessing import Pool
 H = os.path.dirname(os.path.abspath(__file__)); M = '/home/howardchen/masterthesis/'; sys.path[:0] = [M + 'evaluation', H + '/../回程接回去程_1230']
@@ -37,7 +37,11 @@ class Avg10(Avg): M = 10
 class Dense(SO.ScanOdo): KF_D, OLD_N = 0.15, 16
 class DenseAvg(Avg): KF_D, OLD_N = 0.15, 16
 class DenseAvg10(Avg10): KF_D, OLD_N = 0.10, 24
-V = {'現在': SO.ScanOdo, '平均5張': Avg, '平均10張': Avg10, '放密': Dense, '放密＋平均': DenseAvg, '更密＋平均10張': DenseAvg10}
+class Far(SO.ScanOdo): KF_R = 3.0
+class Far16(SO.ScanOdo): KF_R, OLD_N = 3.0, 16
+class FarDense(SO.ScanOdo): KF_D, KF_R, OLD_N = 0.15, 3.0, 32
+class Dense32(SO.ScanOdo): KF_D, OLD_N = 0.10, 32
+V = {'對遠': Far, '對遠16張': Far16, '對遠＋放密32張': FarDense, '放密32張': Dense32, '現在': SO.ScanOdo, '平均5張': Avg, '平均10張': Avg10, '放密': Dense, '放密＋平均': DenseAvg, '更密＋平均10張': DenseAvg10}
 
 
 def one(a):
