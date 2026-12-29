@@ -44,7 +44,7 @@ dq = lambda q9: Dst + (BM.arm_gravity(K, q9, bodies) - G_b) / 600.0   # noqa: E7
 Kc = np.array([[465.6028747558594, 0.0, 320.0], [0.0, 465.60284423828125, 240.0], [0.0, 0.0, 1.0]])
 # 12/26 深夜 里程誤差：STUB_ODO="前後比例,左右比例,轉角比例,拉回時間 s,抽樣編號[,開始時機]"（一倍標準差；0.01＝1%）。控制端拿到的底盤位置 qo 用「有誤差的車身速度」積分，
 #   再以時間常數慢慢拉回真值（＝地圖定位在修正；0＝不拉回）。相機看到的東西相對車身是真的 ⇒ 換到里程座標就跟著偏。開始時機：unbind＝開門放手之後（預設）、start＝一開始。空＝關＝原行為
-_odo = [x_ for x_ in os.environ.get('STUB_ODO', '').split(',') if x_]
+_odo = [x_ for x_ in (os.environ.get('STUB_ODO') or os.environ.get('D2_ODO_ERR', '')).split(',') if x_]
 ODO = None if len(_odo) < 5 else dict(sx=float(_odo[0]), sy=float(_odo[1]), sg=float(_odo[2]), tau=float(_odo[3]), seed=int(_odo[4]), at=_odo[5] if len(_odo) > 5 else 'unbind')
 ARC_PHYS = os.environ.get('STUB_ARC', '1') == '1'
 LASER = None                                                          # 12/27 雷射修正里程（D2_LASER_ODO=1 且有里程誤差；預設關）：控制端看到的底盤位置改成雷射修正過的

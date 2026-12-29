@@ -44,7 +44,7 @@ dq = lambda q9: Dst + (BM.arm_gravity(K, q9, bodies) - G_b) / 600.0   # noqa: E7
 Kc = np.array([[465.6028747558594, 0.0, 320.0], [0.0, 465.60284423828125, 240.0], [0.0, 0.0, 1.0]])
 # 12/26 深夜 里程誤差：STUB_ODO="前後比例,左右比例,轉角比例,拉回時間 s,抽樣編號[,開始時機]"（一倍標準差；0.01＝1%）。控制端拿到的底盤位置 qo 用「有誤差的車身速度」積分，
 #   再以時間常數慢慢拉回真值（＝地圖定位在修正；0＝不拉回）。相機看到的東西相對車身是真的 ⇒ 換到里程座標就跟著偏。開始時機：unbind＝開門放手之後（預設）、start＝一開始。空＝關＝原行為
-_odo = [x_ for x_ in os.environ.get('STUB_ODO', '').split(',') if x_]
+_odo = [x_ for x_ in (os.environ.get('STUB_ODO') or os.environ.get('D2_ODO_ERR', '')).split(',') if x_]
 ODO = None if len(_odo) < 5 else dict(sx=float(_odo[0]), sy=float(_odo[1]), sg=float(_odo[2]), tau=float(_odo[3]), seed=int(_odo[4]), at=_odo[5] if len(_odo) > 5 else 'unbind')
 ARC_PHYS = os.environ.get('STUB_ARC', '1') == '1'
 LASER = None                                                          # 12/27 雷射修正里程（D2_LASER_ODO=1 且有里程誤差；預設關）：控制端看到的底盤位置改成雷射修正過的
@@ -154,7 +154,7 @@ class Stub(Node):
             if os.environ.get('D2_LASER_ODO', '0') == '1':
                 global LASER
                 import odo_laser as _ODL
-                LASER = _ODL.LaserOdo(None, WN.SCAN_MIN, WN.SCAN_INC, seed=ODO['seed']); self.ql = self.qo.copy()
+                LASER = _ODL.LaserOdo(None, WN.SCAN_MIN, WN.SCAN_INC, seed=ODO['seed']); self.ql = self.qo.copy(); self.dang = _ODL.DoorAngle() if _ODL.DOORPHI else None
             self.odo_rng = np.random.default_rng(1000 + ODO['seed']); self.odo_e = self.odo_rng.normal(0, 1, 3) * np.array([ODO['sx'], ODO['sy'], ODO['sg']])
         self.cmd, self.cmd_t, self.acmd, self.acmd_t = np.zeros(3), -1.0, np.zeros(6), -1.0
         self.out, self.n0, self.bind, self.end, self.abort = {}, None, None, False, None
@@ -531,7 +531,7 @@ class Stub(Node):
                 if b_ is None:
                     b_ = np.asarray(self.pipe[i_ + 1][:3], float) if i_ + 1 < len(self.pipe) else np.zeros(3)   # 替身管線先移位再取值 ⇒ 本步套用＝移位前的第 1 筆
                 kb_ += [float(x) for x in b_]
-            self.p_d2.publish(Float64MultiArray(data=[float(n), self.t, *[float(x) for x in np.r_[self.bo(), self.q[3:]]], self.phi, self.fing, self.fing, *[float(x) for x in self.s], *[float(x) for x in np.concatenate(self.pipe)], *kb_, float(self.ffor[0]), float(self.ffor[1])]))
+            self.p_d2.publish(Float64MultiArray(data=[float(n), self.t, *[float(x) for x in np.r_[self.bo(), self.q[3:]]], self.phi if getattr(self, 'dang', None) is None else self.dang.step(self.phi, K.fk(np.r_[self.bo(), self.q[3:9]], 'link_tcp')[:2, 3] if isinstance(self.bind, dict) else None, PHYS), self.fing, self.fing, *[float(x) for x in self.s], *[float(x) for x in np.concatenate(self.pipe)], *kb_, float(self.ffor[0]), float(self.ffor[1])]))
             if self.ex is not None:
                 WSY.drain(self.ex)
             else:

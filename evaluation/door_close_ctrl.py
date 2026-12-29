@@ -20,6 +20,7 @@ import numpy as np
 
 import door_pick_ctrl as PK
 import door_pass_ctrl as P
+from odo_laser import ANCHOR, anchor_hand as ANCHOR_HAND             # 12/30 LASER_ANCHOR（預設關）
 
 G, XO, XE, K, B, C0, S, W = P.G, P.XO, P.XE, P.K, P.B, P.C0, P.S, P.W
 NPH, PHYS, DT, D_STEPS = P.NPH, P.PHYS, P.DT, P.D_STEPS
@@ -61,6 +62,8 @@ class DoorCloseCtrl(PK.TablePickCtrl):
         phi_c = float(app['phi_c'])
         b_c = corotate_base(de['b'], phi_c - de['phi'])               # 開門結束抓持構型繞鉸鏈共轉到視覺門角
         app = dict(app, base_goal=[float(x) for x in b_c], T_grasp=(W.handle_pose(src.T_WH0, phi_c) @ np.asarray(src.T_HE, float)).tolist())
+        if ANCHOR:                                                    # LASER_ANCHOR：位置在第一次抓住門把時校正過了 ⇒ 直接照門把的已知位置（轉到現在的門角）去抓
+            app['T_grasp'] = np.asarray(app['T_grasp'], float); app['T_grasp'][:2, 3] = ANCHOR_HAND(phi_c); app['T_grasp'] = app['T_grasp'].tolist()
         super().__init__(src, t0, app)
         self.motm = None
         self.door_geom = app.get('door')                               # 門幾何（里程）：綁定共轉段放進 app_prof ⇒ door_filter 排除門扇點（s97d）

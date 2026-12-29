@@ -3,6 +3,7 @@
 走 KF_D 公尺加一張關鍵影格，比對時用最近 KF_N 張合起來的點。行人、門扇這些會動的點靠權重壓掉。
 用法：o = ScanOdo(amin, inc)；每張掃描 q = o.step(里程位姿 (x,y,yaw), 距離陣列)。回傳修正後位姿（起點與里程相同）。"""
 import math
+import os
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -17,6 +18,8 @@ class ScanOdo:
     S_R, S_ROB = 0.015, 0.02                 # 一道雷射的誤差、壓掉不合點的尺度（m）
     S_XY, S_XY0, S_TH, S_TH0 = 0.03, 0.004, 0.02, 0.001   # 里程弱約束：每走 1 m／每轉 1 rad 的標準差＋底數
     R_MAX, IT = 8.0, 10
+    OLD = os.environ.get('LASER_OLD', '0') == '1'   # 12/30：優先對到 KF_R 以內最早的 OLD_N 張、走過的地方不再加新的 ⇒ 走回來時接回第一次經過的位置（原本新舊混著用，繞一圈回門邊的偏差收不回來）；關＝原行為
+    OLD_N = 8
 
     def __init__(self, amin, inc, n=360, corr=0.25, skip=()):
         a = amin + inc * np.arange(n); self.c, self.s = np.cos(a), np.sin(a); self.corr = corr
@@ -43,6 +46,8 @@ class ScanOdo:
 
     def refs(self):
         d = np.array([np.hypot(*(k[0][:2] - self.q[:2])) for k in self.kf]); o = np.argsort(d); o = tuple(sorted(int(i) for i in o[:self.KF_N] if d[i] < self.KF_R)) or (len(self.kf) - 1,)
+        if self.OLD:
+            c_ = np.flatnonzero(d < self.KF_R)[:self.OLD_N]; o = tuple(int(i) for i in c_) if len(c_) >= 2 else o   # 編號小＝早
         if o != self.sel:
             self.sel = o; self.RP = np.vstack([self.kf[i][1] for i in o]); self.RN = np.vstack([self.kf[i][2] for i in o]); self.tree = cKDTree(self.RP)
         return float(d.min())
@@ -70,6 +75,6 @@ class ScanOdo:
                 if it > 1 and abs(dq[0]) < 1e-4 and abs(dq[1]) < 1e-4 and abs(dq[2]) < 5e-5:
                     break
         q[2] = _w(q[2]); self.q = q; self.stat = dict(nin=nin, n=len(B))
-        if min(np.hypot(*(k[0][:2] - q[:2])) for k in self.kf[-40:]) > self.KF_D and nin > 40:
+        if min(np.hypot(*(k[0][:2] - q[:2])) for k in (self.kf if self.OLD else self.kf[-40:])) > self.KF_D and nin > 40:
             self.add_kf(P, ok)
         return q.copy()

@@ -928,6 +928,7 @@ def main():
         print(f'[fc] gc.freeze：凍結 {gc_stat["frozen"]} 個物件', flush=True)
     global ODO
     ODO = ODO if _ODL is None else _ODL.wrap(ODO, SCAN_MIN, SCAN_INC)
+    DANG = None if _ODL is None else _ODL.DoorAngle()
     try:
         for k in range(n_steps):
             w_step0 = time.perf_counter()
@@ -956,6 +957,7 @@ def main():
             n_now = int(round(t / DT))
             post = node.d2_n0 is not None and n_now >= node.d2_n0
             phi_now = door_q()
+            phi_c_ = phi_now if ODO is None or _ODL is None or not _ODL.DOORPHI else DANG.step(phi_now, K.fk(qc, 'link_tcp')[:2, 3] if (bound and not released and not dr_bound) else None, DT)   # LASER_DOORPHI：手抓著門把時，給控制器的門角由手的位置算；紀錄與判定仍用真的門角
             node.n_now = n_now
             if post:
                 node.sync.wait_release(n_now)                         # 先收到本拍放行，再發這一步的狀態
@@ -971,7 +973,7 @@ def main():
                 if bnd_w[0] > 0 and now_b < wb_:
                     time.sleep(wb_ - now_b); pace['bnd_guard_s'] = pace.get('bnd_guard_s', 0.0) + (wb_ - now_b)
                 bnd_w[0] = time.perf_counter()
-            node.p_d2.publish(Float64MultiArray(data=[float(n_now), float(t), *[float(x) for x in qc], float(phi_now), float(jp[f1]), float(jp[f2]), *[float(x) for x in s], *[float(x) for x in np.concatenate(pipe)], *kb_, float(ffor['uflite_finger1']), float(ffor['uflite_finger2'])]))   # 控制伺服器（world_d2_node）每步狀態（尾端＝兩指接觸力）
+            node.p_d2.publish(Float64MultiArray(data=[float(n_now), float(t), *[float(x) for x in qc], float(phi_c_), float(jp[f1]), float(jp[f2]), *[float(x) for x in s], *[float(x) for x in np.concatenate(pipe)], *kb_, float(ffor['uflite_finger1']), float(ffor['uflite_finger2'])]))   # 控制伺服器（world_d2_node）每步狀態（尾端＝兩指接觸力）
             if STEP_PROF: _sp_mark('st_pub')
             cn_t, cwho, cn_b, cwho_b = contacts(split=True); _GF['step'] = k
             cn = None if cn_t is None else max(cn_t, cn_b)

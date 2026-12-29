@@ -71,6 +71,7 @@ do('door_close_ctrl.py',[
 ("        super().__init__(src, t0, app)\n","        if ANCHOR:                                                    # LASER_ANCHOR：位置在第一次抓住門把時校正過了 ⇒ 直接照門把的已知位置（轉到現在的門角）去抓\n            app['T_grasp'] = np.asarray(app['T_grasp'], float); app['T_grasp'][:2, 3] = ANCHOR_HAND(phi_c); app['T_grasp'] = app['T_grasp'].tolist()\n        super().__init__(src, t0, app)\n"),
 ])
 do('motm_dry/stub_isaac_d2.py',[
+("os.environ.get('STUB_ODO', '').split(',')","(os.environ.get('STUB_ODO') or os.environ.get('D2_ODO_ERR', '')).split(',')"),
 ("LASER = _ODL.LaserOdo(None, WN.SCAN_MIN, WN.SCAN_INC, seed=ODO['seed']); self.ql = self.qo.copy()","LASER = _ODL.LaserOdo(None, WN.SCAN_MIN, WN.SCAN_INC, seed=ODO['seed']); self.ql = self.qo.copy(); self.dang = _ODL.DoorAngle() if _ODL.DOORPHI else None"),
 ("*[float(x) for x in np.r_[self.bo(), self.q[3:]]], self.phi, self.fing","*[float(x) for x in np.r_[self.bo(), self.q[3:]]], self.phi if getattr(self, 'dang', None) is None else self.dang.step(self.phi, K.fk(np.r_[self.bo(), self.q[3:9]], 'link_tcp')[:2, 3] if isinstance(self.bind, dict) else None, PHYS), self.fing"),
 ])
