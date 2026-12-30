@@ -77,6 +77,7 @@ PUSH_NOLIFT = PUSH and os.environ.get('DR_PUSH_NOLIFT', '0') == '1'    # 12/26 �
 PUSH_LEAD = float(os.environ.get('DR_PUSH_LEAD', '0.8'))              # 推完前這麼多秒先請監督送下一個導航目標（規劃要時間；推的時候底盤不吃導航）
 PUSH_DONE = float(os.environ.get('DR_PUSH_DONE', '0.006'))            # 離推的終點這麼近就算推完（尾端減速很慢，不等）
 PUSH_TO_S = 3.0
+PUSH_NOSTATIC = os.environ.get('DR_PUSH_NOSTATIC', '0') == '1'        # 12/30（預設關）：快推完時導航目標換成下一站 ⇒ 櫃子不再因為「離目標近」被略過，底盤一拍內被避障推開 5–15 cm/s、手撞上關好的抽屜（1353、1380：85–108 N）
 PUSH_UP, PUSH_BACK, PUSH_VIA = 0.14, 0.06, 0.4                        # 推完轉去放盒：先抬高 0.14、退開 0.06 m，抬到 40 % 時間就開始轉（兩段最小急動疊加；離線底盤不動 env ≥ 16 mm）
 PUSH_UP_QD = 0.9
 PUSH_UP_T = float(os.environ.get('DR_PUSH_UP_T', '0.8'))              # 抬高退開那一下至少這麼多秒（0.8 s 的急動占整趟手臂急動約三成；車已經在開，慢一點不多花時間）
@@ -836,6 +837,8 @@ class DrawerCtrl(PK.TablePickCtrl):
         obs = G.MovingGraspCtrl.nav_window(self, q, qp)[2]
         if obs is None:
             return None, 'nav_obstacles_stale'
+        if PUSH_NOSTATIC:
+            obs = [o_ for o_ in obs if not o_.get('static')]
         pp, tau0 = self.pp, self.t + D_STEPS * PHYS - self.t_push0
         ts = [tau0 + k * DT for k in range(XO.N + 1)]
         X = [XO.from_xytheta(*pp.base(t_)) for t_ in ts]; xi = PK.xi_from_X(X, DT)
