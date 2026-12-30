@@ -119,6 +119,21 @@ def _pool_lock(pool):
     return _POOL_LOCKS.setdefault(id(pool), threading.Lock())
 CL_ROWS = None if os.environ.get('DOOR_CL_ROWS', '1') != '1' else dict(e=float(os.environ.get('DOOR_CL_E', '0.006')), e_rot=math.radians(float(os.environ.get('DOOR_CL_EROT_DEG', '3.0'))), n=int(os.environ.get('DOOR_CL_N', '4')))
 BASE_KEEP = float(os.environ['DOOR_BASE_KEEP_M']) if os.environ.get('DOOR_BASE_KEEP_M') else None   # 共同 QP 內底盤—門扇淨空下界（m；None＝不加）
+OPEN_LEAF_BAND, OPEN_LEAF_VTOL = float(os.environ.get('OPEN_LEAF_BAND', '0') or 0), float(os.environ.get('DC_LEAF_VTOL', '0') or 0)   # 12/30（0＝關）
+
+
+def leaf_drop(obs, dd, phi, w):
+    """開門中：會動的障礙物若在門扇旁 OPEN_LEAF_BAND 內，或離門扇 0.35 m 內而且速度跟門扇那一點一致 ⇒ 就是門扇，不進 CBF。牆點、行人照留。w＝門扇角速度（世界 z，rad/s）。"""
+    h = np.asarray(dd['hinge'], float)[:2]; u = np.asarray(dd['dir'], float)[:2]; u = u / max(float(np.linalg.norm(u)), 1e-9); ph = 0.0 if phi is None else float(phi)
+    c, s = math.cos(-ph), math.sin(-ph); ue = np.array([c * u[0] - s * u[1], s * u[0] + c * u[1]]); un = np.array([-ue[1], ue[0]]); L = float(dd['w']); out = []
+    for o in obs:
+        p = np.array([float(o['x']), float(o['y'])]) - h; r, e = float(p @ ue), abs(float(p @ un))
+        if not o.get('static') and -0.05 <= r <= L + 0.10 and (e <= OPEN_LEAF_BAND or (OPEN_LEAF_VTOL > 0 and e <= 0.35 and abs(w) * r >= OPEN_LEAF_VTOL and float(np.hypot(*(np.array([float(o.get('vx', 0.0)), float(o.get('vy', 0.0))]) - w * r * un))) <= OPEN_LEAF_VTOL)):
+            continue
+        out.append(o)
+    return out
+
+
 KEEP_SLK = (lambda x: (float(x[0]) * 1e-3, float(x[1])) if len(x) == 2 and float(x[0]) > 0 else None)(os.environ.get('OPEN_KEEP_SLK', '0').split(','))   # 12/25 OPEN_KEEP_SLK="2,4"（預設關）：
 # 上面那條淨空下界，前 4 個預測步先放鬆 2 mm、線性降到 0。存下來的 5 趟「開門求解失敗」（Isaac 144、206、259、363、366；都在抓住門把後 1.7–2.4 s）是同一件事：第一步要求底盤多讓 0.9–1.6 mm，輪速已在上限，
 # 只差 0.11–1.12 mm 就判無解、整趟停掉。下界 0.12 m 是規劃值，碰撞核對門檻是 0.10 m，中間本來就留 20 mm；核對與停法都不變。
@@ -947,7 +962,9 @@ class DoorOpenExec:
             if ap_ is not None and ap_.get('door') is not None:          # 開門中：門扇（依實測門角）附近障礙點不進 CBF（同抓持段）
                 import door_motm_grasp_ctrl as _G
                 out = _G.door_filter(out, ap_, getattr(self, '_phi_meas_last', None))
-            self._obs_last = (self.t, out)
+                if OPEN_LEAF_BAND > 0 and out:                            # 12/30：轉動中的門扇被追蹤器認成移動障礙（中心落後）⇒ CBF 把底盤煞住一拍、下一拍就跟不上門（Isaac 1315）；同關門段 s134d＋_leaf_like
+                    out = leaf_drop(out, ap_['door'], getattr(self, '_phi_meas_last', None), -float(self.dref(self.sigma)[9]) * float(self.g))
+            self._obs_last = (self.t, out); self._obs_ring = (getattr(self, '_obs_ring', None) or [])[-11:] + [(round(float(self.t), 3), [round(float(v_), 3) for v_ in q[:3]], [[round(float(o_[k_]), 3) for k_ in ('x', 'y', 'radius', 'vx', 'vy')] + [bool(o_.get('static', False))] for o_ in out])]   # 最近 12 拍的障礙物（只給算不出解時存檔用）
             return out
         ol = getattr(self, '_obs_last', None)
         return ol[1] if (ol is not None and self.t - ol[0] <= 0.5) else None
@@ -993,7 +1010,7 @@ class DoorOpenExec:
             marks = dump.pop('marks', [])
             phis = [float(self.ref(sig_eff + k_ * DT * g)[9]) for k_ in range(N + 1)]
             meta = dict(t=float(self.t), fallback=str(ck.get('fallback')), coupled_status=str(ck.get('coupled_status')), qp_info={k_: (v_ if isinstance(v_, (int, float, str, type(None))) else str(v_)) for k_, v_ in qi.items()},
-                        marks=[[str(a_), int(b_), int(c_)] for a_, b_, c_ in marks], sigma_eff=float(sig_eff), g=float(g), phi_ref=phis)
+                        marks=[[str(a_), int(b_), int(c_)] for a_, b_, c_ in marks], sigma_eff=float(sig_eff), g=float(g), phi_ref=phis, obs_recent=getattr(self, '_obs_ring', None))
             np.savez_compressed(os.path.join(d_, 'qpfail_t%07.3f.npz' % self.t), qp=np.asarray(qp, float), sp=np.asarray(sp, float), u_prev=np.asarray(self.u_prev, float),
                                 X_ref=np.array([np.asarray(Xk, float) for Xk in X]), T_seq=np.array([np.asarray(T_, float) for T_ in Ts]), meta=np.array(json.dumps(meta, default=str)),
                                 **{k_: np.asarray(v_) for k_, v_ in dump.items() if k_ != 'gi_why'})

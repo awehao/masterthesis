@@ -243,6 +243,7 @@ HOLD_LOG, HOLD_DUMP, HOLD_DUMP_MS = os.environ.get('HOLD_LOG'), os.environ.get('
 HOLD_GI_FIRST = os.environ.get('HOLD_GI_FIRST', '0') == '1'     # 只解底盤的輔助問題先用對偶作用集法（驗過才用），沒過走原本 OSQP；只影響作用模式外層的 hold 解
 WB_FAST = os.environ.get('WB_FAST', '0') == '1'
 WB_PAR = os.environ.get('WB_PAR', '0') == '1'                        # hold 底盤問題與耦合問題並行（見 GMPC.solve 外層）
+KEEP_RETRY = [float(x_) * 1e-3 for x_ in os.environ.get('OPEN_KEEP_RETRY', '').split(',') if x_]   # 12/30（空＝關）：開門段「底盤離門扇」下界太緊而無解時，依序多讓這幾 mm 再算（存下來的 7 次無解，2 mm 就都有解、每次 1–5 ms）；碰撞核對門檻另外算、不變
 GI_WARM = os.environ.get('GI_WARM', '0') == '1'                      # （求解加速續，2026-12-15；需 WB_FAST）GI 暖啟動：以上一次同形狀耦合 QP 的最後作用集為起點（先解等式子問題、逐一剔除負乘子直到對偶可行），再照原 GI 迭代；同一個嚴格凸 QP、唯一解，差異只有容差內的捨入；預設關＝原路徑不變
 GI_WARM_MAP = os.environ.get('GI_WARM_MAP', '0') == '1'              # （開門求解變慢，2026-12-29；需 GI_WARM）限制列數或障礙順序變了，照「哪一類、哪一個障礙（看位置）、第幾步」把上一拍的作用集對應到新的列，不再整個作廢改冷啟動；同一個嚴格凸 QP、唯一解、照樣過 KKT 核對；預設關＝原路徑不變
 _DTD_CACHE = {}
@@ -2426,9 +2427,19 @@ class GMPC:
                         self._gi_ws = _keep(gi)
                 else:
                     gx, gy, gi = qp_dual_active(P_sp, q_vec, A_total, lb_total, ub_total, deadline=arm.get('t_deadline'))
+                keep_rel_ = None
+                if gx is None and KEEP_RETRY and gi.get('why') == 'infeasible':
+                    kb_ = next(((a_, b_) for nm_, a_, b_ in _rm if nm_ == 'base_door_keepout'), None)
+                    for r_ in (KEEP_RETRY if kb_ is not None else []):
+                        lk_ = lb_total.copy(); lk_[kb_[0]:kb_[1]] -= r_
+                        gx, gy, gi_ = qp_dual_active(P_sp, q_vec, A_total, lk_, ub_total, deadline=arm.get('t_deadline'))
+                        if gx is not None:
+                            lb_total, gi, keep_rel_ = lk_, gi_, r_; break
                 qp_info = dict(solver='gi' if gx is not None else 'osqp', gi_why=gi.get('why'), gi_ms=(time.perf_counter() - t_gi) * 1e3, osqp_ms=None, gi_steps=gi.get('steps'), asm_ms=t_asm * 1e3)
                 if GI_WARM:
                     qp_info.update(gi_warm=gi.get('n_warm'), gi_warm_why=gi.get('warm_why'))
+                if keep_rel_ is not None:
+                    qp_info['keep_relaxed_mm'] = keep_rel_ * 1e3; self.n_keep_relaxed = getattr(self, 'n_keep_relaxed', 0) + 1; print('[gmpc] 開門：離門扇的安全距離多讓 %.0f mm 才有解（第 %d 次）' % (keep_rel_ * 1e3, self.n_keep_relaxed), flush=True)
                 if gi.get('why') == 'time_budget':
                     raise QPTimeBudget('gi time_budget at step %s (%.1f ms)' % (gi.get('steps'), qp_info['gi_ms']),
                                        dump=dict(P=P_sp, q=np.asarray(q_vec, float).copy(), A=A_total, l=np.asarray(lb_total, float).copy(), u=np.asarray(ub_total, float).copy(), marks=list(locals().get('_rm', [])), info=dict(qp_info)))

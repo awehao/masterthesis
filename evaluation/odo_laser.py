@@ -31,6 +31,19 @@ def anchor_hand(phi):
     return np.array([c * ANC_XY[0] + s * ANC_XY[1], -s * ANC_XY[0] + c * ANC_XY[1]])
 
 
+HOLD_CLOSE = float(os.environ.get('LASER_HOLD_CLOSE', '0') or 0)          # 12/30：手指開始合就先停止光達修正，到連接好或這麼多秒為止。原本要等連接好才停，合爪 0.8 s 內估計位置會移 1–6 mm（抓門把那次 5.03 mm 超過 5 mm 而停；夾圓柱中位數 3.6 mm）。0＝原行為
+_T_CLOSE = [None]
+
+
+def closing(t, shut, attached):
+    """shut＝手指命令是合的；attached＝已經夾住東西。回 True ⇒ 這一步不補修正。"""
+    if HOLD_CLOSE <= 0 or not shut:
+        _T_CLOSE[0] = None; return False
+    if _T_CLOSE[0] is None:
+        _T_CLOSE[0] = float(t)
+    return not attached and float(t) - _T_CLOSE[0] < HOLD_CLOSE
+
+
 class DoorAngle:
     """給控制器的門角。手抓著門把時＝抓住那一刻的角度＋手繞門軸（控制端座標原點）轉過的角度，所以「手以為自己在哪」跟「門把以為在哪」一定對得起來；
     原本直接用真的門角，控制端位置偏 5 mm 時兩邊差 5 mm，放手前的核對就不過（4 趟）。放手後維持當時的差 T_KEEP 秒，等手退開再慢慢歸零。"""

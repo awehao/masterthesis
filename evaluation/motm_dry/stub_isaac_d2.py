@@ -593,7 +593,7 @@ class Stub(Node):
                 else:
                     self._ln0 = None
                 if LASER is not None:
-                    ln_ = LASER.LINE and self.dr_att is not None; LASER.hold = isinstance(self.bind, dict) or self.dr_att is not None; self.ql = LASER.step(self.qo, PHYS, hand=K.fk(np.r_[0.0, 0.0, 0.0, self.q[3:9]], 'link_tcp')[:2, 3] if (isinstance(self.bind, dict) or ln_) else None, line=np.asarray(DRS.PULL, float)[:2] if ln_ else None)   # LASER_LINE：抓著抽屜時用滑軌定位
+                    ln_ = LASER.LINE and self.dr_att is not None; LASER.hold = isinstance(self.bind, dict) or self.dr_att is not None or sys.modules['odo_laser'].closing(self.t, self.fcmd_last < 0.0088, self.cyl_att is not None); self.ql = LASER.step(self.qo, PHYS, hand=K.fk(np.r_[0.0, 0.0, 0.0, self.q[3:9]], 'link_tcp')[:2, 3] if (isinstance(self.bind, dict) or ln_) else None, line=np.asarray(DRS.PULL, float)[:2] if ln_ else None)   # LASER_LINE：抓著抽屜時用滑軌定位
                 if self.n % 5 == 0:
                     self.odo_log.append([round(self.t, 3), *[round(float(x_), 5) for x_ in self.q[:3]], *[round(float(x_), 5) for x_ in self.bo()]])
             xb_ = XBIAS * min(max((self.t - XBIAS_T0) / XBIAS_RAMP, 0.0), 1.0) if XBIAS is not None else 0.0   # 外生偏差（替身核對用：模擬 Isaac 重力下垂比模型大；接近開始前後緩升）

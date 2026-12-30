@@ -340,6 +340,9 @@ class DoorCloseCtrl(PK.TablePickCtrl):
                         continue
                     keep_.append(o_)
                 obs = keep_
+                nr_ = [o_ for o_ in keep_ if math.hypot(float(o_['x']) - q[0], float(o_['y']) - q[1]) < float(o_['radius']) + 0.9]
+                if nr_ and self.t - getattr(self, '_t_obs_ev', -9.0) > 0.25:   # 12/30 只記錄：關門時底盤旁還有會動的障礙物（查「底盤被突然煞住」用）
+                    self._t_obs_ev = self.t; self._ev('swing_obs', phi_deg=round(math.degrees(float(self.phi_now)), 1), near=[[round(float(o_[k_]), 2) for k_ in ('x', 'y', 'radius', 'vx', 'vy')] for o_ in nr_[:4]])
         else:                                                         # CONFIRM、BIND、UNBIND、FINGERS、RETREAT：底盤錨定
             X = [XO.from_xytheta(*self.b_anchor)] * (XO.N + 1)
             xi = [np.zeros(3)] * (XO.N + 1)
