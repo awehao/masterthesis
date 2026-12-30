@@ -67,6 +67,8 @@ PICK_FLOW = os.environ.get('PICK_FLOW', '0') == '1'                 # Howard 11/
 FLOW_V = float(os.environ.get('PICK_FLOW_V', '0.06'))
 V_AUTO = os.environ.get('PICK_V_AUTO', '0') == '1'                    # 12/16 Howard 同意「選位算這個位置能開多快」：移動中夾取的經過速度＝選得到經過線的最高檔（二分，最多 3 次選位）；預設 0＝固定 PICK_FLOW_V_CYL
 V_AUTO_LIST = [float(x) for x in os.environ.get('PICK_V_AUTO_LIST', '0.10,0.12,0.15,0.17,0.20,0.24,0.2775').split(',')]   # 上端＝輪級單軸 0.2775（硬體分析表）
+SEL_RETRY = int(os.environ.get('PICK_SEL_RETRY', '0'))                # 12/30 第 1393 趟（擁擠的家 A4）：看到圓柱那一刻算不出站位就整趟停；同一種情況別趟晚一點看、差 1–2 cm 就算得出來 ⇒ 丟掉舊觀測、隔 1 秒用新的再算，最多這麼多次；0＝原本（一次算不出就停）
+SEL_TEST = int(os.environ.get('PICK_SEL_TEST', '0'))                  # 測試用：前這麼多次一律當作算不出站位
 FLOW_FREE_DIR = os.environ.get('PICK_FLOW_FREE_DIR', '0') == '1'   # 12/16：串接時往下一站方向選不到經過線 ⇒ 不限方向重選（預設 0＝原本：直接 pick_unreachable）
 FLOW_V_CYL = float(os.environ.get('PICK_FLOW_V_CYL', '0')) or FLOW_V   # 茶几圓柱照導航夾取的抓取點限速（Howard 11/24「路過夾了就走」；抽屜把手維持 FLOW_V）                 # 抓取點附近底盤限速（m/s）
 FLOW_V_RUN = float(os.environ.get('PICK_FLOW_V_RUN', '0'))            # 12/26 Howard「茶几沒有邊夾邊朝下一個目標前進」：夾圓柱時實際執行的車速上限（m/s）；選位仍用 PICK_FLOW_V_CYL ⇒ 抓取位置不變。0＝同 PICK_FLOW_V_CYL（原行為）
@@ -1236,7 +1238,7 @@ def main():
                 self.event('pick_return_goal', goal=PICK_RETURN)
                 return
             if self.pick_sel is None and self.pick_th is None:
-                est = self._cyl_fuse(t)
+                est = self._cyl_fuse(t) if t - getattr(self, '_t_sel', -9.0) >= 1.0 else None
                 if est is not None:
                     Tm_ = _T3(self.T_mo_now) @ np.r_[est, 1.0]
                     c_map = Tm_[:3]; b_now = self.b_od_now.copy()      # 選位在里程（世界）座標：家具真實位置與控制器淨空核對都在這個座標（第十三趟在 map 選位 ⇒ AMCL 偏 3 cm、底盤淨空只剩 101 mm）
@@ -1279,6 +1281,13 @@ def main():
                     self.event('pick_estimate', c_map=[round(float(x), 4) for x in c_map], n_obs=len(self.cyl_obs))
             if self.pick_th is not None and self.pick_box.get('done') and self.pick_sel is None:
                 sel = self.pick_box['sel']; self.pick_th = None
+                if getattr(self, '_n_sel', 0) < SEL_TEST:
+                    sel = None
+                if sel is None and getattr(self, '_n_sel', 0) < SEL_RETRY:
+                    self._n_sel, self._t_sel = getattr(self, '_n_sel', 0) + 1, t
+                    self.event('pick_select_retry', n=self._n_sel, c_map=[round(float(x), 4) for x in self.pick_box['c_map']], ms=round(self.pick_box['ms'], 1), base=[round(float(x), 3) for x in np.asarray(self.b_od_now, float)[:3]])
+                    self.cyl_obs, self.pick_box = [], None
+                    return
                 if sel is None:
                     self.event('pick_unreachable', c_map=[round(float(x), 4) for x in self.pick_box['c_map']], ms=round(self.pick_box['ms'], 1))
                     self.abort('pick_unreachable'); return
