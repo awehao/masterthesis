@@ -7,9 +7,9 @@ torch.set_num_threads(int(os.environ.get('OMP_NUM_THREADS', '1')))
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H)
 from 環境 import Env
 out, seed, mins = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
-C = dict(B=4096, T=32, ep=4, mb=4, lr=3e-4, gam=0.98, lam=0.95, clip=0.2, ent=0.0, std0=-1.2, kl=0.012, hid=256, ev=60, evB=1024, rs=0.1, mode='abs', dev='cuda', obst=1, dr=0, w_near=0.6, w_sm=0.0, w_fine=0.0, v2=0)
+C = dict(B=4096, T=32, ep=4, mb=4, lr=3e-4, gam=0.98, lam=0.95, clip=0.2, ent=0.0, std0=-1.2, kl=0.012, hid=256, ev=60, evB=1024, rs=0.1, mode='abs', dev='cuda', obst=1, dr=0, w_near=0.6, w_sm=0.0, w_fine=0.0, v2=0, lsmin=-3.5, w_db=0.1)
 C.update({k: type(C[k])(float(v)) if not isinstance(C[k], str) else v for k, v in (a.split('=') for a in sys.argv[4:])})
-os.makedirs(out, exist_ok=True); torch.manual_seed(seed); np.random.seed(seed); dev = C['dev']; mk = lambda B, s: Env(H + '/軌跡.npz', H + '/鏈.npz', int(B), dev, s, mode=C['mode'], obs=bool(C['obst']), dr=C['dr'], w_near=C['w_near'], w_sm=C['w_sm'], w_fine=C['w_fine'], v2=C['v2'])
+os.makedirs(out, exist_ok=True); torch.manual_seed(seed); np.random.seed(seed); dev = C['dev']; mk = lambda B, s: Env(H + '/軌跡.npz', H + '/鏈.npz', int(B), dev, s, mode=C['mode'], obs=bool(C['obst']), dr=C['dr'], w_near=C['w_near'], w_sm=C['w_sm'], w_fine=C['w_fine'], v2=C['v2'], w_db=C['w_db'])
 env, ev = mk(C['B'], seed), mk(C['evB'], 999); no, na = env.nobs, 3
 def mlp(i, o): h = int(C['hid']); return nn.Sequential(nn.Linear(i, h), nn.LayerNorm(h), nn.ReLU(), nn.Linear(h, h), nn.LayerNorm(h), nn.ReLU(), nn.Linear(h, h), nn.ReLU(), nn.Linear(h, o))
 pi, V = mlp(no, 2 * na).to(dev), mlp(no, 1).to(dev); ls = nn.Parameter(torch.full((na,), float(C['std0']), device=dev))
@@ -64,5 +64,5 @@ while time.time() - T0 < mins * 60:
             opt.zero_grad(set_to_none=True); loss.backward(); nn.utils.clip_grad_norm_([*pi.parameters(), *V.parameters(), ls], 1.0); opt.step(); kls.append(float((L[j] - lp).mean()))
     k = float(np.mean(kls[-int(C['mb']):])); lr = min(max(lr / 1.5 if k > 2 * C['kl'] else lr * 1.5 if k < C['kl'] / 2 else lr, 1e-5), 1e-3)
     for p in opt.param_groups: p['lr'] = lr
-    with torch.no_grad(): ls.clamp_(-3.5, 0.0)
+    with torch.no_grad(): ls.clamp_(C['lsmin'], 0.0)
     it += 1

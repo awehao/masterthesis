@@ -57,8 +57,8 @@ def rotlog(R):                                               # 轉動差 → 轉
 
 
 class Env:
-    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6, dr=0, w_sm=0.0, w_fine=0.0, law=1, v2=0):
-        self.v2 = int(v2); self.NO = NOBS + (NWALL * WPT if v2 else 0)
+    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6, dr=0, w_sm=0.0, w_fine=0.0, law=1, v2=0, w_db=0.1):
+        self.v2 = int(v2); self.w_db = w_db; self.NO = NOBS + (NWALL * WPT if v2 else 0)
         # 12/30：dr＝1 ⇒ 看到的位置有誤差、底盤和手臂的反應快慢與延遲每段隨機（接上主程式後會抖，原因是訓練時一切完美）；w_sm＝罰底盤命令跳動；w_fine＝獎勵手差 4 mm 內
         self.dr, self.w_sm, self.w_fine = int(dr), w_sm, w_fine
         z = np.load(clips); self.dev, self.B, self.use_obs, self.mode, self.w_near = dev, B, obs, mode, w_near
@@ -165,7 +165,7 @@ class Env:
         db = (Qr[:, :2] - qn[:, :2]).norm(dim=-1); dy = wrap(Qr[:, 2] - qn[:, 2]).abs(); still = S['k'] >= self.n[self.c] - 1; end = S['k'] >= self.n[self.c] - 1 + (HOLD if self.v2 else 0)
         r = 0.3 * torch.exp(-(ep / 0.02) ** 2) + 0.2 * torch.exp(-(ep / 0.1) ** 2) + 0.2 * torch.exp(-(er / 0.1) ** 2) \
             - 2.0 * (jb / self.am).pow(2).mean(-1) * 0.05 - 0.5 * ja.pow(2).mean(-1) - 0.5 * lim.clamp(min=0) - self.w_near * ((0.30 - d).clamp(min=0) / 0.30) ** 2 \
-            - 0.10 * db.clamp(max=1) / 0.1 - 0.10 * dy.clamp(max=1)
+            - self.w_db * db.clamp(max=1) / 0.1 - 0.10 * dy.clamp(max=1)
         if self.w_sm: r = r - self.w_sm * ((ub - ub_o) / self.am).pow(2).mean(-1)
         if self.w_fine: r = r + self.w_fine * torch.exp(-(ep / 0.004) ** 2)
         if self.v2: r = r - still * 1.0 * (ub / self.hi).pow(2).sum(-1).clamp(max=1)                # 到定位了就要停穩（後面要閉爪）
