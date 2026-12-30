@@ -285,7 +285,7 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
         import rl_base as _RL
         Xr_ = np.array([[X_[0, 2], X_[1, 2], _yaw(X_)] for X_ in np.asarray(X_ref_win, float)])
         v_ = hst.get('v')
-        u_rl = _RL.act(Kk, tcp, qf, np.asarray(arm['u_arm_prev'] if v_ is None else v_, float), up_b, T_seq, Xr_, obstacles, lb_b, ub_b, dt, mpc.__dict__.setdefault('_rl_st', {}), phi=arm.get('leaf_phi'))
+        u_rl = _RL.act(Kk, tcp, qf, np.asarray(arm['u_arm_prev'] if v_ is None else v_, float), up_b, T_seq, Xr_, obstacles, lb_b, ub_b, dt, mpc.__dict__.setdefault('_rl_st', {}), phi=arm.get('leaf_phi'), shut=arm.get('shut'))
         Wm_ = GR.wheel_matrix(cfg)
         dw_ = float(np.abs(Wm_ @ (u_rl - up_b)).max()) / float(cfg.wheel_radius); la_ = 0.95 * float(cfg.wheel_a_max) * dt
         if dw_ > la_ > 0:
