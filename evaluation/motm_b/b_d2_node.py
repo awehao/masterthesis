@@ -1238,6 +1238,8 @@ def main():
                 self.event('pick_return_goal', goal=PICK_RETURN)
                 return
             if self.pick_sel is None and self.pick_th is None:
+                if getattr(self, '_n_sel', 0) > 0 and t - self._t_sel > 60.0:   # 再算之後 60 秒都沒有新的圓柱觀測 ⇒ 照原本的停法結束，不乾等到整趟時限
+                    self.event('pick_unreachable', why='retry_no_obs', n=self._n_sel); self.abort('pick_unreachable'); return
                 est = self._cyl_fuse(t) if t - getattr(self, '_t_sel', -9.0) >= 1.0 else None
                 if est is not None:
                     Tm_ = _T3(self.T_mo_now) @ np.r_[est, 1.0]
