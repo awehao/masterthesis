@@ -27,6 +27,9 @@ NPH, PHYS, DT, D_STEPS = P.NPH, P.PHYS, P.DT, P.D_STEPS
 _T3, _log_R, _exp_R = P._T3, P._log_R, P._exp_R
 PHI_GOAL = math.radians(float(os.environ.get('DC_PHI_GOAL_DEG', '2.0')))
 PHI_TOL = math.radians(float(os.environ.get('DC_PHI_TOL_DEG', '1.0')))
+REGRASP = float(os.environ.get('DC_REGRASP', '0'))                   # 12/30（預設 0＝關）：關門夾門把沒夾牢 ⇒ 張開、再伸深這麼多公尺、再夾一次（最多 1 次；第 1360、1375 趟手指只搭到把手邊緣）
+RG_TO_S = 1.2                                                        # 開著再夾一次時，第一次等這麼久沒夾牢就重夾（原本等滿 PK.EVID_TO_S 才停）
+TEST_MISS = os.environ.get('DC_TEST_MISS', '0') == '1'               # 只給測試用：第一次故意當成沒夾牢
 DEEP = float(os.environ.get('DC_DEEP', '0'))                         # 12/30（預設 0＝關）：夾門把多伸這麼多公尺，里程差幾毫米時手指才不會只搭到把手邊緣（第 1360 趟）
 LEAF_VTOL = float(os.environ.get('DC_LEAF_VTOL', '0'))                 # 12/28 快速模擬 f6_NM_B2t（0＝關）：關門時門扇被追蹤器偏一點地認成移動障礙（只出現 2 拍），避障把底盤推離弧線、閉鏈偏差 8.2 mm 而中止 ⇒ 門扇附近、速度跟門扇那一點相差在此以內（m/s）的也當成門扇；站著或走動的行人不符合，照樣避
 CL_R_TOL = float(os.environ.get('DC_CL_R_TOL', '0.008'))             # 共轉停止軌跡閉鏈半徑容差（m）
@@ -201,11 +204,21 @@ class DoorCloseCtrl(PK.TablePickCtrl):
                 self._stop('door_close_unfold_not_reached')
             return
         if self.phase == 'CONFIRM':
-            self.n_ev = self.n_ev + 1 if self._held_bar() else 0
+            if getattr(self, '_rg_t', None) is not None:                  # 再夾一次：等手指張開（≥7.5 mm 或 0.8 s）⇒ 目標沿工具軸再深 ⇒ 回閉爪
+                fm_ = self.finger_meas
+                if (fm_ is not None and float(np.min(fm_)) >= 0.0075) or self.t - self._rg_t > 0.8:
+                    self.T_grasp = self.T_grasp.copy(); self.T_grasp[:3, 3] = self.T_grasp[:3, 3] + REGRASP * self.T_grasp[:3, 2]
+                    self._rg_t, self.n_ev = None, 0
+                    self._goto('CLOSE', retry=1, dz_mm=round(REGRASP * 1e3, 1))
+                return
+            self.n_ev = self.n_ev + 1 if self._held_bar() and not (TEST_MISS and not getattr(self, '_rg_n', 0)) else 0
             if self.n_ev * DT >= PK.EVID_S - 1e-9:
                 self.door_bind = True                                 # 執行端 FixedJoint 夾爪↔門扇（理想抓持，同去程）
                 self.b_anchor = np.asarray(q[:3], float).copy()
                 self._goto('BIND', finger=[round(float(x), 5) for x in self.finger_meas], force=[round(float(x), 3) for x in self.finger_force])
+            elif el > (RG_TO_S if REGRASP > 0.0 else PK.EVID_TO_S) and REGRASP > 0.0 and not getattr(self, '_rg_n', 0):
+                self._rg_n, self._rg_t, self.finger_cmd, self.n_ev = 1, self.t, P.FINGER_OPEN, 0
+                self._ev('pick_door_regrasp', finger=None if self.finger_meas is None else [round(float(x), 5) for x in self.finger_meas], force=None if self.finger_force is None else [round(float(x), 3) for x in self.finger_force])
             elif el > PK.EVID_TO_S:
                 self._stop('door_close_grasp_evidence_timeout', finger=None if self.finger_meas is None else [round(float(x), 5) for x in self.finger_meas])
             return
