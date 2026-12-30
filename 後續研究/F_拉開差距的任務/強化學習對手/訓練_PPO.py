@@ -7,9 +7,9 @@ torch.set_num_threads(int(os.environ.get('OMP_NUM_THREADS', '1')))
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H)
 from 環境 import Env
 out, seed, mins = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
-C = dict(B=4096, T=32, ep=4, mb=4, lr=3e-4, gam=0.98, lam=0.95, clip=0.2, ent=0.0, std0=-1.2, kl=0.012, hid=256, ev=60, evB=1024, rs=0.1, mode='abs', dev='cuda', obst=1)
+C = dict(B=4096, T=32, ep=4, mb=4, lr=3e-4, gam=0.98, lam=0.95, clip=0.2, ent=0.0, std0=-1.2, kl=0.012, hid=256, ev=60, evB=1024, rs=0.1, mode='abs', dev='cuda', obst=1, dr=0, w_near=0.6, w_sm=0.0, w_fine=0.0)
 C.update({k: type(C[k])(float(v)) if not isinstance(C[k], str) else v for k, v in (a.split('=') for a in sys.argv[4:])})
-os.makedirs(out, exist_ok=True); torch.manual_seed(seed); np.random.seed(seed); dev = C['dev']; mk = lambda B, s: Env(H + '/軌跡.npz', H + '/鏈.npz', int(B), dev, s, mode=C['mode'], obs=bool(C['obst']))
+os.makedirs(out, exist_ok=True); torch.manual_seed(seed); np.random.seed(seed); dev = C['dev']; mk = lambda B, s: Env(H + '/軌跡.npz', H + '/鏈.npz', int(B), dev, s, mode=C['mode'], obs=bool(C['obst']), dr=C['dr'], w_near=C['w_near'], w_sm=C['w_sm'], w_fine=C['w_fine'])
 env, ev = mk(C['B'], seed), mk(C['evB'], 999); no, na = env.nobs, 3
 def mlp(i, o): h = int(C['hid']); return nn.Sequential(nn.Linear(i, h), nn.LayerNorm(h), nn.ReLU(), nn.Linear(h, h), nn.LayerNorm(h), nn.ReLU(), nn.Linear(h, h), nn.ReLU(), nn.Linear(h, o))
 pi, V = mlp(no, 2 * na).to(dev), mlp(no, 1).to(dev); ls = nn.Parameter(torch.full((na,), float(C['std0']), device=dev))
@@ -27,14 +27,15 @@ def folded():
 @torch.no_grad()
 def exam(f):
     ev.g.manual_seed(999); B = ev.B; ev.reset(torch.ones(B, dtype=torch.bool, device=dev)); live = torch.ones(B, dtype=torch.bool, device=dev); dead, hit = torch.zeros_like(live), torch.zeros_like(live)
-    o = ev.obs(); ret = torch.zeros(B, device=dev); fin, fb = torch.full((B,), 9., device=dev), torch.full((B,), 9., device=dev); s = n = j = 0.
+    o = ev.obs(); ret = torch.zeros(B, device=dev); fin, fb = torch.full((B,), 9., device=dev), torch.full((B,), 9., device=dev); s = n = j = 0.; bj = torch.zeros(3, device=dev); near = [0., 0.]
     for _ in range(int(ev.n.max())):
-        r, d, e, I = ev.step(f(o)); o = ev.obs(); ret += r * live; s += float((I['ep'] * live).sum()); j += float((I['ja'].pow(2).mean(-1) * live).sum()); n += float(live.sum())
+        r, d, e, I = ev.step(f(o)); o = ev.obs(); ret += r * live; s += float((I['ep'] * live).sum()); j += float((I['ja'].pow(2).mean(-1) * live).sum()); n += float(live.sum()); bj += (I['du'].pow(2) * live[:, None]).sum(0)
+        w5 = live & (ev.n[ev.c] - ev.S['k'] <= 15); near[0] += float((w5 & (I['ep'] < .004)).sum()); near[1] += float(w5.sum())   # 段落最後 0.75 s：手差 4 mm 內的比例
         dead |= d & live; hit |= I['hit'] & live; m = e & live; fin[m] = I['ep'][m]; fb[m] = I['db'][m]; live &= ~(d | e)
         if not live.any(): break
     good = ~dead & (fin < .01) & (fb < .05); by = {}
     for k in dict.fromkeys(ev.name): q = torch.tensor(ev.name == k, device=dev)[ev.c]; by[k] = [int(q.sum()), round(float((q & good).sum() / q.sum()), 3), round(float((q & hit).sum() / q.sum()), 3)]
-    return dict(ret=float(ret.mean()), ok=float(good.float().mean()), hit=float(hit.float().mean()), dead=float(dead.float().mean()), ep_mm=1e3 * s / n, end_mm=1e3 * float(fin[~dead].median()), base_cm=1e2 * float(fb[~dead].median()), ja2=j / n, by=by)
+    return dict(ret=float(ret.mean()), ok=float(good.float().mean()), hit=float(hit.float().mean()), dead=float(dead.float().mean()), ep_mm=1e3 * s / n, end_mm=1e3 * float(fin[~dead].median()), base_cm=1e2 * float(fb[~dead].median()), ja2=j / n, fine=near[0] / max(near[1], 1), du=[round(float(v), 4) for v in (bj / n).sqrt()], by=by)
 
 
 log = open(out + '/log.jsonl', 'a'); json.dump(C, open(out + '/設定.json', 'w')); T0 = time.time(); nxt = 0; best = -1e9; it = 0; B, T = int(C['B']), int(C['T']); lr = C['lr']; o = env.obs()

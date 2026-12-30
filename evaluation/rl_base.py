@@ -7,7 +7,7 @@ import numpy as np
 import gmpc_wb_ramp as GR
 
 AHEAD, BAHEAD, NRAY, RMAX = (1, 5, 10, 20), (10, 20), 24, 2.0
-_P = None
+_P = _LOG = None
 
 
 def _wrap(a): return math.atan2(math.sin(a), math.cos(a))
@@ -55,7 +55,12 @@ def act(K, tcp, q9, va, xi_prev, T_seq, X_ref, obstacles, lo, hi, dt, st):
     global _P
     if _P is None: _P = Policy(os.environ['RL_BASE'])
     ub = 0.4 * np.asarray(st.get('ub', xi_prev), float) + 0.6 * np.asarray(xi_prev, float); st['ub'] = ub
-    r = rays(q9, obstacles); a = _P(observe(K, tcp, q9, va, ub, T_seq, X_ref, r, st.get('ray', r))); st['ray'] = r
+    r = rays(q9, obstacles); ob = observe(K, tcp, q9, va, ub, T_seq, X_ref, r, st.get('ray', r)); a = _P(ob); st['ray'] = r
+    if os.environ.get('RL_LOG'):                            # 診斷：每次呼叫的輸入與出招存下來（預設關）
+        global _LOG
+        if _LOG is None: _LOG = open(os.environ['RL_LOG'], 'ab', buffering=0)
+        import pickle, time
+        _LOG.write(pickle.dumps(dict(w=time.time(), sid=id(st), q=np.array(q9), va=np.array(va), xp=np.array(xi_prev), ub=ub, T=np.asarray(T_seq)[:, :3], X=np.array(X_ref), o=[(float(o['x']), float(o['y']), float(o.get('radius', 0.0))) for o in (obstacles or [])], ob=ob, a=a, lo=np.array(lo), hi=np.array(hi)), protocol=4))
     if _P.mode == 'nav': u = np.clip(nav_v(q9, X_ref[0], X_ref[1], dt) + a * _P.dA, _P.lo, _P.hi)
     else: u = np.where(a >= 0, a * _P.hi, -a * _P.lo)
     return np.minimum(np.maximum(u, lo), hi)

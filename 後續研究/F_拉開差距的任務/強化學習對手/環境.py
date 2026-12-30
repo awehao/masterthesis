@@ -56,19 +56,21 @@ def rotlog(R):                                               # 轉動差 → 轉
 
 
 class Env:
-    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6):
+    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6, dr=0, w_sm=0.0, w_fine=0.0, law=1):
+        # 12/30：dr＝1 ⇒ 看到的位置有誤差、底盤和手臂的反應快慢與延遲每段隨機（接上主程式後會抖，原因是訓練時一切完美）；w_sm＝罰底盤命令跳動；w_fine＝獎勵手差 4 mm 內
+        self.dr, self.w_sm, self.w_fine = int(dr), w_sm, w_fine
         z = np.load(clips); self.dev, self.B, self.use_obs, self.mode, self.w_near = dev, B, obs, mode, w_near
         t = lambda a, d=torch.float32: torch.tensor(a, dtype=d, device=dev)
         self.Q, self.T = t(z['Q']), t(z['T']); keep = np.ones(len(z['n']), bool)
         if runs is not None: keep &= np.isin(z['run'], runs)
         if names is not None: keep &= np.isin(z['name'], names)
-        self.n, self.off = t(z['n'][keep], torch.long), t(z['off'][keep], torch.long); self.name = z['name'][keep]
+        self.n, self.off = t(z['n'][keep], torch.long), t(z['off'][keep], torch.long); self.name = z['name'][keep]; self.ct = t(self.name == '開門', torch.bool); self.law = law      # law＝1 ⇒ 手臂跟主程式一樣：開門時跟軌跡，其他段直接朝 0.2 秒後的位置伺服（移動中操作的架構）
         # 段落抽樣：每種段落機率一樣（長度、數量不同也不偏）
         w = np.array([1.0 / (self.name == a).sum() for a in self.name]); self.w = t(w / w.sum())
         self.ch = Chain(chain, dev); self.g = torch.Generator(device=dev); self.g.manual_seed(seed)
         self.lo, self.hi = t(U_LO), t(U_HI); self.am, self.dA = t(A_MAX) * DT, t((0.20, 0.20, 0.5)); self.W = t([[0, 1, L_W], [-1, 0, L_W], [0, -1, L_W], [1, 0, L_W]])
         self.qlo, self.qhi = QLO.to(dev), QHI.to(dev); self.ang = torch.arange(NRAY, device=dev) * (2 * math.pi / NRAY)
-        self.S = {k: torch.zeros(B, *s, device=dev) for k, s in dict(q=(9,), ub=(3,), ub_p=(3,), va=(6,), va_p=(6,), o=(NOBS, 5), k=()).items()}
+        self.S = {k: torch.zeros(B, *s, device=dev) for k, s in dict(q=(9,), ub=(3,), ub_p=(3,), va=(6,), va_p=(6,), o=(NOBS, 5), k=(), nz=(3,), u1=(3,), kb=(), ta=()).items()}; self.S['dl'] = torch.zeros(B, dtype=torch.bool, device=dev); self.nzs = t((0.002, 0.002, 0.002))
         self.c = torch.zeros(B, dtype=torch.long, device=dev); self.reset(torch.ones(B, dtype=torch.bool, device=dev))
         self.nobs = self.obs().shape[1]; self.nact = 3
 
@@ -81,7 +83,8 @@ class Env:
         i = self.off[self.c[m]]; q = self.Q[i].clone()
         q[:, :2] += (self.u(n, 2) - .5) * 0.16; q[:, 2] += (self.u(n) - .5) * 0.3; q[:, 3:] += (self.u(n, 6) - .5) * 0.1      # 起點隨機偏移
         S = self.S; S['q'][m] = q; S['k'][m] = 0
-        for k in ('ub', 'ub_p', 'va', 'va_p'): S[k][m] = 0
+        for k in ('ub', 'ub_p', 'va', 'va_p', 'u1'): S[k][m] = 0
+        if self.dr: S['nz'][m] = torch.randn(n, 3, device=self.dev, generator=self.g); S['dl'][m] = self.u(n) < 0.5; S['kb'][m] = 0.45 + 0.3 * self.u(n); S['ta'][m] = 0.08 + 0.05 * self.u(n)
         # 障礙（圓：x, y, 半徑, vx, vy）：離起點和站位都留得過去；一半會動
         e = self.Q[i + self.n[self.c[m]] - 1][:, :2]; a = self.Q[i][:, :2]; r = 0.12 + 0.2 * self.u(n, NOBS)
         ph, d = 2 * math.pi * self.u(n, NOBS), R_BODY + 0.08 + r + 1.3 * self.u(n, NOBS); mid = a + (e - a) * self.u(n, 1)
@@ -101,7 +104,10 @@ class Env:
         t = torch.where((h > 0) & (b > 0), b - torch.sqrt(h.clamp(min=0)), torch.full_like(b, RMAX)); return t.min(-1).values.clamp(0, RMAX) / RMAX
 
     def obs(self):
-        S = self.S; q = S['q']; Re, pe, _ = self.ch.fk(q); c, s = torch.cos(q[:, 2]), torch.sin(q[:, 2]); z, o1 = torch.zeros_like(c), torch.ones_like(c)
+        S = self.S; q = S['q']
+        if self.dr:                                                                             # 看到的位置：慢慢飄的誤差（約 2 mm、0.1 度）＋每拍小雜訊
+            z_ = lambda *k: torch.randn(*k, device=self.dev, generator=self.g); S['nz'] = 0.95 * S['nz'] + 0.31 * z_(self.B, 3); q = q.clone(); q[:, :3] += (S['nz'] + 0.4 * z_(self.B, 3)) * self.nzs; q[:, 3:] += 0.001 * z_(self.B, 6)
+        Re, pe, _ = self.ch.fk(q); c, s = torch.cos(q[:, 2]), torch.sin(q[:, 2]); z, o1 = torch.zeros_like(c), torch.ones_like(c)
         Rb = torch.stack([torch.stack([c, -s, z], -1), torch.stack([s, c, z], -1), torch.stack([z, z, o1], -1)], -2); Rt = Rb.transpose(1, 2)
         pb = torch.cat([q[:, :2], z[:, None]], -1); L = [torch.einsum('bij,bj->bi', Rt, pe - pb), (Rt @ Re)[:, :, :2].reshape(self.B, -1)]
         for k in AHEAD:
@@ -125,14 +131,18 @@ class Env:
         else: u = torch.where(act >= 0, act * self.hi, -act * self.lo)                                               # 策略直接給底盤速度（N²M² 的做法）
         u = S['ub'] + (u - S['ub']).clamp(-self.am, self.am)
         w = (u @ self.W.T).abs().max(-1).values / R_W; u = u * (W_MAX / w.clamp(min=W_MAX))[:, None]
-        ub = 0.4 * S['ub'] + 0.6 * u                                                           # 執行端的命令斜坡
+        if self.dr: u, S['u1'] = torch.where(S['dl'][:, None], S['u1'], u), u                   # 一半的段落晚一拍才生效
+        kb = S['kb'][:, None] if self.dr else 0.6; TAU_ = S['ta'][:, None] if self.dr else TAU
+        ub = (1 - kb) * S['ub'] + kb * u                                                           # 執行端的命令斜坡
         c, s = torch.cos(q[:, 2]), torch.sin(q[:, 2]); vb = torch.stack([c * ub[:, 0] - s * ub[:, 1], s * ub[:, 0] + c * ub[:, 1], ub[:, 2]], -1)
         Re, pe, J = self.ch.fk(q); T0, _ = self.ref(0); T1, _ = self.ref(1)
         e = torch.cat([T1[:, :, 3] - pe, rotlog(T1[:, :, :3] @ Re.transpose(1, 2))], -1)
         ff = torch.cat([T1[:, :, 3] - T0[:, :, 3], rotlog(T1[:, :, :3] @ T0[:, :, :3].transpose(1, 2))], -1) / DT
-        nu = ff + 4.0 * (e - ff * DT) - torch.einsum('bij,bj->bi', J[:, :, :3], vb)             # 增益跟 Holistic 那組一樣
+        nu = ff + 4.0 * (e - ff * DT)                                                          # 增益跟 Holistic 那組一樣
+        if self.law: T4, _ = self.ref(4); nu = torch.where(self.ct[self.c][:, None], nu, 4.0 * torch.cat([T4[:, :, 3] - pe, rotlog(T4[:, :, :3] @ Re.transpose(1, 2))], -1))
+        nu = nu - torch.einsum('bij,bj->bi', J[:, :, :3], vb)
         Ja = J[:, :, 3:]; A = Ja @ Ja.transpose(1, 2) + 1e-4 * torch.eye(6, device=self.dev); qd = torch.einsum('bji,bj->bi', Ja, torch.linalg.solve(A, nu))
-        cmd = (qd + TAU * (qd - S['va']) / DT).clamp(-V_ARM, V_ARM); va = S['va'] + (1 - math.exp(-DT / TAU)) * (cmd - S['va'])
+        cmd = (qd + TAU * (qd - S['va']) / DT).clamp(-V_ARM, V_ARM); va = S['va'] + (1 - (torch.exp(-DT / TAU_) if self.dr else math.exp(-DT / TAU))) * (cmd - S['va'])
         qn = torch.cat([q[:, :3] + vb * DT, q[:, 3:] + va * DT], -1); lim = torch.maximum(self.qlo + .05 - qn[:, 3:], qn[:, 3:] - self.qhi + .05).max(-1).values
         qn[:, 3:] = torch.maximum(torch.minimum(qn[:, 3:], self.qhi), self.qlo)
         S['o'][..., :2] += S['o'][..., 3:] * DT
@@ -144,6 +154,8 @@ class Env:
         r = 0.3 * torch.exp(-(ep / 0.02) ** 2) + 0.2 * torch.exp(-(ep / 0.1) ** 2) + 0.2 * torch.exp(-(er / 0.1) ** 2) \
             - 2.0 * (jb / self.am).pow(2).mean(-1) * 0.05 - 0.5 * ja.pow(2).mean(-1) - 0.5 * lim.clamp(min=0) - self.w_near * ((0.30 - d).clamp(min=0) / 0.30) ** 2 \
             - 0.10 * db.clamp(max=1) / 0.1 - 0.10 * dy.clamp(max=1)
+        if self.w_sm: r = r - self.w_sm * ((ub - ub_o) / self.am).pow(2).mean(-1)
+        if self.w_fine: r = r + self.w_fine * torch.exp(-(ep / 0.004) ** 2)
         lost = ep > 0.5; r = r - 10.0 * hit - 10.0 * lost + end * 5.0 * (torch.exp(-(ep / 0.01) ** 2) + torch.exp(-(db / 0.05) ** 2))
         dead = hit | lost
-        return r, dead, end & ~dead, dict(ep=ep, er=er, hit=hit, lost=lost, db=db, ja=ja, jb=jb, d=d)
+        return r, dead, end & ~dead, dict(ep=ep, er=er, hit=hit, lost=lost, db=db, du=ub - ub_o, ja=ja, jb=jb, d=d)
