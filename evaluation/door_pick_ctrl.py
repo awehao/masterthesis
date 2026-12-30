@@ -91,6 +91,9 @@ JB_D1 = float(os.environ.get('PICK_JB_D1', '0.30'))                    # 關節�
 FLOW_CLOSE_K = float(os.environ.get('PICK_FLOW_CLOSE_K', '0.6'))       # 照導航夾取：閉爪／確認段底盤限速倍率
 CLOSE_VHOLD = int(os.environ.get('PICK_CLOSE_VHOLD', '0'))            # 12/26 晚（預設關）：夾圓柱從合爪到確認夾住，車速上限固定在合爪那一刻的車速（只准維持或變慢；2＝開）。Isaac 第 666、638 趟：車在站位停住等手，一合爪就 0→0.08 m/s 開走，手臂跟不上（18 mm），圓柱從指尖滑掉
 CLOSE_VMIN = float(os.environ.get('PICK_CLOSE_VMIN', '0.004'))        # 上面那條的車速下限（m/s；0 會讓參考時間縮放除不動）
+PASS_SLOW = [float(x_) for x_ in os.environ.get('PICK_PASS_SLOW', '').split(',') if x_]   # 12/30 'S0,S1'（m；空＝關）：車已開過抓取站位、還沒夾住 ⇒ 過 S0 開始放慢、到 S1 幾乎停住等手。Isaac 1311／1320：手到位後誤差一直略超過門檻、晚 1 s 才合爪，車已開過 14 cm（夾到的 121 趟最多 8 cm），手臂伸到底、邊合邊被拖離 1 cm
+TEST_HOLD = float(os.environ.get('PICK_TEST_HOLD', '0') or 0)             # 只給測試用（s；0＝關）：手到位後故意晚這麼久才准合爪，重現 1311／1320
+RET_LEAF_PAD = float(os.environ.get('RET_LEAF_PAD', '0') or 0)         # 12/30（m；0＝關）：回程繞打開的門扇時，把門扇最近點與外緣加進避障（邊距＝0.30＋此值）。Isaac 1325：導航障礙的邊距 0.38，停止核對要 0.40 ⇒ 貼著外緣切過去時避障不擋、核對停車（同 _furn_obs 的成因）
 LINE_V_CYL = float(os.environ.get('PICK_LINE_V_CYL', '0.06'))          # 照導航夾圓柱：抓取線速度（m/s；抽屜把手維持 0.06）                    # 展開段關節峰速目標（rad/s）                     # 展開段關節姿態引導權重
 FLOW_VRAMP = os.environ.get('PICK_FLOW_VRAMP', '1') == '1'             # 照導航夾取進場限速依距離平順下降（原：進 r_turn 一步從 0.27 跳到 v_cap）；抓完放盒起步加速度斜坡
 FLOW_V_HI = float(os.environ.get('PICK_FLOW_V_HI', '0.26'))           # 進場限速上端（＝導航名目）
@@ -238,6 +241,20 @@ FURN_CBF_PAD = float(os.environ.get('FURN_CBF_PAD', '0.12')) if os.environ.get('
 
 FURN_CBF_PAD_FAR = float(os.environ.get('FURN_CBF_PAD_FAR', '0.16'))  # 離抓取站位 >FURN_NEAR_GOAL 時（Isaac 44：底盤命令斜坡 0.4/0.6 使實際送出速度落後 CBF 一拍，繞角 0.12 m/s 穿邊界約 2 cm；0.42 與核對界 0.40 只差 2 cm）
 FURN_NEAR_GOAL = 0.30
+
+
+def _leaf_obs(qp, phi, r_near=0.8):
+    """門扇（停止核對用的同一個模型）離底盤最近的點與外緣中點，當靜態 CBF 障礙。門沒打開（<45°）不加。"""
+    if phi is None or float(phi) < math.radians(45.0):
+        return []
+    _, lf = P.W._static(); Rp = np.asarray(P.W.Rz4(-float(phi)), float)[:3, :3]; c = Rp @ np.asarray(lf[1], float); hs = np.asarray(lf[3], float)
+    pl = Rp.T @ (np.array([float(qp[0]), float(qp[1]), c[2]]) - c); i = int(np.argmax(hs[:2])); far = 1.0 if float(np.asarray(lf[1], float)[i]) >= 0 else -1.0
+    tip = np.zeros(3); tip[i] = far * hs[i]; out = []
+    for v in (np.clip(pl, -hs, hs), tip):
+        w = c + Rp @ v
+        if float(np.hypot(w[0] - qp[0], w[1] - qp[1])) < r_near and not any(math.hypot(o['x'] - w[0], o['y'] - w[1]) < 0.05 for o in out):
+            out.append(dict(x=float(w[0]), y=float(w[1]), radius=0.0, vx=0.0, vy=0.0, margin=0.30 + RET_LEAF_PAD, static=True))
+    return out
 
 
 def _furn_obs(qp, r_near=0.8, pad=None):
@@ -790,6 +807,8 @@ class TablePickCtrl(P.DoorPassCtrl):
             path_ok = self.motm is not None and self.motm.get('path') and self.m_s0 is not None and v_tcp <= 0.02   # 依導航路徑：TCP 已到位且相對目標（世界固定）幾乎不動 ⇒ 即閉爪，不等名目時刻（Howard 11/20 時機由狀態決定）
             gate_ok = gated_ and self._t_arr is not None and getattr(self, '_t_line0', None) is not None and self.t - self._t_line0 >= self._tls() and v_tcp <= 0.02   # 狀態閘門：抓取線走完、TCP 到位幾乎不動 ⇒ 即閉爪
             early_ok = EARLY and self.motm is None and not self.flow and not gated_ and el >= self.T_app - T_SETTLE + 0.1 and ep <= 0.003 and v_tcp <= EARLY_V   # 12/25 到位就閉爪（比原門檻嚴：3 mm）
+            if TEST_HOLD > 0.0 and type(self) is TablePickCtrl and getattr(self, '_t_line0', None) is not None and self.t - self._t_line0 < self._tls() + TEST_HOLD:
+                ep_ok = False
             if (el >= self.T_app or path_ok or gate_ok or early_ok) and ep_ok and er <= 3.0:
                 self.b_anchor = np.asarray(q[:3], float).copy()
                 self.finger_cmd = P.FINGER_OPEN
@@ -916,6 +935,12 @@ class TablePickCtrl(P.DoorPassCtrl):
             rt_, ri_ = float(self.flow.get('r_turn', 1.0)), float(self.flow.get('r_in', 0.35))
             x_ = min(max((df_ - ri_) / max(rt_ - ri_, 1e-3), 0.0), 1.0)
             vc_ = vc_ + (max(FLOW_V_HI, vc_) - vc_) * x_ * x_ * (3.0 - 2.0 * x_)
+        if PASS_SLOW and type(self) is TablePickCtrl and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM'):   # 開過站位還沒夾住 ⇒ 放慢等手
+            self._pd_min = min(getattr(self, '_pd_min', 9.0), df_)
+            if self._pd_min < 0.10 and df_ > self._pd_min + 0.01 and df_ > PASS_SLOW[0]:
+                x_ = min(max((PASS_SLOW[1] - df_) / (PASS_SLOW[1] - PASS_SLOW[0]), 0.0), 1.0); vc_ = max(vc_ * x_, CLOSE_VMIN)
+                if not getattr(self, '_pd_ev', False):
+                    self._pd_ev = True; self._ev('pick_pass_slow', past_mm=round(df_ * 1e3, 1), phase=self.phase)
         if CLOSE_VHOLD and self.phase in ('CLOSE', 'CONFIRM'):        # 合爪期間不加速：上限＝合爪那一刻的命令車速
             v_ = float(math.hypot(float(self.u_prev[0]), float(self.u_prev[1])))
             if self.phase == 'CLOSE' and getattr(self, '_vh_t0', None) != self.t_ph0:
@@ -989,6 +1014,8 @@ class TablePickCtrl(P.DoorPassCtrl):
         if src == 'base_goal' and self.phase == 'APPROACH' and getattr(self, '_hj', None) is not None:   # 12/25 DR_JBLEND：導航到點後同一條減速剖面走到站位（原：到點當拍參考由 ~0.18 突降到 BG_V 0.06）
             X, xi = self._hj_window(qp)
         Xg_ = list(X) if (PULL_RAW and REF_LAG > 0.0 and X is not None) else None   # 推離家具之前的路線（只給拉近站位算方向用）
+        if RET_LEAF_PAD > 0.0 and self.phase == 'RETURN':
+            obs = list(obs) + _leaf_obs(qp, self.phi_now)
         if FURN_CBF_PAD is not None and type(self) is TablePickCtrl:
             bg_ = getattr(self, '_bg', None)
             far_ = self.motm is None and (bg_ is None or float(np.hypot(qp[0] - bg_[0], qp[1] - bg_[1])) > FURN_NEAR_GOAL)

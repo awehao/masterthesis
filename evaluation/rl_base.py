@@ -16,7 +16,7 @@ def _wrap(a): return math.atan2(math.sin(a), math.cos(a))
 class Policy:
     def __init__(self, path):
         z = np.load(path); self.mode = str(z['mode']); self.W = [z['W%d' % i] for i in range(4)]; self.b = [z['b%d' % i] for i in range(4)]; self.g = [z['g%d' % i] for i in range(2)]; self.h = [z['h%d' % i] for i in range(2)]
-        self.dA, self.lo, self.hi = z['dA'], z['lo'], z['hi']
+        self.dA, self.lo, self.hi = z['dA'], z['lo'], z['hi']; self.v2 = int(z['ver']) >= 2 if 'ver' in z.files else False     # 第二版：障礙點放大到 0.17 m 再看、不看距離變化量（主程式給的是每拍會換的稀疏點，看變化量會抖）
 
     def __call__(self, o):                                  # 平均值出招（考試時不加隨機）
         x = np.asarray(o, float)
@@ -31,10 +31,10 @@ def nav_v(q, X0, X1, dt):                                    # 底盤直接追�
     d = np.r_[X1[:2] - X0[:2], _wrap(X1[2] - X0[2])]; er = np.r_[X0[:2] - q[:2], _wrap(X0[2] - q[2])]; v = d / dt + 1.5 * er; c, s = math.cos(q[2]), math.sin(q[2]); return np.array([c * v[0] + s * v[1], -s * v[0] + c * v[1], v[2]])
 
 
-def rays(q, obs):
+def rays(q, obs, see=0.0):
     a = q[2] + np.arange(NRAY) * (2 * math.pi / NRAY); d = np.c_[np.cos(a), np.sin(a)]
     if not obs: return np.ones(NRAY)
-    O = np.array([[float(o['x']) - q[0], float(o['y']) - q[1], float(o.get('radius', 0.0))] for o in obs]); b = d @ O[:, :2].T; h = O[:, 2] ** 2 - ((O[:, :2] ** 2).sum(1) - b ** 2)
+    O = np.array([[float(o['x']) - q[0], float(o['y']) - q[1], max(float(o.get('radius', 0.0)), see)] for o in obs]); b = d @ O[:, :2].T; h = O[:, 2] ** 2 - ((O[:, :2] ** 2).sum(1) - b ** 2)
     t = np.where((h > 0) & (b > 0), b - np.sqrt(np.maximum(h, 0)), RMAX); return np.clip(t.min(1), 0, RMAX) / RMAX
 
 
@@ -55,7 +55,7 @@ def act(K, tcp, q9, va, xi_prev, T_seq, X_ref, obstacles, lo, hi, dt, st):
     global _P
     if _P is None: _P = Policy(os.environ['RL_BASE'])
     ub = 0.4 * np.asarray(st.get('ub', xi_prev), float) + 0.6 * np.asarray(xi_prev, float); st['ub'] = ub
-    r = rays(q9, obstacles); ob = observe(K, tcp, q9, va, ub, T_seq, X_ref, r, st.get('ray', r)); a = _P(ob); st['ray'] = r
+    r = rays(q9, obstacles, 0.17 if _P.v2 else 0.0); ob = observe(K, tcp, q9, va, ub, T_seq, X_ref, r, r if _P.v2 else st.get('ray', r)); a = _P(ob); st['ray'] = r
     if os.environ.get('RL_LOG'):                            # 診斷：每次呼叫的輸入與出招存下來（預設關）
         global _LOG
         if _LOG is None: _LOG = open(os.environ['RL_LOG'], 'ab', buffering=0)

@@ -18,6 +18,7 @@ AHEAD = (1, 5, 10, 20)                                       # 看夾爪軌跡�
 BAHEAD = (10, 20)                                            # 看底盤參考的第幾步
 NRAY, RMAX, R_BODY = 24, 2.0, 0.33                           # 一圈距離、最遠、車身半徑
 NOBS = 6
+NWALL, WPT, R_SEE, HOLD = 2, 8, 0.17, 16                   # 12/30 第二版（v2）：牆＝一排相隔 0.3 m 的小點（主程式給的就是這樣）；看的時候每個點放大到 0.17 m；走完再停穩 16 拍
 QLO = torch.tensor([-6.2, -2.60, -0.061, -6.2, -2.16, -6.2]); QHI = torch.tensor([6.2, 2.60, 5.2, 6.2, 2.16, 6.2])
 
 
@@ -56,7 +57,8 @@ def rotlog(R):                                               # 轉動差 → 轉
 
 
 class Env:
-    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6, dr=0, w_sm=0.0, w_fine=0.0, law=1):
+    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6, dr=0, w_sm=0.0, w_fine=0.0, law=1, v2=0):
+        self.v2 = int(v2); self.NO = NOBS + (NWALL * WPT if v2 else 0)
         # 12/30：dr＝1 ⇒ 看到的位置有誤差、底盤和手臂的反應快慢與延遲每段隨機（接上主程式後會抖，原因是訓練時一切完美）；w_sm＝罰底盤命令跳動；w_fine＝獎勵手差 4 mm 內
         self.dr, self.w_sm, self.w_fine = int(dr), w_sm, w_fine
         z = np.load(clips); self.dev, self.B, self.use_obs, self.mode, self.w_near = dev, B, obs, mode, w_near
@@ -70,7 +72,7 @@ class Env:
         self.ch = Chain(chain, dev); self.g = torch.Generator(device=dev); self.g.manual_seed(seed)
         self.lo, self.hi = t(U_LO), t(U_HI); self.am, self.dA = t(A_MAX) * DT, t((0.20, 0.20, 0.5)); self.W = t([[0, 1, L_W], [-1, 0, L_W], [0, -1, L_W], [1, 0, L_W]])
         self.qlo, self.qhi = QLO.to(dev), QHI.to(dev); self.ang = torch.arange(NRAY, device=dev) * (2 * math.pi / NRAY)
-        self.S = {k: torch.zeros(B, *s, device=dev) for k, s in dict(q=(9,), ub=(3,), ub_p=(3,), va=(6,), va_p=(6,), o=(NOBS, 5), k=(), nz=(3,), u1=(3,), kb=(), ta=()).items()}; self.S['dl'] = torch.zeros(B, dtype=torch.bool, device=dev); self.nzs = t((0.002, 0.002, 0.002))
+        self.S = {k: torch.zeros(B, *s, device=dev) for k, s in dict(q=(9,), ub=(3,), ub_p=(3,), va=(6,), va_p=(6,), o=(self.NO, 5), k=(), nz=(3,), u1=(3,), kb=(), ta=()).items()}; self.S['dl'] = torch.zeros(B, dtype=torch.bool, device=dev); self.nzs = t((0.002, 0.002, 0.002))
         self.c = torch.zeros(B, dtype=torch.long, device=dev); self.reset(torch.ones(B, dtype=torch.bool, device=dev))
         self.nobs = self.obs().shape[1]; self.nact = 3
 
@@ -92,14 +94,24 @@ class Env:
         far = lambda p: (xy - p[:, None]).norm(dim=-1) - r - R_BODY
         ok = (far(a) > 0.06) & (far(e) > 0.06) & (self.u(n, NOBS) < 0.5); mv = self.u(n, NOBS) < 0.4; sp, h = 0.6 * self.u(n, NOBS), 2 * math.pi * self.u(n, NOBS)
         v = torch.stack([torch.cos(h), torch.sin(h)], -1) * (sp * mv)[..., None]
-        o = torch.cat([xy, r[..., None], v], -1); o[~ok] = torch.tensor([1e3, 1e3, .1, 0, 0], device=self.dev); S['o'][m] = o
+        o = torch.cat([xy, r[..., None], v], -1); o[~ok] = torch.tensor([1e3, 1e3, .1, 0, 0], device=self.dev); 
+        if self.v2:                                                                              # 牆：離參考的底盤路線都 0.42 m 以上的點才留
+            A = 2 * math.pi * self.u(n, NWALL); nv = torch.stack([torch.cos(A), torch.sin(A)], -1); tv = torch.stack([-nv[..., 1], nv[..., 0]], -1); s_ = (torch.arange(WPT, device=self.dev) - (WPT - 1) / 2) * 0.3
+            fr = torch.linspace(0, 1, 9, device=self.dev); pth = torch.stack([self.Q[i + (f * (self.n[self.c[m]] - 1)).long()][:, :2] for f in fr], 1)      # n,9,2
+            dw = 0.45 + 0.9 * self.u(n, NWALL); wp = mid[:, None, None] + nv[:, :, None] * dw[..., None, None] + tv[:, :, None] * (s_[None, None, :, None] + 0.15 * (self.u(n, NWALL)[..., None, None] - .5)); wp = wp.reshape(n, -1, 2)
+            okw = (torch.cdist(wp, pth).min(-1).values > 0.42) & ((wp - q[:, None, :2]).norm(dim=-1) > 0.42) & (self.u(n, NWALL) < 0.7).repeat_interleave(WPT, 1)
+            w_ = torch.cat([wp, torch.full((n, NWALL * WPT, 1), 0.05, device=self.dev), torch.zeros(n, NWALL * WPT, 2, device=self.dev)], -1); w_[~okw] = torch.tensor([1e3, 1e3, .1, 0, 0], device=self.dev); o = torch.cat([o, w_], 1)
+        S['o'][m] = o
         if not self.use_obs: S['o'][m] = torch.tensor([1e3, 1e3, .1, 0, 0], device=self.dev)
 
     def ref(self, k):
         i = self.off[self.c] + torch.minimum((self.S['k'].long() + k), self.n[self.c] - 1); return self.T[i], self.Q[i]
 
     def rays(self):
-        q, o = self.S['q'], self.S['o']; a = q[:, 2:3] + self.ang; d = torch.stack([torch.cos(a), torch.sin(a)], -1)                      # B,R,2
+        q, o = self.S['q'], self.S['o']
+        if self.v2:                                                                              # 看到的：點放大、每拍有一成的點沒被挑到
+            o = o.clone(); o[..., 2] = torch.where(o[..., 2] < R_SEE, torch.full_like(o[..., 2], R_SEE), o[..., 2] + 0.08); o[torch.rand(o.shape[:2], device=self.dev, generator=self.g) < 0.1] = torch.tensor([1e3, 1e3, .1, 0, 0], device=self.dev)
+        a = q[:, 2:3] + self.ang; d = torch.stack([torch.cos(a), torch.sin(a)], -1)                      # B,R,2
         c = o[..., :2] - q[:, None, :2]; b = torch.einsum('brk,bok->bro', d, c); cc = (c ** 2).sum(-1)[:, None]; h = o[:, None, :, 2] ** 2 - (cc - b ** 2)
         t = torch.where((h > 0) & (b > 0), b - torch.sqrt(h.clamp(min=0)), torch.full_like(b, RMAX)); return t.min(-1).values.clamp(0, RMAX) / RMAX
 
@@ -117,7 +129,7 @@ class Env:
         self._ray2 = getattr(self, '_ray', None); self._ray = self.rays(); r0 = self._ray if self._ray2 is None else self._ray2
         r0 = torch.where(S['k'][:, None] == 0, self._ray, r0)                                   # 剛重設的沒有上一圈
         left = (self.n[self.c] - 1 - S['k'].long()).clamp(0, 20)[:, None] / 20.0                # 段落還剩幾拍（1 s 內看得到，跟控制器拿到的參考一樣長）
-        return torch.cat(L + [left, q[:, 3:] / 3, S['va'], S['ub'] * 3, self._ray, (self._ray - r0) * 10], -1)
+        return torch.cat(L + [left, q[:, 3:] / 3, S['va'], S['ub'] * 3, self._ray, (self._ray - r0) * (0 if self.v2 else 10)], -1)
 
     def nav(self):
         """底盤直接追參考的速度（本體座標）：不學時的對照，也是 mode='nav' 的底。"""
@@ -150,12 +162,13 @@ class Env:
         S['q'], S['ub_p'], S['ub'], S['va_p'], S['va'] = qn, ub_o, ub, va_o, va; S['k'] += 1
         Re, pe, _ = self.ch.fk(qn); T, Qr = self.ref(0); ep = (T[:, :, 3] - pe).norm(dim=-1); er = rotlog(T[:, :, :3] @ Re.transpose(1, 2)).norm(dim=-1)
         d = ((S['o'][..., :2] - qn[:, None, :2]).norm(dim=-1) - S['o'][..., 2]).min(-1).values - R_BODY; hit = d < 0
-        db = (Qr[:, :2] - qn[:, :2]).norm(dim=-1); dy = wrap(Qr[:, 2] - qn[:, 2]).abs(); end = S['k'] >= self.n[self.c] - 1
+        db = (Qr[:, :2] - qn[:, :2]).norm(dim=-1); dy = wrap(Qr[:, 2] - qn[:, 2]).abs(); still = S['k'] >= self.n[self.c] - 1; end = S['k'] >= self.n[self.c] - 1 + (HOLD if self.v2 else 0)
         r = 0.3 * torch.exp(-(ep / 0.02) ** 2) + 0.2 * torch.exp(-(ep / 0.1) ** 2) + 0.2 * torch.exp(-(er / 0.1) ** 2) \
             - 2.0 * (jb / self.am).pow(2).mean(-1) * 0.05 - 0.5 * ja.pow(2).mean(-1) - 0.5 * lim.clamp(min=0) - self.w_near * ((0.30 - d).clamp(min=0) / 0.30) ** 2 \
             - 0.10 * db.clamp(max=1) / 0.1 - 0.10 * dy.clamp(max=1)
         if self.w_sm: r = r - self.w_sm * ((ub - ub_o) / self.am).pow(2).mean(-1)
         if self.w_fine: r = r + self.w_fine * torch.exp(-(ep / 0.004) ** 2)
+        if self.v2: r = r - still * 1.0 * (ub / self.hi).pow(2).sum(-1).clamp(max=1)                # 到定位了就要停穩（後面要閉爪）
         lost = ep > 0.5; r = r - 10.0 * hit - 10.0 * lost + end * 5.0 * (torch.exp(-(ep / 0.01) ** 2) + torch.exp(-(db / 0.05) ** 2))
         dead = hit | lost
         return r, dead, end & ~dead, dict(ep=ep, er=er, hit=hit, lost=lost, db=db, du=ub - ub_o, ja=ja, jb=jb, d=d)
