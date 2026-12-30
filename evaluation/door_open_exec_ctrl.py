@@ -1067,6 +1067,7 @@ class DoorOpenExec:
         if self.g2.get('deadline_ms') is not None and getattr(self, '_w_tick', None) is not None:   # 整個 QP 流程共用時間預算（整拍期限扣候選核對與通訊保留；Codex 第九趟）
             arm['t_deadline'] = self._w_tick + (float(self.g2['deadline_ms']) - QP_RESERVE_MS) / 1e3
         try:
+            arm['leaf_phi'] = float(phi_meas)                          # 只有強化學習對手會讀（門扇角度）
             r = self.mpc.solve(X_now=from_xytheta(*qp[:3]), X_ref_win=np.array(X), xi_ref_win=np.array(xi), xi_prev=self.u_prev[:3], arm=arm, obstacles=obs_)
         except GR.QPTimeBudget as e_:
             self._qp_tb = dict(t=round(self.t, 3), why=str(e_)[:120], elapsed_ms=round((time.perf_counter() - self._w_tick) * 1e3, 1))

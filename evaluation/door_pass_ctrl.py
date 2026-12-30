@@ -794,6 +794,7 @@ class DoorPassCtrl:
         w0 = time.perf_counter()
         try:
             park_cap_apply(mpc, self._park_cap())
+            arm['leaf_phi'] = getattr(self, 'phi_now', None)          # 只有強化學習對手會讀（門扇角度）
             r = mpc.solve(X_now=XO.from_xytheta(*qp[:3]), X_ref_win=np.array(X), xi_ref_win=np.array(xi), xi_prev=self.u_prev[:3], arm=arm, obstacles=obs)
         finally:
             mpc.cfg.u_min, mpc.cfg.u_max = u_min_saved, u_max_saved
