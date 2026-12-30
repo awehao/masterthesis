@@ -71,4 +71,5 @@ def act(K, tcp, q9, va, xi_prev, T_seq, X_ref, obstacles, lo, hi, dt, st):
         _LOG.write(pickle.dumps(dict(w=time.time(), sid=id(st), q=np.array(q9), va=np.array(va), xp=np.array(xi_prev), ub=ub, T=np.asarray(T_seq)[:, :3], X=np.array(X_ref), o=[(float(o['x']), float(o['y']), float(o.get('radius', 0.0))) for o in (obstacles or [])], ob=ob, a=a, lo=np.array(lo), hi=np.array(hi)), protocol=4))
     if _P.mode == 'nav': u = np.clip(nav_v(q9, X_ref[0], X_ref[1], dt) + a * _P.dA, _P.lo, _P.hi)
     else: u = np.where(a >= 0, a * _P.hi, -a * _P.lo)
+    if _P.v2 and ob[39] == 0.0: u = np.zeros(3)             # 手的目標已經不動（等夾爪合上）⇒ 底盤減速停住、手臂自己抓準；還在慢慢轉的話，接著的開門計算一開始就無解
     return np.minimum(np.maximum(u, lo), hi)
