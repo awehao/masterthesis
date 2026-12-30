@@ -124,7 +124,7 @@ def leaf_cast(p, yaw, phi, rr):
 XBIAS = np.array([float(x) for x in os.environ['STUB_ARM_XBIAS'].split(',')]) if os.environ.get('STUB_ARM_XBIAS') else None   # rad／軸
 XBIAS_T0, XBIAS_RAMP = float(os.environ.get('STUB_ARM_XBIAS_T0', '14.0')), float(os.environ.get('STUB_ARM_XBIAS_RAMP', '4.0'))
 
-CYL_DEEP = max(float(os.environ.get('PICK_CYL_DEPTH', '0') or 0) - 0.004, 0.0)   # 比原本（指尖過圓柱軸 4 mm）多伸的量
+CYL_DEEP = max(float(os.environ.get('PICK_CYL_DEPTH', '0') or 0) - 0.004, float(os.environ.get('STUB_CYL_DEEP', '0.003')))   # 12/30 下限 3 mm：Isaac 夾到的 121 趟有 19 趟手伸過圓柱中心 7–8.6 mm，原規則只准 7 mm、會把那些判成沒夾到   # 比原本（指尖過圓柱軸 4 mm）多伸的量
 LEAF_Z = os.environ.get('STUB_LEAF_Z', '0') == '1'                     # 門扇看不看得到用多個高度判（1＝接近 Isaac 的偵測；0＝原行為）
 LEAF_NEAR = float(os.environ.get('STUB_LEAF_NEAR', '0.4'))             # 多近以內就看不到門扇（m；0.4＝原行為；手腕相機的最近深度約 0.28 m，原廠模擬的偵測用 0.05 m 以上的點 ⇒ 0.4 太嚴，lg_B3 停在門扇前 0.3 m 被當成看不到）
 LEAF_FAR = float(os.environ.get('STUB_LEAF_FAR', '3.0'))                # 測試用：多遠以內才看得到門扇（m；3.0＝原行為）

@@ -58,7 +58,7 @@ def rotlog(R):                                               # 轉動差 → 轉
 
 class Env:
     def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6, dr=0, w_sm=0.0, w_fine=0.0, law=1, v2=0, w_db=0.1):
-        self.v2 = int(v2); self.w_db = w_db; self.NO = NOBS + (NWALL * WPT if v2 else 0)
+        self.v2 = int(v2); self.drop = 0.1; self.w_db = w_db; self.NO = NOBS + (NWALL * WPT if v2 else 0)
         # 12/30：dr＝1 ⇒ 看到的位置有誤差、底盤和手臂的反應快慢與延遲每段隨機（接上主程式後會抖，原因是訓練時一切完美）；w_sm＝罰底盤命令跳動；w_fine＝獎勵手差 4 mm 內
         self.dr, self.w_sm, self.w_fine = int(dr), w_sm, w_fine
         z = np.load(clips); self.dev, self.B, self.use_obs, self.mode, self.w_near = dev, B, obs, mode, w_near
@@ -110,10 +110,13 @@ class Env:
     def rays(self):
         q, o = self.S['q'], self.S['o']
         if self.v2:                                                                              # 看到的：點放大、每拍有一成的點沒被挑到
-            o = o.clone(); o[..., 2] = torch.where(o[..., 2] < R_SEE, torch.full_like(o[..., 2], R_SEE), o[..., 2] + 0.08); o[torch.rand(o.shape[:2], device=self.dev, generator=self.g) < 0.1] = torch.tensor([1e3, 1e3, .1, 0, 0], device=self.dev)
+            o = o.clone(); o[..., 2] = torch.where(o[..., 2] < R_SEE, torch.full_like(o[..., 2], R_SEE), o[..., 2] + 0.08); o[torch.rand(o.shape[:2], device=self.dev, generator=self.g) < self.drop] = torch.tensor([1e3, 1e3, .1, 0, 0], device=self.dev)
         a = q[:, 2:3] + self.ang; d = torch.stack([torch.cos(a), torch.sin(a)], -1)                      # B,R,2
         c = o[..., :2] - q[:, None, :2]; b = torch.einsum('brk,bok->bro', d, c); cc = (c ** 2).sum(-1)[:, None]; h = o[:, None, :, 2] ** 2 - (cc - b ** 2)
-        t = torch.where((h > 0) & (b > 0), b - torch.sqrt(h.clamp(min=0)), torch.full_like(b, RMAX)); return t.min(-1).values.clamp(0, RMAX) / RMAX
+        t = torch.where((h > 0) & (b > 0), b - torch.sqrt(h.clamp(min=0)), torch.full_like(b, RMAX))
+        if self.v2:                                                                              # 每道看到的那個障礙物，沿這道方向的速度（往我這邊來＝負）；主程式的追蹤器本來就有給速度
+            i = t.argmin(-1); v = o[..., 3:].gather(1, i[..., None].expand(-1, -1, 2)); vr = (v * d).sum(-1); vr = vr + 0.05 * torch.randn(vr.shape, device=self.dev, generator=self.g) * self.dr * (vr != 0); self._vr = torch.where(t.min(-1).values < RMAX, vr, torch.zeros_like(vr)).clamp(-1, 1)
+        return t.min(-1).values.clamp(0, RMAX) / RMAX
 
     def obs(self):
         S = self.S; q = S['q']
@@ -129,7 +132,7 @@ class Env:
         self._ray2 = getattr(self, '_ray', None); self._ray = self.rays(); r0 = self._ray if self._ray2 is None else self._ray2
         r0 = torch.where(S['k'][:, None] == 0, self._ray, r0)                                   # 剛重設的沒有上一圈
         left = (self.n[self.c] - 1 - S['k'].long()).clamp(0, 20)[:, None] / 20.0                # 段落還剩幾拍（1 s 內看得到，跟控制器拿到的參考一樣長）
-        return torch.cat(L + [left, q[:, 3:] / 3, S['va'], S['ub'] * 3, self._ray, (self._ray - r0) * (0 if self.v2 else 10)], -1)
+        return torch.cat(L + [left, q[:, 3:] / 3, S['va'], S['ub'] * 3, self._ray, self._vr if self.v2 else (self._ray - r0) * 10], -1)
 
     def nav(self):
         """底盤直接追參考的速度（本體座標）：不學時的對照，也是 mode='nav' 的底。"""

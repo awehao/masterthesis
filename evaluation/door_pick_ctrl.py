@@ -935,7 +935,7 @@ class TablePickCtrl(P.DoorPassCtrl):
             rt_, ri_ = float(self.flow.get('r_turn', 1.0)), float(self.flow.get('r_in', 0.35))
             x_ = min(max((df_ - ri_) / max(rt_ - ri_, 1e-3), 0.0), 1.0)
             vc_ = vc_ + (max(FLOW_V_HI, vc_) - vc_) * x_ * x_ * (3.0 - 2.0 * x_)
-        if PASS_SLOW and type(self) is TablePickCtrl and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM'):   # 開過站位還沒夾住 ⇒ 放慢等手
+        if PASS_SLOW and type(self) is TablePickCtrl and self.phase == 'APPROACH':   # 開過站位還沒開始合爪 ⇒ 放慢等手（合爪途中不管：那時煞車會讓手往前衝、反而夾不到；已放慢的由 CLOSE_VHOLD 維持）
             self._pd_min = min(getattr(self, '_pd_min', 9.0), df_)
             if self._pd_min < 0.10 and df_ > self._pd_min + 0.01 and df_ > PASS_SLOW[0]:
                 x_ = min(max((PASS_SLOW[1] - df_) / (PASS_SLOW[1] - PASS_SLOW[0]), 0.0), 1.0); vc_ = max(vc_ * x_, CLOSE_VMIN)
