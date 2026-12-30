@@ -19,6 +19,7 @@ BAHEAD = (10, 20)                                            # 看底盤參考�
 NRAY, RMAX, R_BODY = 24, 2.0, 0.33                           # 一圈距離、最遠、車身半徑
 NOBS = 6
 NWALL, WPT, R_SEE, HOLD = 2, 8, 0.17, 16                   # 12/30 第二版（v2）：牆＝一排相隔 0.3 m 的小點（主程式給的就是這樣）；看的時候每個點放大到 0.17 m；走完再停穩 16 拍
+LEAF_D, LEAF_A0 = 0.40, math.atan2(0.037, 0.80)             # 車中心離門扇至少這麼遠（停止核對的門檻）；手抓的位置比門板多 3.7 cm
 QLO = torch.tensor([-6.2, -2.60, -0.061, -6.2, -2.16, -6.2]); QHI = torch.tensor([6.2, 2.60, 5.2, 6.2, 2.16, 6.2])
 
 
@@ -57,7 +58,8 @@ def rotlog(R):                                               # 轉動差 → 轉
 
 
 class Env:
-    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6, dr=0, w_sm=0.0, w_fine=0.0, law=1, v2=0, w_db=0.1):
+    def __init__(self, clips, chain, B, dev='cuda', seed=0, runs=None, obs=True, names=None, mode='abs', w_near=0.6, dr=0, w_sm=0.0, w_fine=0.0, law=1, v2=0, w_db=0.1, leaf=0):
+        self.leaf = int(leaf)                                                                    # 12/30：1 ⇒ 門扇放進來（看得到、碰到算撞）
         self.v2 = int(v2); self.drop = 0.1; self.w_db = w_db; self.NO = NOBS + (NWALL * WPT if v2 else 0)
         # 12/30：dr＝1 ⇒ 看到的位置有誤差、底盤和手臂的反應快慢與延遲每段隨機（接上主程式後會抖，原因是訓練時一切完美）；w_sm＝罰底盤命令跳動；w_fine＝獎勵手差 4 mm 內
         self.dr, self.w_sm, self.w_fine = int(dr), w_sm, w_fine
@@ -67,6 +69,7 @@ class Env:
         if runs is not None: keep &= np.isin(z['run'], runs)
         if names is not None: keep &= np.isin(z['name'], names)
         self.n, self.off = t(z['n'][keep], torch.long), t(z['off'][keep], torch.long); self.name = z['name'][keep]; self.ct = t(self.name == '開門', torch.bool); self.law = law      # law＝1 ⇒ 手臂跟主程式一樣：開門時跟軌跡，其他段直接朝 0.2 秒後的位置伺服（移動中操作的架構）
+        self.lk = t(np.select([self.name == '抓門把', np.isin(self.name, ('開門', '關門')), self.name == '回程抓門把'], [1, 2, 3], 0), torch.long)   # 門扇角度：1 關著、2 跟著手、3 開著不動
         # 段落抽樣：每種段落機率一樣（長度、數量不同也不偏）
         w = np.array([1.0 / (self.name == a).sum() for a in self.name]); self.w = t(w / w.sum())
         self.ch = Chain(chain, dev); self.g = torch.Generator(device=dev); self.g.manual_seed(seed)
@@ -86,6 +89,8 @@ class Env:
         q[:, :2] += (self.u(n, 2) - .5) * 0.16; q[:, 2] += (self.u(n) - .5) * 0.3; q[:, 3:] += (self.u(n, 6) - .5) * 0.1      # 起點隨機偏移
         S = self.S; S['q'][m] = q; S['k'][m] = 0
         for k in ('ub', 'ub_p', 'va', 'va_p', 'u1'): S[k][m] = 0
+        if self.leaf:                                                                            # 門扇旁邊起步的段落，隨機偏移後太貼門扇的改回原起點
+            d_ = self.leaf_d()[m] < LEAF_D + 0.005; q[d_] = self.Q[i][d_]; S['q'][m] = q
         if self.dr: S['nz'][m] = torch.randn(n, 3, device=self.dev, generator=self.g); S['dl'][m] = self.u(n) < 0.5; S['kb'][m] = 0.45 + 0.3 * self.u(n); S['ta'][m] = 0.08 + 0.05 * self.u(n)
         # 障礙（圓：x, y, 半徑, vx, vy）：離起點和站位都留得過去；一半會動
         e = self.Q[i + self.n[self.c[m]] - 1][:, :2]; a = self.Q[i][:, :2]; r = 0.12 + 0.2 * self.u(n, NOBS)
@@ -107,10 +112,20 @@ class Env:
     def ref(self, k):
         i = self.off[self.c] + torch.minimum((self.S['k'].long() + k), self.n[self.c] - 1); return self.T[i], self.Q[i]
 
+    def leaf_phi(self):
+        k = self.lk[self.c]; T = torch.where((k == 3)[:, None, None], self.T[self.off[self.c] + self.n[self.c] - 1], self.ref(0)[0]); return torch.where(k >= 2, torch.atan2(-T[:, 1, 3], T[:, 0, 3]) - LEAF_A0, torch.zeros_like(T[:, 0, 3])), k > 0
+
+    def leaf_d(self):
+        """車中心到門扇最近的距離（門軸在原點、長 0.95 m、厚 4 cm，跟停止核對的模型一樣）；沒有門的段落回 9。"""
+        ph, on = self.leaf_phi(); q = self.S['q']; c, s = torch.cos(ph), torch.sin(ph); x, y = c * q[:, 0] - s * q[:, 1], s * q[:, 0] + c * q[:, 1]
+        d = torch.hypot(x - x.clamp(0, 0.95), y - y.clamp(0, 0.04)); return torch.where(on, d, torch.full_like(d, 9.0))
+
     def rays(self):
         q, o = self.S['q'], self.S['o']
         if self.v2:                                                                              # 看到的：點放大、每拍有一成的點沒被挑到
             o = o.clone(); o[..., 2] = torch.where(o[..., 2] < R_SEE, torch.full_like(o[..., 2], R_SEE), o[..., 2] + 0.08); o[torch.rand(o.shape[:2], device=self.dev, generator=self.g) < self.drop] = torch.tensor([1e3, 1e3, .1, 0, 0], device=self.dev)
+        if self.leaf:                                                                            # 門扇：沿長度排 12 個點
+            ph, on = self.leaf_phi(); x = torch.linspace(0, 0.95, 12, device=self.dev); p = torch.stack([torch.cos(ph)[:, None] * x, -torch.sin(ph)[:, None] * x], -1); p = torch.where(on[:, None, None], p, torch.full_like(p, 1e3)); o = torch.cat([o, torch.cat([p, torch.full_like(p[..., :1], R_SEE), torch.zeros_like(p)], -1)], 1)
         a = q[:, 2:3] + self.ang; d = torch.stack([torch.cos(a), torch.sin(a)], -1)                      # B,R,2
         c = o[..., :2] - q[:, None, :2]; b = torch.einsum('brk,bok->bro', d, c); cc = (c ** 2).sum(-1)[:, None]; h = o[:, None, :, 2] ** 2 - (cc - b ** 2)
         t = torch.where((h > 0) & (b > 0), b - torch.sqrt(h.clamp(min=0)), torch.full_like(b, RMAX))
@@ -165,10 +180,12 @@ class Env:
         S['q'], S['ub_p'], S['ub'], S['va_p'], S['va'] = qn, ub_o, ub, va_o, va; S['k'] += 1
         Re, pe, _ = self.ch.fk(qn); T, Qr = self.ref(0); ep = (T[:, :, 3] - pe).norm(dim=-1); er = rotlog(T[:, :, :3] @ Re.transpose(1, 2)).norm(dim=-1)
         d = ((S['o'][..., :2] - qn[:, None, :2]).norm(dim=-1) - S['o'][..., 2]).min(-1).values - R_BODY; hit = d < 0
+        if self.leaf: dl = self.leaf_d() - LEAF_D; hit = hit | (dl < 0)
         db = (Qr[:, :2] - qn[:, :2]).norm(dim=-1); dy = wrap(Qr[:, 2] - qn[:, 2]).abs(); still = S['k'] >= self.n[self.c] - 1; end = S['k'] >= self.n[self.c] - 1 + (HOLD if self.v2 else 0)
         r = 0.3 * torch.exp(-(ep / 0.02) ** 2) + 0.2 * torch.exp(-(ep / 0.1) ** 2) + 0.2 * torch.exp(-(er / 0.1) ** 2) \
             - 2.0 * (jb / self.am).pow(2).mean(-1) * 0.05 - 0.5 * ja.pow(2).mean(-1) - 0.5 * lim.clamp(min=0) - self.w_near * ((0.30 - d).clamp(min=0) / 0.30) ** 2 \
             - self.w_db * db.clamp(max=1) / 0.1 - 0.10 * dy.clamp(max=1)
+        if self.leaf: r = r - 0.5 * ((0.02 - dl) / 0.02).clamp(0, 1) ** 2
         if self.w_sm: r = r - self.w_sm * ((ub - ub_o) / self.am).pow(2).mean(-1)
         if self.w_fine: r = r + self.w_fine * torch.exp(-(ep / 0.004) ** 2)
         if self.v2: r = r - still * 1.0 * (ub / self.hi).pow(2).sum(-1).clamp(max=1)                # 到定位了就要停穩（後面要閉爪）
