@@ -88,6 +88,7 @@ SPCOMP = os.environ.get('HOL_SPCOMP', '0') == '1'           # 變體：低階關
 SPLIT = os.environ.get('HOL_SPLIT', '0') == '1'             # 對照「底盤、手臂各自控制」：底盤照導航解，手臂自己伺服（檔頭第 17 條；預設關）
 MOTM = os.environ.get('HOL_MOTM', '0') == '1'               # MotM 架構（Burgess-Limerick 2023，建立在 Holistic 上）：非接觸段末端伺服到視窗末參考（靜止抓取位姿）、不加前饋（檔頭第 13 條）
 MOTM_LA = int(os.environ.get('HOL_MOTM_LA', '4'))           # MotM 伺服目標在參考視窗的步數（預設 4＝0.2 s）
+RL_BASE = os.environ.get('RL_BASE', '')                       # 12/30 強化學習對手：底盤速度由訓練好的策略決定、手臂沿用本檔的反解（rl_base.py；預設空＝關）
 RHO_I, RHO_S, XI_D = 0.9, 0.1, 1.0                         # 關節速度阻尼：影響距離、最小距離（rad）、增益（原作範例 pi=0.9, ps=0.1, gain=1）
 E_MIN = float(os.environ.get('HOL_E_MIN', '0.01'))        # 離目標距離下限（m；避免 1/e 發散）
 E_ARR = float(os.environ.get('HOL_E_ARR', '0.10'))        # 到達距離（原作 p_servo 到達門檻 0.1）：e ≤ E_ARR 時零空間線性項為 0
@@ -280,6 +281,19 @@ def holistic_solve(mpc, orig, X_now, X_ref_win, xi_ref_win, xi_prev, obstacles, 
         ub_b = np.minimum(np.asarray(cfg.u_max, float), up_b + da_b)
         bad = lb_b > ub_b
         lb_b[bad] = ub_b[bad] = np.clip(up_b[bad], np.asarray(cfg.u_min, float)[bad], np.asarray(cfg.u_max, float)[bad])
+    if RL_BASE and not rel:                                          # 強化學習對手：底盤由策略給，套同一組速度／加速度框與輪級限制
+        import rl_base as _RL
+        Xr_ = np.array([[X_[0, 2], X_[1, 2], _yaw(X_)] for X_ in np.asarray(X_ref_win, float)])
+        v_ = hst.get('v')
+        u_rl = _RL.act(Kk, tcp, qf, np.asarray(arm['u_arm_prev'] if v_ is None else v_, float), up_b, T_seq, Xr_, obstacles, lb_b, ub_b, dt, mpc.__dict__.setdefault('_rl_st', {}))
+        Wm_ = GR.wheel_matrix(cfg)
+        dw_ = float(np.abs(Wm_ @ (u_rl - up_b)).max()) / float(cfg.wheel_radius); la_ = 0.95 * float(cfg.wheel_a_max) * dt
+        if dw_ > la_ > 0:
+            u_rl = up_b + (u_rl - up_b) * (la_ / dw_)
+        wm_ = float(np.abs(GR.wheel_speeds(u_rl, cfg)).max())
+        if wm_ > float(cfg.wheel_w_max) > 0:
+            u_rl = u_rl * (float(cfg.wheel_w_max) / wm_)
+        lb_b = ub_b = u_rl
     # 手臂框：速度框 ∩ 加速度框 ∩ 設定點限位 ∩ 關節速度阻尼（實測角）
     va, da = float(arm['v_arm']), float(arm['a_arm']) * dt
     up_a = np.asarray(arm['u_arm_prev'], float)
