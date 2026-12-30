@@ -27,6 +27,7 @@ NPH, PHYS, DT, D_STEPS = P.NPH, P.PHYS, P.DT, P.D_STEPS
 _T3, _log_R, _exp_R = P._T3, P._log_R, P._exp_R
 PHI_GOAL = math.radians(float(os.environ.get('DC_PHI_GOAL_DEG', '2.0')))
 PHI_TOL = math.radians(float(os.environ.get('DC_PHI_TOL_DEG', '1.0')))
+DEEP = float(os.environ.get('DC_DEEP', '0'))                         # 12/30（預設 0＝關）：夾門把多伸這麼多公尺，里程差幾毫米時手指才不會只搭到把手邊緣（第 1360 趟）
 LEAF_VTOL = float(os.environ.get('DC_LEAF_VTOL', '0'))                 # 12/28 快速模擬 f6_NM_B2t（0＝關）：關門時門扇被追蹤器偏一點地認成移動障礙（只出現 2 拍），避障把底盤推離弧線、閉鏈偏差 8.2 mm 而中止 ⇒ 門扇附近、速度跟門扇那一點相差在此以內（m/s）的也當成門扇；站著或走動的行人不符合，照樣避
 CL_R_TOL = float(os.environ.get('DC_CL_R_TOL', '0.008'))             # 共轉停止軌跡閉鏈半徑容差（m）
 T_SWING_MIN = float(os.environ.get('DC_T_SWING_MIN', '3.0'))          # 共轉時長下限（s）；實際時長在綁定瞬間依輪速／輪加速度上限算（Howard 11/20：不寫死 14 s）
@@ -64,6 +65,8 @@ class DoorCloseCtrl(PK.TablePickCtrl):
         app = dict(app, base_goal=[float(x) for x in b_c], T_grasp=(W.handle_pose(src.T_WH0, phi_c) @ np.asarray(src.T_HE, float)).tolist())
         if ANCHOR:                                                    # LASER_ANCHOR：位置在第一次抓住門把時校正過了 ⇒ 直接照門把的已知位置（轉到現在的門角）去抓
             app['T_grasp'] = np.asarray(app['T_grasp'], float); app['T_grasp'][:2, 3] = ANCHOR_HAND(phi_c); app['T_grasp'] = app['T_grasp'].tolist()
+        if DEEP != 0.0:
+            Td_ = np.asarray(app['T_grasp'], float).copy(); Td_[:3, 3] += DEEP * Td_[:3, 2]; app['T_grasp'] = Td_.tolist()
         super().__init__(src, t0, app)
         self.motm = None
         self.door_geom = app.get('door')                               # 門幾何（里程）：綁定共轉段放進 app_prof ⇒ door_filter 排除門扇點（s97d）
