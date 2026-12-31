@@ -137,6 +137,7 @@ def flow_pull(X, b0, din=None, dout=None, lmax=None, wmul=1.0, s_prev=None, Xt=N
     return out, mx_, s0_
 EXIT_A, EXIT_AW = float(os.environ.get('PICK_EXIT_A', '0.25')), float(os.environ.get('PICK_EXIT_AW', '0.6'))   # 放盒起步：線速度／角速度上限隨時間增加率（m/s²、rad/s²）
 BIN_MOVE = os.environ.get('D2_BIN_MOVE', '1') == '1'                  # 放盒／收臂中底盤照導航前端（限速框 BIN_V/BIN_WZ）；0＝底盤錨定
+BIN_ARC = [float(x_) for x_ in os.environ.get('BIN_ARC', '').split(',') if x_]   # 12/31 往車尾放圓柱途中手走高一點：六軸各加 sin(πu)×這麼多（rad；頭尾不變、起步速度不變；空＝關）。原路線圓柱底從 0.535 m 一路降到 0.455 m，旁邊有 0.5 m 高的箱子就掃到（Isaac 1395、1506、1775、1798）。只用在茶几圓柱
 BIN_V, BIN_WZ = float(os.environ.get('D2_BIN_V', '0.15')), float(os.environ.get('D2_BIN_WZ', '0.5'))
 DETACH_TO_S = 3.0
 MOTM_CLOSE_LATE_S = float(os.environ.get('MOTM_CLOSE_LATE_S', '0.5'))   # 移動中夾取：名目到點後可延後閉爪的上限（底盤仍在走；超過 ⇒ motm_window_missed）
@@ -907,7 +908,10 @@ class TablePickCtrl(P.DoorPassCtrl):
 
     def _bin_q(self, t_abs):
         u = XE.minjerk(min(max((t_abs - self.t_ph0) / max(self.T_bm, 1e-6), 0.0), 1.0))[0]
-        return (1.0 - u) * self.q_b0 + u * self.bin_target
+        q_ = (1.0 - u) * self.q_b0 + u * self.bin_target
+        if len(BIN_ARC) == 6 and self.phase == 'BIN_MOVE' and type(self) is TablePickCtrl:
+            q_ = q_ + math.sin(math.pi * u) * np.asarray(BIN_ARC)
+        return q_
 
     def _advance_bin(self, q, el):
         fm = self.finger_meas
