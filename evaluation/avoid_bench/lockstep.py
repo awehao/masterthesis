@@ -420,7 +420,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
 TPMS = []
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None, gb=False):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None, gb=False, hr=0.0, wz=0.0):
     S = scenario(fam, name, sd)
     if nwk:                                                           # -nwk：把行人拿掉（放到 1 km 外不動）＝再好的規劃器最多能多省多少時間的上限（Howard 12/25「有更好的嗎」）
         S['mov'] = [(k_, a_, b_, lambda t_: (np.array([1e3, 1e3]), np.zeros(2))) for k_, a_, b_, _ in S['mov']]
@@ -432,6 +432,10 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                       wheel_limit_guard=dict(v_xy_max=vmax, assume_stopped_at_start=True))
     CBF_OFF[0] = cbf or None
     nav = {**gp, **NAVP, 'static_cbf_safe_margin': sm, 'cbf_safe_margin': cbm, **({'vx_max': vmax, 'vy_max': vmax, 'v_nominal': min(0.26, vmax)} if vmax else {})}
+    if hr:                                                            # -hr30：車頭參考每秒最多轉 0.30 rad（完整任務的 REF_WCAP）；-wz50：轉速上限 0.50（完整任務的偏航框）。12/31：不設的話路徑換邊時車會用 1.13 rad/s 原地打轉、輪速全被轉彎用掉，完整任務不會這樣
+        nav['heading_rate_max'] = hr
+    if wz:
+        nav['wz_max'] = wz
     if vy0:                                                           # -vy0：鎖住側移（vy≡0，只能前進＋轉向；車頭照路徑方向）——側移必要性的對照
         nav['vy_max'] = 1e-3
     Bus.params['gmpc_node'] = Bus.params['gmpc_controller'] = nav
@@ -804,7 +808,7 @@ def parse(m0):
         k, kw['pk'] = k.replace(m_.group(0), ''), (float(m_.group(1)), float(m_.group(2)))
     if '-nosh' in k:
         k, kw['shield'] = k.replace('-nosh', ''), False
-    for key, sc in (('rob', 100), ('inf', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
+    for key, sc in (('hr', 100), ('wz', 100), ('rob', 100), ('inf', 100), ('sm', 100), ('drop', 10), ('loc', 100), ('sha', 10), ('shz', 100)):
         m = re.search(rf'-{key}(\d+)', k)
         if m:
             k, kw[dict(shz='sh0').get(key, key)] = k.replace(m.group(0), ''), int(m.group(1)) / sc
