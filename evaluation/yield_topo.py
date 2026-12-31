@@ -40,9 +40,16 @@ V_MIN, SEE_R = _f('YT_V_MIN', '0.06'), _f('YT_SEE_R', '4.5')
 KF_TURN = _f('YT_KF_TURN', '0.03')                                    # 折返偵測：量測連續偏離預測 ⇒ 速度變異數加回這麼多（0＝關）
 NET_V, NET_CONS = _f('YT_NET_V', '0.08'), _f('YT_NET_CONS', '0.6')   # 假行人過濾：近 2 s 真的有沿估計方向移動才算（未知箱子可見面變化會像在動）
 MPPI_K, MPPI_LAM = int(_f('YT_MPPI_K', '300')), _f('YT_MPPI_LAM', '0.4')
+REV, REV_T = _f('YT_REV', '0'), _f('YT_REV_T', '1.0')                  # 12/31：行人也可能折返 ⇒ 另外加「現在折返」這個可能的代價（權重；0＝不加，原行為）、折返前停幾秒
+FUT = None                                                            # 只給離線測試台：回行人真正的未來位置（量上限用）；None＝等速外推
 M = int(round(T_H / DTP))
 TG = DTP * np.arange(M + 1)
 SIG = np.sqrt(SIG0 ** 2 + (SIGV * TG) ** 2)
+
+
+def _fut(k):
+    """行人接下來每格時間的位置（M+1, 2）：等速外推。"""
+    return k.x[:2] + np.outer(TG, k.x[2:]) if FUT is None else FUT(k)
 
 
 def configure(**kw):
@@ -236,9 +243,13 @@ class Ctx:
         self.m0 = int(np.clip(round(self.l0 / DL) + nL, 0, 2 * nL))
         E = np.repeat(c[None], M + 1, 0)
         for k in self.G:
-            C = k.x[:2] + np.outer(TG, k.x[2:])
+            C = _fut(k)
             D = np.sqrt(((self.W[None] - C[:, None, None, :]) ** 2).sum(3))
             E += _ped_cost(D, NEED0 + k.r, SIG[:, None, None])
+            if REV > 0:                                               # 他也可能現在就折返（權重 REV）：先停 REV_T 秒再往回走
+                C = k.x[:2] - np.outer(np.maximum(TG - REV_T, 0.0), k.x[2:])
+                D = np.sqrt(((self.W[None] - C[:, None, None, :]) ** 2).sum(3))
+                E += REV * _ped_cost(D, NEED0 + k.r, SIG[:, None, None])
         self.E = E
         return self
 
@@ -322,7 +333,7 @@ class Topo:
         """每位行人：走法相對於他轉過的角度（逆時針為正）；轉不到 60° ＝ 這段時間還沒經過他。"""
         g = {}
         for k in cf:
-            r = W - (k.x[:2] + np.outer(TG, k.x[2:]))
+            r = W - _fut(k)
             a = np.unwrap(np.arctan2(r[:, 1], r[:, 0]))
             if abs(a[-1] - a[0]) > math.radians(60):
                 g[k.id] = 1 if a[-1] > a[0] else -1
@@ -333,7 +344,7 @@ class Topo:
         nom = ctx.P[np.minimum(ctx.i0 + 2 * np.arange(M + 1), len(ctx.P) - 1)]
         cf = []
         for k in ctx.G:                                               # 會衝突的行人：依最接近時刻取前兩位
-            d = np.linalg.norm(nom - (k.x[:2] + np.outer(TG, k.x[2:])), axis=1)
+            d = np.linalg.norm(nom - _fut(k), axis=1)
             if d.min() < NEED0 + k.r + 0.35 or k.id in self.sig:
                 cf.append((int(np.argmin(d)), k))
         cf = [k for _, k in sorted(cf, key=lambda x: x[0])][:2]
@@ -342,7 +353,7 @@ class Topo:
             r0 = ctx.q - k.x[:2]
             u0 = r0 / max(float(np.linalg.norm(r0)), 1e-6)
             n0 = np.array([-u0[1], u0[0]])
-            R = ctx.W[None] - (k.x[:2] + np.outer(TG, k.x[2:]))[:, None, None, :]
+            R = ctx.W[None] - _fut(k)[:, None, None, :]
             band, side = np.abs(R @ u0) < 0.14, R @ n0
             blk = [np.where(band & (side * s > 0), 1e3, 0.0) for s in (1, -1)]   # 擋住這一側 ⇒ 只能從另一側過
             sigs = [{**g, k.id: -s} for g in sigs for s in (1, -1)]
@@ -479,7 +490,7 @@ class Layer:
         P, _, _ = _resample(path, q, M + 1, vn * DTP, ext)
         t1 = 99.0
         for k in self.peds.G:
-            d = np.linalg.norm(P - (k.x[:2] + np.outer(TG, k.x[2:])), axis=1)
+            d = np.linalg.norm(P - _fut(k), axis=1)
             j = np.nonzero(d < NEED0 + k.r + (0.05 if self.active else 0.0))[0]
             if len(j):
                 t1 = min(t1, float(TG[j[0]]))
