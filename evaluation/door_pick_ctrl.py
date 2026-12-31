@@ -91,6 +91,7 @@ JB_D1 = float(os.environ.get('PICK_JB_D1', '0.30'))                    # 關節�
 FLOW_CLOSE_K = float(os.environ.get('PICK_FLOW_CLOSE_K', '0.6'))       # 照導航夾取：閉爪／確認段底盤限速倍率
 CLOSE_VHOLD = int(os.environ.get('PICK_CLOSE_VHOLD', '0'))            # 12/26 晚（預設關）：夾圓柱從合爪到確認夾住，車速上限固定在合爪那一刻的車速（只准維持或變慢；2＝開）。Isaac 第 666、638 趟：車在站位停住等手，一合爪就 0→0.08 m/s 開走，手臂跟不上（18 mm），圓柱從指尖滑掉
 CLOSE_VMIN = float(os.environ.get('PICK_CLOSE_VMIN', '0.004'))        # 上面那條的車速下限（m/s；0 會讓參考時間縮放除不動）
+REF_STALL_LOG = os.environ.get('REF_STALL_LOG', '0') == '1'            # 只多寫事件、不改控制：伸手期間車停住 ⇒ 記導航參考與最近障礙物（ref_stall）
 PASS_SLOW = [float(x_) for x_ in os.environ.get('PICK_PASS_SLOW', '').split(',') if x_]   # 12/30 'S0,S1'（m；空＝關）：車已開過抓取站位、還沒夾住 ⇒ 過 S0 開始放慢、到 S1 幾乎停住等手。Isaac 1311／1320：手到位後誤差一直略超過門檻、晚 1 s 才合爪，車已開過 14 cm（夾到的 121 趟最多 8 cm），手臂伸到底、邊合邊被拖離 1 cm
 TEST_HOLD = float(os.environ.get('PICK_TEST_HOLD', '0') or 0)             # 只給測試用（s；0＝關）：手到位後故意晚這麼久才准合爪，重現 1311／1320
 RET_LEAF_PAD = float(os.environ.get('RET_LEAF_PAD', '0') or 0)         # 12/30（m；0＝關）：回程繞打開的門扇時，把門扇最近點與外緣加進避障（邊距＝0.30＋此值）。Isaac 1325：導航障礙的邊距 0.38，停止核對要 0.40 ⇒ 貼著外緣切過去時避障不擋、核對停車（同 _furn_obs 的成因）
@@ -469,6 +470,23 @@ class TablePickCtrl(P.DoorPassCtrl):
     def _tls(self):
         v_ = float(self.flow.get('v_line', LINE_V_CYL)) if (getattr(self, 'flow', None) and getattr(self, '_jqg', None) is not None) else 0.06   # 12/16 PICK_V_AUTO：監督送來的 v_line（選位最高檔／RL 速度）；沒送＝原 LINE_V_CYL   # 圓柱照導航（關節內插那條）可用較快抓取線
         return max(0.8 if v_ <= 0.06 else 0.5, self._dl() / v_)        # 抓取線時長（同 T_LINE_S 公式，依本段線長）
+
+    def _stall_log(self, qp, X, obs, src, umin0):
+        """只記錄（12/31 Isaac 1786：手伸好了、車停在離站位 34 公分處 15 秒，事後看不出導航參考為何沒往前）：伸手期間車 3 秒沒動 2 公分 ⇒ 記下參考、障礙物，每 3 秒一筆。"""
+        try:
+            p_ = np.asarray(qp, float)[:2]; k_ = self.__dict__.setdefault('_stl', dict(p=p_, t=float(self.t)))
+            if float(np.hypot(*(p_ - k_['p']))) > 0.02:
+                k_.update(p=p_, t=float(self.t)); return
+            if self.t - k_['t'] < 3.0:
+                return
+            k_['t'] = float(self.t); ni_ = getattr(self, 'nav_in', None) or {}
+            ob_ = sorted([round(float(np.hypot(o_['x'] - p_[0], o_['y'] - p_[1])) - float(o_['radius']), 2), round(float(o_['x']), 2), round(float(o_['y']), 2), round(float(o_.get('vx', 0.0)), 2), round(float(o_.get('vy', 0.0)), 2)] for o_ in (obs or []))[:4]
+            self._ev('ref_stall', at=[round(float(x_), 3) for x_ in p_], x0=[round(float(X[0][0, 2]), 3), round(float(X[0][1, 2]), 3)], xN=[round(float(X[-1][0, 2]), 3), round(float(X[-1][1, 2]), 3)], src=src,
+                     umin=None if umin0 is None or not math.isfinite(float(umin0)) else round(float(umin0), 3), obs=ob_, ni={a_: (v_ if isinstance(v_, (bool, int, str)) else round(v_, 3) if isinstance(v_, float) else '%s%d' % (type(v_).__name__, len(v_) if hasattr(v_, '__len__') else 0)) for a_, v_ in ni_.items()},
+                     reach=bool(getattr(self, '_reach_ok', False)))
+        except Exception as e_:
+            if not getattr(self, '_stl_err', False):
+                self._stl_err = True; self._ev('ref_stall_err', err=repr(e_)[:120])
 
     def _reach_gate(self, p):
         """直線通了沒：車到抓取站位的直線離家具、牆都夠遠（_line_clear）。通了一次就不再擋。關閉時恆為 True。"""
@@ -1058,6 +1076,8 @@ class TablePickCtrl(P.DoorPassCtrl):
             xi = xi_from_X(X, DT)
             if ahead_ > 0.10 and self.t - getattr(self, '_lag_ev_t', -9.0) > 1.0:
                 self._lag_ev_t = self.t; self._ev('ref_lag', phase=self.phase, ahead_m=round(ahead_, 3))
+        if REF_STALL_LOG and self.flow and self.phase == 'APPROACH' and type(self) is TablePickCtrl:
+            self._stall_log(qp, X, obs, src, umin0)
         if P.REF_VCAP and src in ('nav', 'base_goal'):                   # 參考先時間縮放到限速內（不讓兩軸速度框同時貼滿 ⇒ 斜走、左右翻）；框照舊當上限
             vr_ = self._ref_vcap(qp, X)
             X, bp_ = P.ref_bumpless(self, qp, X, DT) if (src == 'nav' and self.phase in ('RETURN', 'BIN_STOW')) else (X, False)   # 12/25 路徑重規劃左右跳動平順接上（預設關）

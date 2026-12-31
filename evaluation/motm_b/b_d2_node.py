@@ -52,6 +52,7 @@ HEAD_REV_D = float(os.environ.get('HEAD_REV_D', '1.5'))
 HEAD_DOOR_C = [float(x) for x in os.environ.get('HEAD_DOOR_C', '0.5,0.0').split(',')]   # 門口中心（map；回程看門扇）
 HEAD_LOOK = float(os.environ.get('HEAD_LOOK', '0'))                    # 12/31 正式比較 200 趟有 12 趟：繞過箱子後路徑是斜的，到茶几前車頭停在 21–37 度、圓柱在相機外，導航到點就不動 ⇒ 乾等到時限。離茶几目標這麼多公尺內、還沒開始伸手，車頭改朝茶几（邊走邊轉）；0＝關（原行為）
 HEAD_LOOK_TEST = float(os.environ.get('HEAD_LOOK_TEST', '0'))          # 測試用：離茶几目標超過這麼多公尺時看到的圓柱都當作沒看到（重現「到了才發現沒看到」）
+HEAD_LOOK_BACK = float(os.environ.get('HEAD_LOOK_BACK', '0'))          # 12/31 Isaac 1773：轉太晚，到茶几前車頭還差 18 度，圓柱在鏡頭右邊 47 度，導航到點就不動 ⇒ 又乾等。到了（0.3 m 內、2 s 沒動）還沒看到 ⇒ 先退到離茶几再遠這麼多公尺的點（車頭照 HEAD_LOOK 朝茶几，整張桌面都在鏡頭裡），再回原目標；最多退 3 次。0＝關
 HEAD_NEAR = 1.0                                                       # 離終點 ≤ 此距離時已轉完
 HEAD_DOOR_R = float(os.environ.get('HEAD_DOOR_R', '0.0'))            # 回程關門前：門口中心這麼近就不給偏航（原導航行為）；s140d：撤了仍在門扇尖端停 6.5 s ⇒ 非偏航造成，預設關
 NOPATH_RECOVER = os.environ.get('B_NOPATH_RECOVER', '1') == '1'       # 穿門後：送出目標 NOPATH_S 秒仍無新路徑 ⇒ 清全域代價圖＋丟目前途經點
@@ -1736,6 +1737,23 @@ def main():
                     self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=dict(kind='dr_push', plan=pl_)))))
                     self.event('dr_push_plan', ms=round(dr['push_box']['ms'], 1), plan={k_: pl_[k_] for k_ in ('To', 'Tp', 'side', 'back', 'dyaw', 'env', 'self', 'qd', 'b2', 'robust', 'kb') if k_ in pl_})
 
+        def _look_goal(self, t, g_):
+            """HEAD_LOOK_BACK：到茶几前還沒看到圓柱 ⇒ 退後一點再看（車頭由 _head_look 朝茶几）；看到（選到站位）就走原流程。"""
+            if HEAD_LOOK_BACK <= 0 or HEAD_LOOK <= 0 or self._CR is None or self.pick_goal is not None or self.pick_sel is not None or self.pick_app_t is not None:
+                return g_
+            Tc_ = _T3(self.T_mo_now) @ _T3(self.b_od_now[:3]); p_ = np.array([float(Tc_[0, 3]), float(Tc_[1, 3])])
+            u_ = np.array([float(self._CR.TX) - PICK_PRIOR[0], float(self._CR.TY) - PICK_PRIOR[1]]); u_ = u_ / max(float(np.linalg.norm(u_)), 1e-6)
+            k_ = self.__dict__.setdefault('_lb', dict(n=0, back=False, p=p_, t=t))
+            b_ = [PICK_PRIOR[0] - HEAD_LOOK_BACK * float(u_[0]), PICK_PRIOR[1] - HEAD_LOOK_BACK * float(u_[1]), math.atan2(float(u_[1]), float(u_[0]))]
+            at_ = b_ if k_['back'] else PICK_PRIOR
+            if float(np.hypot(*(p_ - np.asarray(at_[:2])))) > 0.30 or float(np.hypot(*(p_ - k_['p']))) > 0.03:
+                k_['p'], k_['t'] = p_, t
+            elif t - k_['t'] >= (1.0 if k_['back'] else 2.0) and (k_['back'] or k_['n'] < 3):
+                k_.update(back=not k_['back'], n=k_['n'] + (not k_['back']), p=p_, t=t)
+                self.pass_t = t
+                self.event('look_back', back=k_['back'], n=k_['n'], at=[round(float(x), 3) for x in p_], yaw=round(math.atan2(Tc_[1, 0], Tc_[0, 0]), 3))
+            return b_ if k_['back'] else g_
+
         def _via_goal(self, t, g_):
             """取物路線途經點：還有未到的途經點 ⇒ 送它（地圖座標，朝向指向下一點）；底盤到 0.35 m 內就換下一點（不停，原導航照常規劃與避障）。"""
             via = getattr(self, 'pick_via', None)
@@ -2075,7 +2093,7 @@ def main():
                 if PICK and CHAIN and getattr(self, 'chain', 'cyl') == 'cyl':   # 串接第一件：茶几圓柱（同 pick_tick；放盒後換抽屜）
                     self.pick_tick(t)
                     g_ = self._via_goal(t, self.pick_goal if self.pick_goal is not None else PICK_PRIOR)
-                    g_ = self._next_via_goal(t, g_)
+                    g_ = self._look_goal(t, self._next_via_goal(t, g_))
                 elif PICK and DRAWER:                                 # 開抽屜→取筆→返回（Howard 11/18）
                     self.drawer_tick(t)
                     god_ = self.dr.get('goal_od')
