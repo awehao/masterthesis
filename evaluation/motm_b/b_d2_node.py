@@ -74,6 +74,7 @@ SEL_RETRY = int(os.environ.get('PICK_SEL_RETRY', '0'))                # 12/30 �
 SEL_TEST = int(os.environ.get('PICK_SEL_TEST', '0'))                  # 測試用：前這麼多次一律當作算不出站位
 FLOW_FREE_DIR = os.environ.get('PICK_FLOW_FREE_DIR', '0') == '1'   # 12/16：串接時往下一站方向選不到經過線 ⇒ 不限方向重選（預設 0＝原本：直接 pick_unreachable）
 FLOW_V_CYL = float(os.environ.get('PICK_FLOW_V_CYL', '0')) or FLOW_V   # 茶几圓柱照導航夾取的抓取點限速（Howard 11/24「路過夾了就走」；抽屜把手維持 FLOW_V）                 # 抓取點附近底盤限速（m/s）
+SEL_VLOW = float(os.environ.get('PICK_SEL_VLOW', '0'))                # 12/31 Isaac 1800（802）：圓柱離桌邊 18 cm、旁邊又有箱子 ⇒ 用 PICK_FLOW_V_CYL（0.10 m/s）連選 9 次都沒有可經過的站位就放棄；車慢一點、要經過的線短一點就選得到。選不到時改用這個速度再選一次（夾的時候車速上限照比例放慢）。0＝關
 FLOW_V_RUN = float(os.environ.get('PICK_FLOW_V_RUN', '0'))            # 12/26 Howard「茶几沒有邊夾邊朝下一個目標前進」：夾圓柱時實際執行的車速上限（m/s）；選位仍用 PICK_FLOW_V_CYL ⇒ 抓取位置不變。0＝同 PICK_FLOW_V_CYL（原行為）
 FLOW_AHEAD = float(os.environ.get('PICK_FLOW_AHEAD', '0.35'))         # 途經點＝抓取點沿行進方向再往前（讓路徑穿過抓取點、不在抓取點停）
 FLOW_CARROT = os.environ.get('PICK_FLOW_CARROT', '1') == '1'         # Howard 11/25「茶几整段不平滑」：續走點在抓取點前 0.35 m、到點半徑也是 0.35 m ⇒ 底盤一到抓取點導航就換往抽屜（Isaac 124 閉爪那拍行進方向東北→西北）
@@ -1277,6 +1278,10 @@ def main():
                             box['v_auto'] = tried_
                         else:
                             box['sel'] = CR.select(c[:2], b) if (PICK_MOTM_V is None and not PICK_FLOW) else CR.select_motm(c[:2], b, PICK_MOTM_V if PICK_MOTM_V is not None else FLOW_V_CYL, goal_next=np.asarray(DR_PRIOR[:2], float) if CHAIN else None)
+                        if box['sel'] is None and SEL_VLOW > 0 and PICK_FLOW and PICK_MOTM_V is None and not V_AUTO:
+                            box['sel'] = CR.select_motm(c[:2], b, SEL_VLOW, goal_next=np.asarray(DR_PRIOR[:2], float) if CHAIN else None)
+                            if box['sel'] is not None:
+                                box['sel']['vlow'] = True
                         if box['sel'] is None and CHAIN and PICK_FLOW and FLOW_FREE_DIR:   # 12/16 圓柱放其他家具（電視櫃靠西牆）：往下一站方向沒有可經過的夾取線 ⇒ 不限經過方向再選一次（仍是移動中夾取，不退回停車）
                             box['sel'] = CR.select_motm(c[:2], b, PICK_MOTM_V if PICK_MOTM_V is not None else FLOW_V_CYL, goal_next=None)
                             if box['sel'] is not None:
@@ -1451,7 +1456,7 @@ def main():
                     self.pick_Tg_od = Tg_od.copy()
                     app = dict(T_grasp=Tg_od.tolist(), base_goal=[float(Tb_od[0, 3]), float(Tb_od[1, 3]), math.atan2(Tb_od[1, 0], Tb_od[0, 0])], T=Tapp, T_b=max(1.5, Tapp - 1.5), t_l0=max(0.5, Tapp - 2.5))
                     if PICK_FLOW and self.pick_sel.get('e') is not None and not self.pick_sel.get('convergent') and not getattr(self, '_flow_missed', False):
-                        app['flow'] = dict(b0=app['base_goal'], v_cap=FLOW_V_RUN or (float(self.pick_sel.get('v_g', FLOW_V_CYL)) if V_AUTO else FLOW_V_CYL), r_turn=1.3, r_in=0.4, q_grasp=[float(x) for x in self.pick_sel['q']] if self.pick_sel.get('q') is not None else None, **(dict(v_line=float(self.pick_sel.get('v_g', FLOW_V_CYL))) if V_AUTO else {}))   # 底盤照導航；控制器只在抓取點附近改偏航與限速；q_grasp＝選位抓取解（手臂關節內插展開終點，Howard 11/24 順暢）
+                        app['flow'] = dict(b0=app['base_goal'], v_cap=(FLOW_V_RUN or FLOW_V_CYL) * SEL_VLOW / FLOW_V_CYL if self.pick_sel.get('vlow') else FLOW_V_RUN or (float(self.pick_sel.get('v_g', FLOW_V_CYL)) if V_AUTO else FLOW_V_CYL), r_turn=1.3, r_in=0.4, q_grasp=[float(x) for x in self.pick_sel['q']] if self.pick_sel.get('q') is not None else None, **(dict(v_line=float(self.pick_sel.get('v_g', FLOW_V_CYL))) if V_AUTO else {}))   # 底盤照導航；控制器只在抓取點附近改偏航與限速；q_grasp＝選位抓取解（手臂關節內插展開終點，Howard 11/24 順暢）
                     self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=app))))
                     self.pick_app_t = t
                     self.event('pick_app_sent', dist=round(dist_, 3), T=round(Tapp, 3))
@@ -1745,6 +1750,9 @@ def main():
             u_ = np.array([float(self._CR.TX) - PICK_PRIOR[0], float(self._CR.TY) - PICK_PRIOR[1]]); u_ = u_ / max(float(np.linalg.norm(u_)), 1e-6)
             k_ = self.__dict__.setdefault('_lb', dict(n=0, back=False, p=p_, t=t))
             b_ = [PICK_PRIOR[0] - HEAD_LOOK_BACK * float(u_[0]), PICK_PRIOR[1] - HEAD_LOOK_BACK * float(u_[1]), math.atan2(float(u_[1]), float(u_[0]))]
+            if self.pick_th is not None or t - getattr(self, '_t_sel', -9.0) < 3.0:   # 看到了、正在選站位（或剛選不到、等新的觀測再選）⇒ 不換目標；3 秒內沒有新的觀測才算沒看到
+                k_['t'] = t
+                return b_ if k_['back'] else g_
             at_ = b_ if k_['back'] else PICK_PRIOR
             if float(np.hypot(*(p_ - np.asarray(at_[:2])))) > 0.30 or float(np.hypot(*(p_ - k_['p']))) > 0.03:
                 k_['p'], k_['t'] = p_, t
