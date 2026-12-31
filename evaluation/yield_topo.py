@@ -32,6 +32,7 @@ KEEP0 = _f('YT_KEEP0', '0.3')                                         # topo：�
 PLAN_DT, TAU_V = _f('YT_PLAN_DT', '0.25'), _f('YT_TAU_V', '0.35')     # 重算週期、輸出速度平滑（s）
 OVER = _f('YT_OVER', '1.08')                                          # dp 一步的合成速度容許倍率（1＝原來，不准全速側移）
 BACK = _f('YT_BACK', '0')                                             # >0：允許沿路徑往後退讓（半速），每秒多付這麼多代價（0＝不退）
+BKN, BKF = _f('YT_BKN', '8'), _f('YT_BKF', '0')                      # 12/31（擁擠的家：兩位行人並排走來，車夾在中間）：身後最多退幾格（一格＝0.065 m；8＝原本 0.52 m）、1＝准許全速退（0＝原本只准半速）
 TRIG = _f('YT_TRIG', '0.2')                                           # 衝突越遠要連續看到越久才介入：(t1−2)×TRIG 秒，上限 0.8
 CLEAR_S, REL_S = _f('YT_CLEAR_S', '0.6'), _f('YT_REL_S', '0.8')       # 連續安全這麼久才交回、交回時的過渡時間
 KF_Q, KF_R, KF_MIN_AGE = _f('YT_KF_Q', '0.02'), _f('YT_KF_R', '0.10'), _f('YT_KF_MIN_AGE', '0.8')
@@ -210,7 +211,7 @@ class Ctx:
         self.P, self.N, self.l0 = _resample(path, q, 2 * M + 1, self.ds, extend)
         self.i0 = 0                                                   # 目前位置在沿路格的索引（前面的格＝身後）
         if BACK > 0 and not manip:
-            self.i0 = 8                                               # 身後用直線（路徑只從車子現在的位置開始）
+            self.i0 = int(BKN)                                        # 身後用直線（路徑只從車子現在的位置開始）
             T0 = np.array([self.N[0, 1], -self.N[0, 0]])
             self.P = np.vstack([self.P[0] - np.outer(self.ds * np.arange(self.i0, 0, -1), T0), self.P])
             self.N = np.vstack([np.repeat(self.N[:1], self.i0, 0), self.N])
@@ -247,12 +248,12 @@ def _dp(ctx, E):
     nC, _, nS, nM = E.shape
     ds = ctx.ds
     # 可用的一步：合成速度不超過上限；「全速前進＋偏一格」超過約 7% ⇒ 准走、超出的部分折算成時間（否則側移一定要先降到半速，側移代價被高估約 3.6 倍）
-    mv = [(a, b) for a in ((2, 1, 0, -1) if ctx.i0 else (2, 1, 0)) for b in (0, -1, 1, -2, 2) if math.hypot(a * ds, b * DL) <= OVER * VMAX * DTP + 1e-6 and abs(b) < nM]
+    mv = [(a, b) for a in ((2, 1, 0, -1, -2) if ctx.i0 and BKF > 0 else (2, 1, 0, -1) if ctx.i0 else (2, 1, 0)) for b in (0, -1, 1, -2, 2) if math.hypot(a * ds, b * DL) <= OVER * VMAX * DTP + 1e-6 and abs(b) < nM]
     tx = [max(math.hypot(a * ds, b * DL) / VMAX - DTP, 0.0) for a, b in mv]
     C = np.full((nC, nS, nM), np.inf)
     C[:, ctx.i0, ctx.m0] = 0.0
     bk = np.zeros((M + 1, nC, nS, nM), np.int8)
-    pad = np.full((nC, nS + 3, nM + 4), np.inf)
+    pad = np.full((nC, nS + 4, nM + 4), np.inf)
     for j in range(1, M + 1):
         pad[:, 2:2 + nS, 2:-2] = C
         best = pad[:, 2 - mv[0][0]:2 - mv[0][0] + nS, 2:2 + nM] + (1.0 - 0.5 * mv[0][0]) * DTP
