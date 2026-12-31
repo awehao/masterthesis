@@ -50,6 +50,8 @@ HEAD_HOLD = os.environ.get('HEAD_HOLD', '0') == '1'                 # Howard 11/
 HEAD_REV_DEG = float(os.environ.get('HEAD_REV_DEG', '100'))          # Howard 11/25「129 不錯，最後不要倒車就好」：維持車頭時，本段目標在車頭後方超過此角度且還遠（HEAD_REV_D）⇒ 改回導航 heading（朝行進方向），近目標再回維持
 HEAD_REV_D = float(os.environ.get('HEAD_REV_D', '1.5'))
 HEAD_DOOR_C = [float(x) for x in os.environ.get('HEAD_DOOR_C', '0.5,0.0').split(',')]   # 門口中心（map；回程看門扇）
+HEAD_LOOK = float(os.environ.get('HEAD_LOOK', '0'))                    # 12/31 正式比較 200 趟有 12 趟：繞過箱子後路徑是斜的，到茶几前車頭停在 21–37 度、圓柱在相機外，導航到點就不動 ⇒ 乾等到時限。離茶几目標這麼多公尺內、還沒開始伸手，車頭改朝茶几（邊走邊轉）；0＝關（原行為）
+HEAD_LOOK_TEST = float(os.environ.get('HEAD_LOOK_TEST', '0'))          # 測試用：離茶几目標超過這麼多公尺時看到的圓柱都當作沒看到（重現「到了才發現沒看到」）
 HEAD_NEAR = 1.0                                                       # 離終點 ≤ 此距離時已轉完
 HEAD_DOOR_R = float(os.environ.get('HEAD_DOOR_R', '0.0'))            # 回程關門前：門口中心這麼近就不給偏航（原導航行為）；s140d：撤了仍在門扇尖端停 6.5 s ⇒ 非偏航造成，預設關
 NOPATH_RECOVER = os.environ.get('B_NOPATH_RECOVER', '1') == '1'       # 穿門後：送出目標 NOPATH_S 秒仍無新路徑 ⇒ 清全域代價圖＋丟目前途經點
@@ -931,6 +933,10 @@ def main():
             d = np.asarray(m.data, float)
             if len(d) < 10 or d[2] < 0.5 or not np.isfinite(d[6:9]).all():
                 return
+            if HEAD_LOOK_TEST > 0 and self.pick_sel is None and self.pick_th is None and getattr(self, 'chain', 'cyl') == 'cyl' and getattr(self, 'b_od_now', None) is not None:
+                bt_ = (_T3(self.T_mo_now) @ _T3(self.b_od_now[:3]))[:2, 3]
+                if math.hypot(PICK_PRIOR[0] - bt_[0], PICK_PRIOR[1] - bt_[1]) > HEAD_LOOK_TEST:
+                    return
             p_od = (_T3(d[3:6]) @ np.r_[d[6:9], 1.0])[:3]             # 擷取時刻底盤（odom）×底盤座標圓柱中心
             if len(d) >= 11 and np.isfinite(d[10]):                   # 抽屜筆：第 11 欄＝筆軸偏航（底盤座標）⇒ 里程座標
                 p_od = np.r_[p_od, (float(d[10]) + float(d[5]) + math.pi / 2) % math.pi - math.pi / 2]
@@ -1833,6 +1839,28 @@ def main():
             if t - getattr(self, '_h_pub_t', -9.0) >= 0.15:
                 self._head_pub(t, h)
 
+        def _head_look(self, t):
+            """HEAD_LOOK：快到茶几、還沒開始伸手 ⇒ 車頭朝茶几中央；開始伸手（或選到的站位還遠）⇒ 清掉，回導航原本的車頭。只送朝向，不限速度。"""
+            if HEAD_LOOK <= 0 or HEAD_OBJ or HEAD_HOLD or not (PICK and CHAIN) or self._CR is None:
+                return
+            on_, want_ = getattr(self, '_hl_on', False), getattr(self, 'chain', 'cyl') == 'cyl' and self.pick_app_t is None
+            if want_:
+                Tc_ = _T3(self.T_mo_now) @ _T3(self.b_od_now[:3]); x_, y_ = float(Tc_[0, 3]), float(Tc_[1, 3])
+                want_ = math.hypot(PICK_PRIOR[0] - x_, PICK_PRIOR[1] - y_) < HEAD_LOOK
+                if want_ and self.pick_sel is not None and self.pick_goal is not None:
+                    want_ = math.hypot(self.pick_goal[0] - x_, self.pick_goal[1] - y_) < HEAD_LOOK
+            if want_:
+                h_ = math.atan2(float(self._CR.TY) - y_, float(self._CR.TX) - x_)
+                if not on_:
+                    self._hl_on = True
+                    self.event('head_look', on=True, at=[round(x_, 3), round(y_, 3)], yaw=round(math.atan2(Tc_[1, 0], Tc_[0, 0]), 3), h=round(h_, 3))
+                if t - getattr(self, '_h_pub_t', -9.0) >= 0.15:
+                    self._head_pub(t, h_)
+            elif on_:
+                self._hl_on = False
+                self.p_task.publish(String(data=json.dumps(dict(clear=True))))
+                self.event('head_look', on=False, seen=self.pick_sel is not None, app=self.pick_app_t is not None)
+
         def _next_via_goal(self, t, g_):
             """經過線抓取後往下一站的途經點（里程；格點路線）：到 0.35 m 內換下一點；沒了就回原目標。"""
             nv_ = getattr(self, '_next_via_new', 'pending')
@@ -2035,6 +2063,7 @@ def main():
                             self.event('pass_costmap_clear_called')
                         else:
                             self.event('pass_costmap_clear_unavailable')
+                self._head_look(t)
                 self._head_update(t)                                  # 每拍開頭（提前 return 的拍也續期；s137d：續期與更新搶同一計時 ⇒ 只重發第一個偏航）
                 if PASS_CLEAR and self._clr_t is not None and t - self._clr_t < PASS_CLEAR_WAIT_S:
                     return                                            # 等障礙層重新標記（全域代價圖 1 Hz）再送目標

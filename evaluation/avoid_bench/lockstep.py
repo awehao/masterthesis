@@ -176,6 +176,13 @@ def scenario(fam, name, sd):
             if min(float(np.hypot(*(q_ - f(t_ + 1.0)[0]))) for q_, t_ in zip(Q, tt) for *_x, f in mov) < 0.65:
                 break
         return dict(grid=G, map='mission_house_m8b', start=s, th=th, goal=g, mov=mov, unk=unk, T=150.0)
+    if fam == 'hard':                                                 # 12/31「擁擠的家」（正式比較的場景：5 位行人、4 位每秒 0.4 m；多 6 個沒登記的方盒）：任務的五段路
+        d = json.load(open(f'{EVAL}/results/mission/mission_obstacles_m8_house_hard2.json'))
+        unk = [('box', o['x'], o['y'], o['size'][0] / 2, o['size'][1] / 2, math.radians(o['yaw_deg'])) for o in d['static_unknown']]
+        s, th, g = dict(start=((1.5, -4.5), 1.57, (0.93, -1.47)), table=((-0.36, -0.78), 0.8, (1.24, 4.21)), drawer=((0.62, 4.73), 1.58, (-2.87, 9.93)), door=((-3.35, 10.34), -1.27, (-0.36, -0.60)), home=((0.73, -0.44), 2.28, (1.48, -4.26)))[name]
+        t0 = r.uniform(0, 120)                                        # 行人時間隨機，不挑
+        mov = [('cyl', w['radius'], 0.0, shuttle(w['p0'], w['p1'], w['speed_mps'] * 1.6, 0.0, w['dwell_s'], w['phase_s'] + t0)) for w in d['walkers']]
+        return dict(grid=load_map('mission_house_m8b'), map='mission_house_m8b', start=s, th=th, goal=g, mov=mov, unk=unk, T=150.0)
     sp, R, V = r.uniform(0.13, 0.25), 0.25, 0.234
     G, s, g, mv, C = room(14, 8), (2.0, 4.0), (12.0, 4.0), [], np.array([2.0, 4.0])
     line = lambda p, v: (lambda t, p=np.asarray(p, float), v=np.asarray(v, float): (p + v * t, v))   # noqa: E731
@@ -732,7 +739,7 @@ def metrics(H, ok, S, goal):
                 acc=round(float(np.sqrt((acc ** 2).sum(1).mean())), 4), yawrms=round(float(np.sqrt(np.mean(H[:, 6] ** 2))), 4))
 
 
-CASES = dict(n1=['n1_bigarena', 'n1_office', 'n1_warehouse'], house=['table', 'drawer', 'door'], basic=['headon', 'cross', 'oblique', 'same', 'two', 'hall', 'crowd'])
+CASES = dict(n1=['n1_bigarena', 'n1_office', 'n1_warehouse'], house=['table', 'drawer', 'door'], hard=['start', 'table', 'drawer', 'door', 'home'], basic=['headon', 'cross', 'oblique', 'same', 'two', 'hall', 'crowd'])
 
 
 def _ver():
