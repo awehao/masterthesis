@@ -41,7 +41,6 @@ KF_TURN = _f('YT_KF_TURN', '0.03')                                    # 折返�
 NET_V, NET_CONS = _f('YT_NET_V', '0.08'), _f('YT_NET_CONS', '0.6')   # 假行人過濾：近 2 s 真的有沿估計方向移動才算（未知箱子可見面變化會像在動）
 MPPI_K, MPPI_LAM = int(_f('YT_MPPI_K', '300')), _f('YT_MPPI_LAM', '0.4')
 REV, REV_T = _f('YT_REV', '0'), _f('YT_REV_T', '1.0')                  # 12/31：行人也可能折返 ⇒ 另外加「現在折返」這個可能的代價（權重；0＝不加，原行為）、折返前停幾秒
-REL_PASS, REL_MISS = _f('YT_REL_PASS', '0'), _f('YT_REL_MISS', '0.9')      # 01/01：>0：行人這麼多秒內會走到（車不動的話最近離 REL_MISS 以內）⇒ 先不交回導航；0＝原行為
 FUT = None                                                            # 只給離線測試台：回行人真正的未來位置（量上限用）；None＝等速外推
 M = int(round(T_H / DTP))
 TG = DTP * np.arange(M + 1)
@@ -497,18 +496,6 @@ class Layer:
                 t1 = min(t1, float(TG[j[0]]))
         return t1 > 90.0, t1
 
-    def _coming(self, q):
-        """車停在原地的話，REL_PASS 秒內有沒有行人會走到 REL_MISS 以內。"""
-        for k in self.peds.G:
-            r, v = k.x[:2] - q, k.x[2:]
-            s2 = float(v @ v)
-            if s2 < V_MIN ** 2:
-                continue
-            a = -float(r @ v) / s2
-            if 0.0 < a < REL_PASS and float(np.linalg.norm(r + v * a)) < REL_MISS:
-                return True
-        return False
-
     def _release(self, t, X):
         """交回導航參考：以目前參考與名目的差平順收回（smoothstep，REL_S 秒）。"""
         r = self.rel
@@ -536,8 +523,6 @@ class Layer:
             e = (Pw[-1] - Pw[0]) / max(float(np.linalg.norm(Pw[-1] - Pw[0])), 1e-6)
             path = np.vstack([Pw, Pw[-1] + 3.0 * e])
         ok, t1 = self._nominal(q2, path, ext, vn)
-        if ok and self.active and REL_PASS > 0 and self._coming(q2):
-            ok = False                                                # 還在走過來 ⇒ 繼續讓，等他過去
         if ok:
             self.t_conf = None
             if not self.active:

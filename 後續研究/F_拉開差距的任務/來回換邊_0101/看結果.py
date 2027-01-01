@@ -4,7 +4,8 @@ from math import comb
 import numpy as np
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 R = [json.loads(l) for l in open(os.path.join(D, sys.argv[1] + '.jsonl'))]; E = [r for r in R if 'err' in r]; R = [r for r in R if 'err' not in r]
-ms = sorted({r['req'] for r in R}, key=lambda m: ('HOLD_SIDE' in m, m)); N = {m: '新版' if 'HOLD_SIDE' not in m else '修正 ' + m.split('HOLD_SIDE=')[1][0] for m in ms}
+K = ('HOLD_SIDE=', 'REL_PASS='); ky = lambda m: next((k for k in K if k in m), None)      # 兩種修正都用這支看
+ms = sorted({r['req'] for r in R}, key=lambda m: (ky(m) is not None, m)); N = {m: '新版' if ky(m) is None else '修正 %s%s' % (ky(m), m.split(ky(m))[1][0]) for m in ms}
 T = {m: {(r['fam'], r['name'], r['seed']): r for r in R if r['req'] == m} for m in ms}; B = T[ms[0]]
 sg = lambda a, b: min(1.0, 2 * sum(comb(a + b, i) for i in range(min(a, b) + 1)) / 2 ** (a + b)) if a + b else 1.0
 print('出錯', len(E))
