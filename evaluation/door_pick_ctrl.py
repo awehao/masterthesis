@@ -1202,11 +1202,14 @@ class TablePickCtrl(P.DoorPassCtrl):
             mpc.cfg.u_min = np.maximum(np.asarray(mpc.cfg.u_min, float), -lim_)
         w0 = time.perf_counter()
         P.park_cap_apply(mpc, self._park_cap())
+        am_ = P.drive_amax(mpc, self.u_prev, self.phase in ('RETURN', 'CARRY', 'BIN_STOW'))
         try:
             arm['leaf_phi'] = getattr(self, 'phi_now', None); arm['shut'] = (str(getattr(self, 'phase', '')) in ('CLOSE', 'CONFIRM', 'READY', 'BIND')) if os.environ.get('RL_STOP_RULE', '') == 'close' else False if getattr(self, 'phase', '') == 'APPROACH' and hasattr(self, '_t_line0') and self._t_line0 is None else None   # 只有強化學習對手會讀（門扇角度、夾爪是不是在合）
             r = mpc.solve(X_now=XO.from_xytheta(*qp[:3]), X_ref_win=np.array(X), xi_ref_win=np.array(xi), xi_prev=self.u_prev[:3], arm=arm, obstacles=obs)
         finally:
             mpc.cfg.u_min, mpc.cfg.u_max = u_min_saved, u_max_saved
+            if am_ is not None:
+                mpc.cfg.a_max = am_
         self.wg_log.append((round(self.t, 3), self.phase, round((time.perf_counter() - w0) * 1e3, 2), str(r.status), src, len(obs), int(r.cbf_active), _obs_near(obs, qp)))
         if self.phase == 'RETURN' and int(r.cbf_active) > 0 and self.t - getattr(self, '_cbfblk_t', -9.0) > 1.0:   # 診斷（Isaac 62：門扇尖端附近被推回 30 s、無事件）：參考在走、輸出幾乎不動 ⇒ 記最近障礙
             try:
@@ -1283,11 +1286,14 @@ class TablePickCtrl(P.DoorPassCtrl):
         mpc.cfg.u_min = np.maximum(np.asarray(mpc.cfg.u_min, float), -lim_)
         w0 = time.perf_counter()
         P.park_cap_apply(mpc, self._park_cap())
+        am_ = P.drive_amax(mpc, self.u_prev, self.phase in ('RETURN', 'CARRY', 'BIN_STOW'))
         try:
             arm['leaf_phi'] = getattr(self, 'phi_now', None); arm['shut'] = (str(getattr(self, 'phase', '')) in ('CLOSE', 'CONFIRM', 'READY', 'BIND')) if os.environ.get('RL_STOP_RULE', '') == 'close' else False if getattr(self, 'phase', '') == 'APPROACH' and hasattr(self, '_t_line0') and self._t_line0 is None else None   # 只有強化學習對手會讀（門扇角度、夾爪是不是在合）
             r = mpc.solve(X_now=XO.from_xytheta(*qp[:3]), X_ref_win=np.array(X), xi_ref_win=np.array(xi), xi_prev=self.u_prev[:3], arm=arm, obstacles=obs)
         finally:
             mpc.cfg.u_min, mpc.cfg.u_max = u_min_saved, u_max_saved
+            if am_ is not None:
+                mpc.cfg.a_max = am_
         self.wg_log.append((round(self.t, 3), self.phase, round((time.perf_counter() - w0) * 1e3, 2), str(r.status), src, len(obs), int(r.cbf_active), _obs_near(obs, qp)))
         if not np.isfinite(np.asarray(r.u_opt, float)).all():
             return None, 'wgmpc_nonfinite'

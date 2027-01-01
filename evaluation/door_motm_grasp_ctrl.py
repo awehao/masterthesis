@@ -584,11 +584,17 @@ class MovingGraspCtrl:
             cap_ = np.array([PARK_CAP_V, PARK_CAP_V, PARK_CAP_W])
             mpc.cfg.u_max = np.minimum(u_max_saved, cap_)
             mpc.cfg.u_min = np.minimum(np.maximum(np.asarray(mpc.cfg.u_min, float), -cap_), mpc.cfg.u_max)
+        am_ = None
+        if arm['mode'] == 'hold' and float(os.environ.get('DRIVE_AMAX', '0') or 0) > 0.0:   # 01/01 還沒開始伸手、單純開去門前（見 door_pass_ctrl.drive_amax）
+            import door_pass_ctrl as _PASS
+            am_ = _PASS.drive_amax(mpc, self.u_prev)
         try:
             arm['leaf_phi'] = getattr(self, 'phi_now', None); arm['shut'] = (str(getattr(self, 'phase', '')) in ('CLOSE', 'CONFIRM', 'READY', 'BIND')) if os.environ.get('RL_STOP_RULE', '') == 'close' else False if getattr(self, 'phase', '') == 'APPROACH' and hasattr(self, '_t_line0') and self._t_line0 is None else None   # 只有強化學習對手會讀（門扇角度、夾爪是不是在合）
             r = mpc.solve(X_now=XO.from_xytheta(*qp[:3]), X_ref_win=np.array(X), xi_ref_win=np.array(xi), xi_prev=self.u_prev[:3], arm=arm, obstacles=obs)
         finally:
             mpc.cfg.u_min, mpc.cfg.u_max = u_min_saved, u_max_saved
+            if am_ is not None:
+                mpc.cfg.a_max = am_
         ck = dict(r.arm_check or {})
         ms = (time.perf_counter() - w0) * 1e3
         e_tcp = None if Ts is None else round(float(np.linalg.norm(K.fk(qp, 'link_tcp')[:3, 3] - Ts[0][:3, 3])) * 1e3, 3)

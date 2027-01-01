@@ -359,6 +359,22 @@ PARK_CAP_W = float(os.environ.get('PARK_CAP_W', '0.05'))             # 同上，
 PARK_FREE = ('PULL', 'BIND', 'SWING', 'ALIGN')                       # 接觸段（拉／推抽屜、回程關門綁定與共轉）：底盤照全身控制，不設框
 
 
+DRIVE_AMAX = float(os.environ.get('DRIVE_AMAX', '0') or 0)            # 01/01（m/s²；0＝關）：單純開車（手臂沒在夾、沒在伸手）時，最佳化裡車的加速度上限從 6.25 調低。Isaac 擁擠的家整趟 13 次在 0.1 s 內變化超過 2 m/s²（換階段、讓人時路徑換方向 ⇒ 命令一拍跳 0.2 m/s）
+
+
+def drive_amax(mpc, up, on=True):
+    """套 DRIVE_AMAX（在速度框之後、求解之前呼叫）；回傳原本的 a_max，求解後由呼叫端還原；沒開回 None。
+    速度框剛縮小（靠近家具）而車還比較快 ⇒ 框放寬到這一拍煞得到的速度，不然兩個限制沒有交集、無解。"""
+    if DRIVE_AMAX <= 0.0 or not on:
+        return None
+    s = np.asarray(mpc.cfg.a_max, float).copy()
+    mpc.cfg.a_max = np.minimum(s, [DRIVE_AMAX, DRIVE_AMAX, DRIVE_AMAX / 0.245])
+    d, up = 0.98 * mpc.cfg.a_max * float(mpc.cfg.dt), np.asarray(up, float)[:3]
+    mpc.cfg.u_max = np.maximum(np.asarray(mpc.cfg.u_max, float), up - d)
+    mpc.cfg.u_min = np.minimum(np.asarray(mpc.cfg.u_min, float), up + d)
+    return s
+
+
 def park_cap_apply(mpc, cap):
     """嚴格停車速度框套到 mpc.cfg（呼叫端負責求解後還原 u_min／u_max）；cap＝None 不動。"""
     if cap is None:
@@ -791,13 +807,15 @@ class DoorPassCtrl:
             lim_ = np.array([v_, v_, STOW_WZ])
             mpc.cfg.u_max = np.minimum(u_max_saved, lim_)
             mpc.cfg.u_min = np.maximum(np.asarray(mpc.cfg.u_min, float), -lim_)
-        w0 = time.perf_counter()
+        w0, am_ = time.perf_counter(), None
         try:
-            park_cap_apply(mpc, self._park_cap())
+            park_cap_apply(mpc, self._park_cap()); am_ = drive_amax(mpc, self.u_prev, self.phase in ('STOW', 'DRIVE'))
             arm['leaf_phi'] = getattr(self, 'phi_now', None); arm['shut'] = (str(getattr(self, 'phase', '')) in ('CLOSE', 'CONFIRM', 'READY', 'BIND')) if os.environ.get('RL_STOP_RULE', '') == 'close' else False if getattr(self, 'phase', '') == 'APPROACH' and hasattr(self, '_t_line0') and self._t_line0 is None else None   # 只有強化學習對手會讀（門扇角度、夾爪是不是在合）
             r = mpc.solve(X_now=XO.from_xytheta(*qp[:3]), X_ref_win=np.array(X), xi_ref_win=np.array(xi), xi_prev=self.u_prev[:3], arm=arm, obstacles=obs)
         finally:
             mpc.cfg.u_min, mpc.cfg.u_max = u_min_saved, u_max_saved
+            if am_ is not None:
+                mpc.cfg.a_max = am_
         self.wg_log.append((round(self.t, 3), self.phase, round((time.perf_counter() - w0) * 1e3, 2), str(r.status), src, len(obs), int(r.cbf_active), _obs_near(obs, qp)))
         if not np.isfinite(np.asarray(r.u_opt, float)).all():
             return None, 'wgmpc_nonfinite'
