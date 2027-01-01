@@ -420,7 +420,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
 TPMS = []
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None, gb=False, hr=0.0, wz=0.0, tru=False):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None, gb=False, hr=0.0, wz=0.0, tru=False, fir=0, cup=False):
     S = scenario(fam, name, sd)
     if nwk:                                                           # -nwk：把行人拿掉（放到 1 km 外不動）＝再好的規劃器最多能多省多少時間的上限（Howard 12/25「有更好的嗎」）
         S['mov'] = [(k_, a_, b_, lambda t_: (np.array([1e3, 1e3]), np.zeros(2))) for k_, a_, b_, _ in S['mov']]
@@ -549,6 +549,9 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                 ds = min(ds, float(np.hypot(*np.maximum(e, 0))) if (e > 0).any() else float(e.max()))
         return dm - R_ROB, ds - R_ROB
 
+    if fir:
+        FK_, FB_ = np.hanning(fir + 2)[1:-1], np.zeros((fir, 3))
+        FK_ = FK_ / FK_.sum()
     n = int(S['T'] / DT)
     a_b, a_n = 1 - math.exp(-DT / 0.10), math.exp(-DT / 3.0)
     for i in range(n):
@@ -635,6 +638,8 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
         nav0 = cmd['nav'].copy() if t - cmd['t'] <= 1.0 else np.zeros(3)   # nav2 速度平滑器（20 Hz、開迴路）用的是上一筆 GMPC 命令
         lim = np.array([6.25, 6.25, 25.51]) * DT
         cmd['sm'] = np.clip(cmd['sm'] + np.clip(nav0 - cmd['sm'], -lim, lim), [-0.2775, -0.2775, -1.1327], [0.2775, 0.2775, 1.1327])
+        if fir:                                                       # -fir10：給車的命令再磨平（Hann 窗 10 拍＝0.5 s，只用過去 ⇒ 晚 0.25 s）；端水離線用（後續研究/F_拉開差距的任務/端水_0101）
+            FB_[:-1], FB_[-1] = FB_[1:].copy(), cmd['sm']
         if nv or nd:                                                  # -nv：完整任務的規則——離牆、家具不到 30 cm 限速 0.12 m/s，到 70 cm 才回到 0.26（速度框＋參考速度，同 door_pass_ctrl.near_v 的用法）
             import path_smooth as PWM
             vb = float(PWM.v_cap(G.d(*est[0][:2])))
@@ -650,7 +655,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             ctl._cfg.u_min, ctl._cfg.u_max, ctl.v_nom = np.maximum(nv0[0], -lim_), np.minimum(nv0[1], lim_), min(nv0[2], 0.95 * vb)
         ctl._control_step()
         w = Twist()
-        w.linear.x, w.linear.y, w.angular.z = (float(z) for z in cmd['sm'])
+        w.linear.x, w.linear.y, w.angular.z = (float(z) for z in (FK_ @ FB_ if fir else cmd['sm']))
         if shield:
             shd._cmd_cb(w)
         else:
@@ -668,6 +673,9 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
             hold = 0
     H = np.array(rows)
     o = metrics(H, ok, S, goal)
+    if cup:
+        import cup_slosh as CUP
+        o['cup'] = CUP.cup(H)
     if GB_ is not None:
         o['gb'] = GB_.log
     if tp and TPMS:
@@ -807,6 +815,11 @@ def parse(m0):
         k, kw['tp'] = k.replace(m_[0], ''), dict(tag=m_[0], **({'ws': int(m_[2]) / 10} if m_[2] else {}), **({'ds': int(m_[4]) / 100} if m_[4] else {}), **({'dh': int(m_[6]) / 100} if m_[6] else {}))
     if '-gb' in k:
         k, kw['gb'] = k.replace('-gb', ''), True
+    m_ = re.search(r'-fir(\d+)', k)
+    if m_:
+        k, kw['fir'] = k.replace(m_.group(0), ''), int(m_.group(1))
+    if '-cup' in k:
+        k, kw['cup'] = k.replace('-cup', ''), True
     if '-tru' in k:
         k, kw['tru'] = k.replace('-tru', ''), True
     if '-nwk' in k:
