@@ -420,7 +420,7 @@ NAVP = dict(horizon=20, cbf_enable=True, cbf_safe_margin=0.38, cbf_alpha=3.0, cb
 TPMS = []
 
 
-def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None, gb=False, hr=0.0, wz=0.0, tru=False, fir=0, cup=False):
+def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=0.33, sm=0.38, us=False, drop=0.0, loc=0.0, sha=0.0, sh0=-1.0, orc=False, ev=False, sp=False, pm=False, cbm=0.38, pk=None, vy0=False, pp=0, flip=0, zv=False, psm=0.0, pst=False, pw=False, nv=False, nd=False, inf=0.70, psa=False, psad=0.80, nwk=False, tp=None, gb=False, hr=0.0, wz=0.0, tru=False, fir=0, cup=False, amx=0.0):
     S = scenario(fam, name, sd)
     if nwk:                                                           # -nwk：把行人拿掉（放到 1 km 外不動）＝再好的規劃器最多能多省多少時間的上限（Howard 12/25「有更好的嗎」）
         S['mov'] = [(k_, a_, b_, lambda t_: (np.array([1e3, 1e3]), np.zeros(2))) for k_, a_, b_, _ in S['mov']]
@@ -549,6 +549,8 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
                 ds = min(ds, float(np.hypot(*np.maximum(e, 0))) if (e > 0).any() else float(e.max()))
         return dm - R_ROB, ds - R_ROB
 
+    if amx:                                                           # -amx15：導航最佳化的車加速度上限 1.5 m/s²（轉動照輪子半徑 0.245 m 換算）；後續研究/F_拉開差距的任務/開車更平順_0101
+        ctl._cfg.a_max = np.array([amx, amx, amx / 0.245])
     if fir:
         FK_, FB_ = np.hanning(fir + 2)[1:-1], np.zeros((fir, 3))
         FK_ = FK_ / FK_.sum()
@@ -675,7 +677,7 @@ def run(fam, name, sd, kind, cbf=None, vmax=0.26, trace=False, shield=True, rob=
     o = metrics(H, ok, S, goal)
     if cup:
         import cup_slosh as CUP
-        o['cup'] = CUP.cup(H)
+        o['cup'], o['hard'] = CUP.cup(H), CUP.hard(H)
     if GB_ is not None:
         o['gb'] = GB_.log
     if tp and TPMS:
@@ -818,6 +820,9 @@ def parse(m0):
     m_ = re.search(r'-fir(\d+)', k)
     if m_:
         k, kw['fir'] = k.replace(m_.group(0), ''), int(m_.group(1))
+    m_ = re.search(r'-amx(\d+)', k)
+    if m_:
+        k, kw['amx'] = k.replace(m_.group(0), ''), int(m_.group(1)) / 10
     if '-cup' in k:
         k, kw['cup'] = k.replace('-cup', ''), True
     if '-tru' in k:

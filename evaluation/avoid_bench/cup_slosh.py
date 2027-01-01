@@ -24,3 +24,11 @@ def cup(H):
         k = np.hanning(n + 2)[1:-1]; k /= k.sum(); F = np.stack([np.convolve(np.r_[np.zeros(n - 1), V[:, i]], k, 'valid') for i in range(2)], 1)
         o += [round(slosh(A(F)), 1), round(1e3 * float(np.hypot(*((np.cumsum(F - V, 0) * DT).T)).max()))]
     return o
+
+
+def hard(H):
+    """整段車速在 0.1 s 內變化超過 1、2、3 m/s² 各幾次（隔 0.5 s 以上算不同次）、最大多少。"""
+    V = H[:, 4:6]; d = np.linalg.norm(V[2:] - V[:-2], axis=1) / (2 * DT); o = []
+    for c in (1, 2, 3):
+        j = np.where(d > c)[0]; o.append(int((np.diff(j, prepend=-999) > 10).sum()))
+    return o + [round(float(d.max()), 2)]
