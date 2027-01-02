@@ -67,7 +67,6 @@ HO_T0 = float(os.environ.get('B_HO_T0', '0') or 0)                   # 12/26 模
 READY_FILE = os.environ.get('B_READY_FILE', '')                       # 12/26 快速啟動：導航定位與清代價圖做完才會出現的檔案（監督節點可以先開著等）；空＝原本
 SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後續研究 B1：'table'＝茶几段起點（穿門後客廳起跑；不送門目標、直接走穿門後的茶几流程）；空＝原本
 PICK_FLOW = os.environ.get('PICK_FLOW', '0') == '1'                 # Howard 11/21 晚：移動中夾取但不要經過線——底盤照導航（目標＝下一站、途經抓取點附近），夾時才轉、限速，閉爪看狀態
-PULL_OBS = float(os.environ.get('PULL_OBS', '0') or 0)                  # 01/02（m；0＝關）：拉近站位時不准把路徑拉進沒登記的箱子（說明在 door_pick_ctrl.pull_scale）
 FLOW_V = float(os.environ.get('PICK_FLOW_V', '0.06'))
 V_AUTO = os.environ.get('PICK_V_AUTO', '0') == '1'                    # 12/16 Howard 同意「選位算這個位置能開多快」：移動中夾取的經過速度＝選得到經過線的最高檔（二分，最多 3 次選位）；預設 0＝固定 PICK_FLOW_V_CYL
 V_AUTO_LIST = [float(x) for x in os.environ.get('PICK_V_AUTO_LIST', '0.10,0.12,0.15,0.17,0.20,0.24,0.2775').split(',')]   # 上端＝輪級單軸 0.2775（硬體分析表）
@@ -76,6 +75,7 @@ SEL_TEST = int(os.environ.get('PICK_SEL_TEST', '0'))                  # 測試�
 FLOW_FREE_DIR = os.environ.get('PICK_FLOW_FREE_DIR', '0') == '1'   # 12/16：串接時往下一站方向選不到經過線 ⇒ 不限方向重選（預設 0＝原本：直接 pick_unreachable）
 FLOW_V_CYL = float(os.environ.get('PICK_FLOW_V_CYL', '0')) or FLOW_V   # 茶几圓柱照導航夾取的抓取點限速（Howard 11/24「路過夾了就走」；抽屜把手維持 FLOW_V）                 # 抓取點附近底盤限速（m/s）
 SEL_VLOW = float(os.environ.get('PICK_SEL_VLOW', '0'))                # 12/31 Isaac 1800（802）：圓柱離桌邊 18 cm、旁邊又有箱子 ⇒ 用 PICK_FLOW_V_CYL（0.10 m/s）連選 9 次都沒有可經過的站位就放棄；車慢一點、要經過的線短一點就選得到。選不到時改用這個速度再選一次（夾的時候車速上限照比例放慢）。0＝關
+VIA_NOW = os.environ.get('PICK_VIA_NOW', '0') == '1'                 # 01/02（預設關）：選好站位後，途經點離箱子太近或白繞遠路時，改用現在位置直接去站位的路線（說明在 cyl_reach_map.route_now）
 FLOW_V_RUN = float(os.environ.get('PICK_FLOW_V_RUN', '0'))            # 12/26 Howard「茶几沒有邊夾邊朝下一個目標前進」：夾圓柱時實際執行的車速上限（m/s）；選位仍用 PICK_FLOW_V_CYL ⇒ 抓取位置不變。0＝同 PICK_FLOW_V_CYL（原行為）
 FLOW_AHEAD = float(os.environ.get('PICK_FLOW_AHEAD', '0.35'))         # 途經點＝抓取點沿行進方向再往前（讓路徑穿過抓取點、不在抓取點停）
 FLOW_CARROT = os.environ.get('PICK_FLOW_CARROT', '1') == '1'         # Howard 11/25「茶几整段不平滑」：續走點在抓取點前 0.35 m、到點半徑也是 0.35 m ⇒ 底盤一到抓取點導航就換往抽屜（Isaac 124 閉爪那拍行進方向東北→西北）
@@ -989,6 +989,12 @@ def main():
 
         def _scan_in(self, m):
             self.last_scan = (np.asarray(m.ranges, float), float(m.angle_min), float(m.angle_increment))
+            if VIA_NOW and getattr(self, 'b_od_now', None) is not None and self.pick_sel is None:   # 最近 15 秒看過的點（每 0.3 秒一筆；正在快速轉彎的不收：里程和雷射差一拍就會糊掉）
+                t_, y_ = float(self.now()), float(self.b_od_now[2]); k_ = getattr(self, '_sh_last', (-9.0, y_, t_))
+                still_ = abs((y_ - k_[1] + math.pi) % (2 * math.pi) - math.pi) <= 0.25 * max(t_ - k_[2], 0.02)
+                if still_ and t_ - k_[0] >= 0.3:
+                    self._scan_hist = [h_ for h_ in getattr(self, '_scan_hist', []) if t_ - h_[0] <= 15.0] + [(t_, self._scan_pts_od())]; k_ = (t_, y_, t_)
+                self._sh_last = (k_[0], y_, t_)
 
         def _scan_pts_od(self, r_max=4.0):
             """最新一筆雷射轉里程座標點（雷射在底盤中心，geom.json lidar_xy＝0）。"""
@@ -1291,6 +1297,13 @@ def main():
                             box['sel'] = CR.select(c[:2], b)
                             if box['sel'] is not None:
                                 box['sel']['convergent'] = True
+                        if VIA_NOW and PICK_FLOW and box['sel'] is not None and box['sel'].get('via') and not box['sel'].get('convergent'):
+                            try:
+                                v_, box['via_now'] = CR.route_now(CR.persist_pts(list(getattr(self, '_scan_hist', []))), self.b_od_now.copy(), box['sel']['base'], box['sel']['via'])
+                                if v_ is not None:
+                                    box['via_now']['old'] = box['sel']['via']; box['sel']['via'] = v_
+                            except Exception as e_:                    # noqa: BLE001
+                                box['via_now'] = dict(err=repr(e_)[:120])   # 算不出來 ⇒ 照原本的途經點
                         box['ms'] = (time.perf_counter() - w0) * 1e3; box['done'] = True
                     self.pick_th = _BgThread(target=_sel, daemon=True); self.pick_th.start()
                     self.event('pick_estimate', c_map=[round(float(x), 4) for x in c_map], n_obs=len(self.cyl_obs))
@@ -1323,6 +1336,8 @@ def main():
                     self._flow_next = [list(p_) for p_ in (sel.get('via_next') or [])]
                     if CHAIN:
                         self.pick_goal = list(DR_PRIOR)
+                if self.pick_box.get('via_now') is not None:
+                    self.event('pick_via_now', **self.pick_box['via_now'])
                 self.event('pick_goal', base=[round(float(x), 4) for x in sel['base']], side=sel['side'], flip=sel['flip'], sigma_min=round(sel['sigma_min'], 4), ms=round(self.pick_box['ms'], 1), v_g=sel.get('v_g'), v_auto=self.pick_box.get('v_auto'), route_len=None if sel.get('route_len') is None else round(float(sel['route_len']), 3), via=self.pick_via)
             if PICK_PATH and not PICK_LINE and not PICK_FLOW and self.pick_sel is not None:   # PICK_FLOW：不用 path_ext（那也是控制器自算直線帶底盤，Howard 11/21 不要）   # 依導航路徑的移動中抓取：記錄實際行進方向；近抓取位 PATH_EXT_R 時線上算經過方向／速度送執行端
                 hist_ = [h for h in getattr(self, '_xy_hist', []) if t - h[0] <= 1.0] + [(t, self.b_od_now[:3].copy())]; self._xy_hist = hist_
@@ -1458,8 +1473,6 @@ def main():
                     app = dict(T_grasp=Tg_od.tolist(), base_goal=[float(Tb_od[0, 3]), float(Tb_od[1, 3]), math.atan2(Tb_od[1, 0], Tb_od[0, 0])], T=Tapp, T_b=max(1.5, Tapp - 1.5), t_l0=max(0.5, Tapp - 2.5))
                     if PICK_FLOW and self.pick_sel.get('e') is not None and not self.pick_sel.get('convergent') and not getattr(self, '_flow_missed', False):
                         app['flow'] = dict(b0=app['base_goal'], v_cap=(FLOW_V_RUN or FLOW_V_CYL) * SEL_VLOW / FLOW_V_CYL if self.pick_sel.get('vlow') else FLOW_V_RUN or (float(self.pick_sel.get('v_g', FLOW_V_CYL)) if V_AUTO else FLOW_V_CYL), r_turn=1.3, r_in=0.4, q_grasp=[float(x) for x in self.pick_sel['q']] if self.pick_sel.get('q') is not None else None, **(dict(v_line=float(self.pick_sel.get('v_g', FLOW_V_CYL))) if V_AUTO else {}))   # 底盤照導航；控制器只在抓取點附近改偏航與限速；q_grasp＝選位抓取解（手臂關節內插展開終點，Howard 11/24 順暢）
-                    if PULL_OBS > 0.0 and app.get('flow') is not None and self._CR.SCAN_PTS is not None:   # 01/02：選站位時光達看到、地圖裡沒有的點一起送過去（拉近站位時不准拉進箱子）
-                        app['flow']['obs_pts'] = [[round(float(x_), 3), round(float(y_), 3)] for x_, y_ in np.asarray(self._CR.SCAN_PTS, float)[:400]]
                     self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=app))))
                     self.pick_app_t = t
                     self.event('pick_app_sent', dist=round(dist_, 3), T=round(Tapp, 3))

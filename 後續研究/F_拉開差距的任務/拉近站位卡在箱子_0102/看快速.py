@@ -1,30 +1,30 @@
-"""快速模擬：PULL_OBS 開對關。卡住＝伸手前在客廳 25 公分內待最久幾秒（離站位 >0.5 m）；抬起＝圓柱抬起的時間。專案根目錄跑。"""
-import json, os, glob
+"""快速模擬：PULL_OBS 開對關。停最久＝從選好站位到抬起之間，在客廳（y<6）25 公分內待最久幾秒，而且離站位 >0.5 m；抬起＝從選好站位到抬起圓柱幾秒。專案根目錄跑。"""
+import json, os, sys
 import numpy as np
 D = os.path.dirname(os.path.abspath(__file__)); R = {}
 for l in open(D + '/快速/runs.jsonl'):
-    r = json.loads(l); R[r['tag']] = r
+    r = json.loads(l); R[r['tag'].rstrip('r')] = r
 
 
 def one(tag):
-    p = 'evaluation/results/motm_direct/d2/' + tag
-    try: d = json.load(open(p + '_d2w.json')); s = json.load(open(p + '_stub.json')); z = np.load(p + '_stub.npz', allow_pickle=True)['rows']
-    except Exception as e: return dict(err=repr(e)[:60])              # noqa: BLE001
-    ce = d.get('ctrl_events') or []; ev = d.get('events') or []; f = lambda w, E=ev: next((e for e in E if e.get('what') == w), None)   # noqa: E731
-    o = {k: R.get(tag, {}).get(k) for k in ('verdict', 'mission_s', 'walk_dmin')}
-    ps = f('pick_start', ce); o['pobs'] = [round(e['lam'], 2) for e in ce if e.get('what') == 'pull_obs'][:40]; o['ev'] = [e['what'] for e in ce if 'lift' in str(e.get('what')) or 'attach' in str(e.get('what'))][:4]
-    o['lift'] = next((round(e['t'], 1) for e in ce if str(e.get('what')) in ('lift_verified', 'pick_lifted', 'lift_ok')), None)
+    r = R[tag]; p = 'evaluation/results/motm_direct/d2/' + r['tag']; d = json.load(open(p + '_d2w.json')); z = np.load(p + '_stub.npz', allow_pickle=True)['rows']; ev = d['events']
+    f = lambda w: next((e for e in ev if e.get('what') == w), None); ps, pl = f('pick_start'), f('pick_lifted'); sent = next((json.loads(x[x.index('{'):]) for x in open(p + '.sup.log') if '"pick_goal"' in x and '{' in x), None)   # noqa: E731
+    o = dict(ok=r['ok'], why=[w for w in r['why'] if 'abort' in w or 'coll' in w], start=ps and round(ps['t'], 1), lift=pl and round(pl['t'], 1), T=r.get('T_mission'), ja=(r['ops'].get('cyl') or {}).get('jerk_arm_rms'))
+    o['via'] = sent and len(sent.get('via') or []); o['sel'] = sent and sent['t']; o['base'] = ps and ps['base_goal'][:2]
     if ps:
-        b = np.array(ps['base_goal'][:2]); t = z[:, 0].astype(float); P = z[:, 1:3].astype(float); i0 = int(np.searchsorted(t, ps['t'])); T, Q = t[i0:], P[i0:]; best = (0, None)
-        for i in range(0, min(len(T), 20000), max(1, len(T) // 400)):
-            if T[i] > T[0] + 60: break
-            if np.hypot(*(Q[i] - b)) < 0.5 or Q[i][1] > 6: continue
+        b = np.array(ps['base_goal'][:2]); t = z[:, 0].astype(float); Q = z[:, 1:3].astype(float); m = (t >= ps['t'] - 15) & (t <= (pl['t'] if pl else ps['t'] + 60)); T, Q = t[m][::10], Q[m][::10]; best = (0.0, None)
+        for i in range(0, len(T), 5):
+            if Q[i][1] > 6 or np.hypot(*(Q[i] - b)) < 0.5: continue
             far = np.nonzero(np.hypot(*(Q[i:] - Q[i]).T) >= 0.25)[0]; k = i + (far[0] if len(far) else len(Q) - i - 1)
             if T[k] - T[i] > best[0]: best = (round(float(T[k] - T[i]), 1), Q[i].round(2).tolist())
-        o['stall'] = best; o['t0'] = round(ps['t'], 1)
+        o['stall'] = best
     return o
 
 
-for l in open(D + '/快速/清單.txt'):
-    tag = l.split()[0]
-    if tag in R: print(tag, one(tag))
+if __name__ == '__main__':
+    S = [l.split()[1] for l in open(D + '/快速/清單.txt') if l.startswith('poon')]; df = []
+    for s in S:
+        a, b = one('poon_' + s), one('pooff_' + s); print(s, '開', a); print('    ', '關', b)
+        if a['lift'] and b['lift']: df.append((s, round(a['lift'] - b['lift'], 1), round(a['ja'] - b['ja'], 2)))
+    print('抬起時間 開−關（秒，從整趟起點算）、圓柱段手臂急動 開−關'); print(df)
+    n = [x for x in df if x[0].startswith('14') and x[0] not in ('1405', '1420')]; print('沒卡過的', len(n), '種中位數', np.median([x[1] for x in n]), np.median([x[2] for x in n]), '｜全部', np.median([x[1] for x in df]))

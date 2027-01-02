@@ -335,6 +335,36 @@ def route_via(F, p_goal):
     return [[round(float(x), 3) for x in p] for p in res_]
 
 
+def persist_pts(hist, res=0.05, span=1.5):
+    """一段時間內的雷射點 [(t, N×2), …] → 同一格前後相隔 ≥span 秒都看到的點（走過去的人不會留下來；箱子看過的每一面都留著）。"""
+    cell = {}
+    for t, P in hist:
+        for k in map(tuple, np.unique(np.round(np.asarray(P, float) / res).astype(int), axis=0)):
+            cell.setdefault(k, [t, t])[1] = t
+    return np.array([(i * res, j * res) for (i, j), (t0, t1) in cell.items() if t1 - t0 >= span], float).reshape(-1, 2)
+
+
+def route_now(P, p_now, b0, via, near=0.40, extra=0.5):
+    """選好站位後重看途經點（01/02）。選位要算 1–2 秒，途經點是照「開始算時的位置」走到「站位前 0.85 m 的起跑點」排的，箱子沒看到的那一面也當成沒東西
+    ⇒ 車已開到箱子西北邊，卻被叫回去繞箱子南邊、途經點離箱子只有 0.2 m（Isaac 1405、1420、1020、1427、1433 卡在箱子角 17–46 秒）。
+    只在「途經點離看過的箱子 <near」或「比直接去站位多繞 >extra」時，才換成現在位置→站位的路線；其餘回 None（不動）。回 (新途經點或 None, 說明)。"""
+    global SCAN_PTS
+    if not via or P is None or not len(P):
+        return None, None
+    old_, p_, b_ = SCAN_PTS, np.asarray(p_now, float)[:2], np.asarray(b0, float)[:2]
+    try:
+        set_scan_pts(P); U = SCAN_PTS; V = np.asarray(via, float)[:, :2]
+        d_ = 9.0 if U is None else float(np.hypot(V[:, None, 0] - U[None, :, 0], V[:, None, 1] - U[None, :, 1]).min())
+        F = route_field(p_, b_); new_ = route_via(F, b_)
+    finally:
+        SCAN_PTS = old_
+    if new_ is None:
+        return None, dict(d=round(d_, 2), new=None)
+    len_ = lambda Q: float(np.hypot(*np.diff(np.vstack([p_, *[np.asarray(q, float)[:2] for q in Q], b_]), axis=0).T).sum())   # noqa: E731
+    lo_, ln_ = len_(via), len_(new_)
+    return (new_ if (d_ < near or lo_ - ln_ > extra) else None), dict(d=round(d_, 2), len_old=round(lo_, 2), len_new=round(ln_, 2))
+
+
 def select(c_xy, b_now, w_dist=1.0, w_sig=0.02):
     """線上抓取底盤位選擇（監督用）：圓柱估計 c_xy（map）、目前底盤 b_now（map）。回最佳候選 dict 或 None（不可達）。
     評分＝底盤直線距離×w_dist＋w_sig／σ_min（同可達性地圖的 IK、限位、σ、家具與桌面淨空條件）。"""
