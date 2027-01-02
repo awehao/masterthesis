@@ -2,7 +2,9 @@
 import json, os
 import numpy as np
 D = os.path.dirname(os.path.abspath(__file__)); R = {}
-for l in open(D + '/造狀況/runs.jsonl'): r = json.loads(l); R[r['tag'].rstrip('r')] = r
+for f in ('造狀況', '造狀況2'):
+    if os.path.exists(D + '/%s/runs.jsonl' % f):
+        for l in open(D + '/%s/runs.jsonl' % f): r = json.loads(l); R[r['tag'].rstrip('r')] = r
 
 
 def one(tag):
@@ -23,7 +25,7 @@ def one(tag):
     return o
 
 
-for k, nm in (('vt', '箱子角（途經點排錯）'), ('st', '站位旁（導航提早轉走）')):
+for k, nm in (('vt', '箱子角（途經點排錯）'), ('st', '站位旁（導航一開始就轉走，沒造出對的狀況）'), ('su', '站位旁（離站位 0.55 公尺內才轉走）')):
     print('==', nm); X = []
     for s in ('1405', '1420', '1404', '1406', '1407', '806'):
         a, b = one('%s0_%s' % (k, s)), one('%s1_%s' % (k, s)); X.append((a, b)); print(s, '關', a); print('    ', '開', b)

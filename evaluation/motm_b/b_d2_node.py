@@ -78,7 +78,7 @@ SEL_VLOW = float(os.environ.get('PICK_SEL_VLOW', '0'))                # 12/31 Is
 VIA_NOW = os.environ.get('PICK_VIA_NOW', '0') == '1'                 # 01/02（預設關）：選好站位後，途經點離箱子太近或白繞遠路時，改用現在位置直接去站位的路線（說明在 cyl_reach_map.route_now）
 VIA_TEST = [[float(y_) for y_ in x_.split(',')] for x_ in os.environ.get('PICK_VIA_TEST', '').split(';') if x_]   # 只給測試用：車在茶几西北邊時，把繞路途經點換成這幾點（重現 Isaac 1405 排錯的路）
 PICK_STUCK = [float(x_) for x_ in os.environ.get('PICK_STUCK', '').split(',') if x_]   # 01/02 'S,D,R'（秒、m、m；空＝關）：伸手接近中、離站位 0.25–R、S 秒內沒移動超過 D ⇒ 導航目標改成站位，夾起來後照原本接下一站。Isaac 1922／2003／2235／1786：手伸好了、車停在站位旁 0.3–0.55 m 等 7–20 秒（導航目標不在站位那邊，跟拉近站位互相拉住）
-STUCK_TEST = os.environ.get('PICK_STUCK_TEST', '0') == '1'             # 只給測試用：選好站位就當作途經點都走完（重現 1922／1786：導航提早轉去下一站）
+STUCK_TEST = float(os.environ.get('PICK_STUCK_TEST', '0') or 0)          # 只給測試用（m；0＝關）：伸手接近中、離站位這個距離內就當作途經點都走完（重現 1922／1786：導航提早轉去下一站）
 FLOW_V_RUN = float(os.environ.get('PICK_FLOW_V_RUN', '0'))            # 12/26 Howard「茶几沒有邊夾邊朝下一個目標前進」：夾圓柱時實際執行的車速上限（m/s）；選位仍用 PICK_FLOW_V_CYL ⇒ 抓取位置不變。0＝同 PICK_FLOW_V_CYL（原行為）
 FLOW_AHEAD = float(os.environ.get('PICK_FLOW_AHEAD', '0.35'))         # 途經點＝抓取點沿行進方向再往前（讓路徑穿過抓取點、不在抓取點停）
 FLOW_CARROT = os.environ.get('PICK_FLOW_CARROT', '1') == '1'         # Howard 11/25「茶几整段不平滑」：續走點在抓取點前 0.35 m、到點半徑也是 0.35 m ⇒ 底盤一到抓取點導航就換往抽屜（Isaac 124 閉爪那拍行進方向東北→西北）
@@ -1343,8 +1343,6 @@ def main():
                         self.pick_goal = list(DR_PRIOR)
                 if self.pick_box.get('via_now') is not None:
                     self.event('pick_via_now', **self.pick_box['via_now'])
-                if STUCK_TEST:
-                    self.pick_via, self._flow_carrot = [], None
                 self.event('pick_goal', base=[round(float(x), 4) for x in sel['base']], side=sel['side'], flip=sel['flip'], sigma_min=round(sel['sigma_min'], 4), ms=round(self.pick_box['ms'], 1), v_g=sel.get('v_g'), v_auto=self.pick_box.get('v_auto'), route_len=None if sel.get('route_len') is None else round(float(sel['route_len']), 3), via=self.pick_via)
             if PICK_PATH and not PICK_LINE and not PICK_FLOW and self.pick_sel is not None:   # PICK_FLOW：不用 path_ext（那也是控制器自算直線帶底盤，Howard 11/21 不要）   # 依導航路徑的移動中抓取：記錄實際行進方向；近抓取位 PATH_EXT_R 時線上算經過方向／速度送執行端
                 hist_ = [h for h in getattr(self, '_xy_hist', []) if t - h[0] <= 1.0] + [(t, self.b_od_now[:3].copy())]; self._xy_hist = hist_
@@ -1912,6 +1910,8 @@ def main():
 
         def _stuck_goal(self, t, g_):
             """PICK_STUCK：伸手接近中、車停在站位旁不動 ⇒ 導航目標改成站位；抬起後（pick_lifted）自動回到原本的目標與途經點。"""
+            if STUCK_TEST and self.pick_sel is not None and self.pick_app_t is not None and not getattr(self, '_stk_test', False) and float(np.hypot(*(self.b_od_now[:2] - np.asarray(self.pick_sel['base'], float)[:2]))) < STUCK_TEST:
+                self._stk_test = True; self.pick_via, self._flow_carrot = [], None; self.event('pick_stuck_test', at=[round(float(x), 3) for x in self.b_od_now[:2]])
             if not PICK_STUCK or self.pick_sel is None or self.pick_app_t is None or self.pick_lifted or getattr(self, '_flow_missed', False) or self.pick_sel.get('e') is None:
                 return g_
             b_, p_ = np.asarray(self.pick_sel['base'], float)[:3], self.b_od_now[:2].copy(); r_ = float(np.hypot(*(p_ - b_[:2])))
