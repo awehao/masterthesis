@@ -135,6 +135,30 @@ def flow_pull(X, b0, din=None, dout=None, lmax=None, wmul=1.0, s_prev=None, Xt=N
             s0_ = sh_ * nk_
         out.append(XO.from_xytheta(float(p_[0]), float(p_[1]), math.atan2(float(X[k][1, 0]), float(X[k][0, 0]))))
     return out, mx_, s0_
+PULL_OBS = float(os.environ.get('PULL_OBS', '0') or 0)                 # 01/02（m；0＝關）：拉近站位時，拉過的參考點離「沒登記的箱子」（選站位時光達看到的點，繞路也是用這批點算的）不小於此值；太近 ⇒ 整條少拉一點。Isaac 1405／1420／1020：路徑要從箱子南邊繞，參考卻被往北拉 0.6 m 到箱子裡 ⇒ 車卡在箱子角 17–30 秒、被行人碰到
+
+
+def pull_scale(X0, X1, b0, pts, clear):
+    """拉近量最多能用幾成（0–1）：從 0 一路加到 1，第一個「有參考點離箱子太近」之前為止（不准整條跳到箱子另一邊）。
+    門檻＝min(clear, 站位離那個點 − 2 cm, 沒拉時的距離)：站位本來就比較近、或導航路徑自己就比較近的，不算拉近造成的。"""
+    if pts is None or len(pts) == 0:
+        return 1.0
+    A = np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in X0]); B = np.array([[float(Xk[0, 2]), float(Xk[1, 2])] for Xk in X1])
+    lo, hi = np.minimum(A, B).min(axis=0) - clear, np.maximum(A, B).max(axis=0) + clear
+    O = pts[np.all((pts >= lo) & (pts <= hi), axis=1)]
+    if not len(O):
+        return 1.0
+    th = np.minimum(clear, np.hypot(O[:, 0] - float(b0[0]), O[:, 1] - float(b0[1])) - 0.02)
+    th = np.minimum(th[None, :], np.hypot(A[:, None, 0] - O[None, :, 0], A[:, None, 1] - O[None, :, 1]))   # (參考點, 箱子點)
+    ok = 0.0
+    for lam in np.linspace(0.05, 1.0, 20):
+        C = A + lam * (B - A)
+        if np.any(np.hypot(C[:, None, 0] - O[None, :, 0], C[:, None, 1] - O[None, :, 1]) < th - 1e-3):
+            return ok
+        ok = float(lam)
+    return 1.0
+
+
 EXIT_A, EXIT_AW = float(os.environ.get('PICK_EXIT_A', '0.25')), float(os.environ.get('PICK_EXIT_AW', '0.6'))   # 放盒起步：線速度／角速度上限隨時間增加率（m/s²、rad/s²）
 BIN_MOVE = os.environ.get('D2_BIN_MOVE', '1') == '1'                  # 放盒／收臂中底盤照導航前端（限速框 BIN_V/BIN_WZ）；0＝底盤錨定
 BIN_ARC = [float(x_) for x_ in os.environ.get('BIN_ARC', '').split(',') if x_]   # 12/31 往車尾放圓柱途中手走高一點：六軸各加 sin(πu)×這麼多（rad；頭尾不變、起步速度不變；空＝關）。原路線圓柱底從 0.535 m 一路降到 0.455 m，旁邊有 0.5 m 高的箱子就掃到（Isaac 1395、1506、1775、1798）。只用在茶几圓柱
@@ -488,6 +512,14 @@ class TablePickCtrl(P.DoorPassCtrl):
         except Exception as e_:
             if not getattr(self, '_stl_err', False):
                 self._stl_err = True; self._ev('ref_stall_err', err=repr(e_)[:120])
+
+    def _pull_pts(self):
+        """選站位時光達看到、地圖裡沒有的點（里程座標）；只給照導航夾圓柱用。"""
+        if type(self) is not TablePickCtrl or not self.flow.get('obs_pts'):
+            return None
+        if getattr(self, '_pull_pa', None) is None:
+            self._pull_pa = np.asarray(self.flow['obs_pts'], float).reshape(-1, 2)
+        return self._pull_pa
 
     def _reach_gate(self, p):
         """直線通了沒：車到抓取站位的直線離家具、牆都夠遠（_line_clear）。通了一次就不再擋。關閉時恆為 True。"""
@@ -1068,7 +1100,17 @@ class TablePickCtrl(P.DoorPassCtrl):
         if FLOW_PULL and self.flow and src == 'nav' and self.phase in ('APPROACH', 'CLOSE', 'CONFIRM', 'LIFT', 'VERIFY'):   # 抓取位附近導航路徑側向拉近 b0（不是經過線：形狀、方向、速度照導航）
             if getattr(self, '_pull_t0', None) is None or (self.phase == 'APPROACH' and not self._reach_gate(qp)):   # 直線還被擋著 ⇒ 先照導航路徑繞，不拉；通了才開始
                 self._pull_t0 = float(self.t)
-            X, mx_, self._pull_s0 = flow_pull(list(X), self.flow['b0'], wmul=P._ss((float(self.t) - self._pull_t0) / max(FLOW_PULL_TIN, 1e-3)), s_prev=getattr(self, '_pull_s0', None), Xt=Xg_)
+            po_ = self._pull_pts() if PULL_OBS > 0.0 else None; Xb_ = list(X)
+            X, mx_, self._pull_s0 = flow_pull(list(X), self.flow['b0'], wmul=P._ss((float(self.t) - self._pull_t0) / max(FLOW_PULL_TIN, 1e-3)), s_prev=getattr(self, '_pull_s0' if po_ is None else '_pull_raw', None), Xt=Xg_)
+            if po_ is not None:
+                self._pull_raw = self._pull_s0                         # 沒打折的拉移量留給下一拍（路徑停住時沿用）；_pull_s0 存實際用的（抬起後從它平順退回）
+                g_ = pull_scale(Xb_, X, self.flow['b0'], po_, PULL_OBS); l0_ = getattr(self, '_pull_lam', None); dt_ = max(float(self.t) - getattr(self, '_pull_lam_t', float(self.t)), 0.0)
+                self._pull_lam = lam_ = g_ if l0_ is None else min(max(g_, l0_ - 1.0 * dt_), l0_ + 0.5 * dt_); self._pull_lam_t = float(self.t)   # 變小每秒最多 1、變大每秒最多 0.5
+                if lam_ < 1.0:
+                    X = [XO.from_xytheta(float(a_[0, 2]) + lam_ * float(b_[0, 2] - a_[0, 2]), float(a_[1, 2]) + lam_ * float(b_[1, 2] - a_[1, 2]), math.atan2(float(b_[1, 0]), float(b_[0, 0]))) for a_, b_ in zip(Xb_, X)]
+                    self._pull_s0, mx_ = lam_ * np.asarray(self._pull_raw, float), lam_ * mx_
+                    if self.t - getattr(self, '_pull_lev', -9.0) > 1.0:
+                        self._pull_lev = self.t; self._ev('pull_obs', lam=round(lam_, 2), want=round(g_, 2), at=[round(float(x_), 2) for x_ in qp[:2]])
             xi = xi_from_X(X, DT)
             if mx_ > 0.02 and self.t - getattr(self, '_pull_ev_t', -9.0) > 1.0:
                 self._pull_ev_t = self.t; self._ev('flow_pull', phase=self.phase, shift_m=round(mx_, 3))

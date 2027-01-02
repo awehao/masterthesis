@@ -67,6 +67,7 @@ HO_T0 = float(os.environ.get('B_HO_T0', '0') or 0)                   # 12/26 模
 READY_FILE = os.environ.get('B_READY_FILE', '')                       # 12/26 快速啟動：導航定位與清代價圖做完才會出現的檔案（監督節點可以先開著等）；空＝原本
 SEG_AT = os.environ.get('D2_START_AT', '')                           # 12/15 後續研究 B1：'table'＝茶几段起點（穿門後客廳起跑；不送門目標、直接走穿門後的茶几流程）；空＝原本
 PICK_FLOW = os.environ.get('PICK_FLOW', '0') == '1'                 # Howard 11/21 晚：移動中夾取但不要經過線——底盤照導航（目標＝下一站、途經抓取點附近），夾時才轉、限速，閉爪看狀態
+PULL_OBS = float(os.environ.get('PULL_OBS', '0') or 0)                  # 01/02（m；0＝關）：拉近站位時不准把路徑拉進沒登記的箱子（說明在 door_pick_ctrl.pull_scale）
 FLOW_V = float(os.environ.get('PICK_FLOW_V', '0.06'))
 V_AUTO = os.environ.get('PICK_V_AUTO', '0') == '1'                    # 12/16 Howard 同意「選位算這個位置能開多快」：移動中夾取的經過速度＝選得到經過線的最高檔（二分，最多 3 次選位）；預設 0＝固定 PICK_FLOW_V_CYL
 V_AUTO_LIST = [float(x) for x in os.environ.get('PICK_V_AUTO_LIST', '0.10,0.12,0.15,0.17,0.20,0.24,0.2775').split(',')]   # 上端＝輪級單軸 0.2775（硬體分析表）
@@ -1457,6 +1458,8 @@ def main():
                     app = dict(T_grasp=Tg_od.tolist(), base_goal=[float(Tb_od[0, 3]), float(Tb_od[1, 3]), math.atan2(Tb_od[1, 0], Tb_od[0, 0])], T=Tapp, T_b=max(1.5, Tapp - 1.5), t_l0=max(0.5, Tapp - 2.5))
                     if PICK_FLOW and self.pick_sel.get('e') is not None and not self.pick_sel.get('convergent') and not getattr(self, '_flow_missed', False):
                         app['flow'] = dict(b0=app['base_goal'], v_cap=(FLOW_V_RUN or FLOW_V_CYL) * SEL_VLOW / FLOW_V_CYL if self.pick_sel.get('vlow') else FLOW_V_RUN or (float(self.pick_sel.get('v_g', FLOW_V_CYL)) if V_AUTO else FLOW_V_CYL), r_turn=1.3, r_in=0.4, q_grasp=[float(x) for x in self.pick_sel['q']] if self.pick_sel.get('q') is not None else None, **(dict(v_line=float(self.pick_sel.get('v_g', FLOW_V_CYL))) if V_AUTO else {}))   # 底盤照導航；控制器只在抓取點附近改偏航與限速；q_grasp＝選位抓取解（手臂關節內插展開終點，Howard 11/24 順暢）
+                    if PULL_OBS > 0.0 and app.get('flow') is not None and self._CR.SCAN_PTS is not None:   # 01/02：選站位時光達看到、地圖裡沒有的點一起送過去（拉近站位時不准拉進箱子）
+                        app['flow']['obs_pts'] = [[round(float(x_), 3), round(float(y_), 3)] for x_, y_ in np.asarray(self._CR.SCAN_PTS, float)[:400]]
                     self.p_ho.publish(String(data=json.dumps(dict(what='pick_app', app=app))))
                     self.pick_app_t = t
                     self.event('pick_app_sent', dist=round(dist_, 3), T=round(Tapp, 3))
