@@ -12,6 +12,10 @@ def one(r):
     try: x = I.extra(r) or {}
     except Exception as e: x = {'err': repr(e)}                        # noqa: BLE001
     x['ok'] = r['verdict'].startswith('OK'); d = r.get('walk_dmin') or 9.0; x['touch'] = d <= 0.55 or (d <= 0.56 and any(w in r['verdict'] for w in ('gripper_force_over', 'base_contact'))); x['good'] = x['ok'] and not x['touch']   # 模擬器有時不回報碰到人的接觸力 ⇒ 用距離另外判
+    if not x['touch'] and not os.environ.get('ONLY_DIST'):              # 01/02 跑完後補：模擬器的接觸紀錄直接寫到行人 ⇒ 也算（車角先碰到時，距離會略大於 0.56；ONLY_DIST=1 ＝開跑前寫的算法）
+        try: w = ((json.load(open(M + 'evaluation/runs/m8house_d2_unified_%s/result.json' % r['run'])).get('latch') or {}).get('who') or '')
+        except Exception: w = ''                                       # noqa: BLE001
+        if 'walker' in w: x['touch'] = True; x['good'] = False
     x['far'] = x['good'] and x.get('clr') is not None and x['clr'] >= 0.20
     return x
 
